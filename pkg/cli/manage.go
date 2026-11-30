@@ -1011,7 +1011,14 @@ func proxyLabel() string {
 	if !c.Enabled || !localproxy.Running() {
 		return "off"
 	}
-	return fmt.Sprintf("%s on :%d", c.Type, c.Port)
+	return fmt.Sprintf("%s on port %d", c.Type, c.Port)
+}
+
+func proxyScopeLabel(c localproxy.Config) string {
+	if c.EffectiveBindScope() == localproxy.BindTunnel {
+		return "loopback and tunnel IPs"
+	}
+	return "loopback only"
 }
 
 // builtinProxyMenu configures the optional built-in SOCKS5/HTTP proxy: this
@@ -1021,17 +1028,17 @@ func proxyLabel() string {
 func builtinProxyMenu() {
 	Header()
 	Title("Built-in Proxy")
-	Warn("A SOCKS5 Or HTTP Proxy On 127.0.0.1 And The Tunnel IPs — Forward A Tunnel Port To It.")
+	Info("Configure the proxy on the exit server and forward a tunnel port to it.")
 	fmt.Println()
 	c := localproxy.Load()
 	if c.Enabled && localproxy.Running() {
-		Info(fmt.Sprintf("Now: %s On Port %d (127.0.0.1 And The Tunnel IPs)", c.Type, c.Port))
+		Info(fmt.Sprintf("Now: %s on port %d (%s)", c.Type, c.Port, proxyScopeLabel(c)))
 	} else {
 		Info("Now: Off")
 	}
 	fmt.Println()
 	switch ChooseOpt("Built-in Proxy", []MenuOpt{
-		{"Enable / Change", "SOCKS5 or HTTP, port, auth"},
+		{"Enable / Change", "protocol, port, listener, login"},
 		{"Disable", ""},
 	}) {
 	case 1:
@@ -1048,8 +1055,8 @@ func builtinProxyMenu() {
 
 func configureProxy(c localproxy.Config) {
 	switch ChooseOpt("Proxy Type", []MenuOpt{
-		{"SOCKS5", "most apps; UDP too"},
-		{"HTTP", "browsers"},
+		{"SOCKS5", "TCP and UDP"},
+		{"HTTP", "including CONNECT"},
 	}) {
 	case 1:
 		c.Type = localproxy.SOCKS5
@@ -1065,21 +1072,50 @@ func configureProxy(c localproxy.Config) {
 		Pause()
 		return
 	}
-	if Confirm("Username And Password", c.Username != "") {
+	Info("Layer-4 tunnels, including encrypted streams, forward to 127.0.0.1.")
+	if Confirm("Also listen on tunnel IPs for TUN forwarding", c.EffectiveBindScope() == localproxy.BindTunnel) {
+		c.BindScope = localproxy.BindTunnel
+	} else {
+		c.BindScope = localproxy.BindLoopback
+	}
+	if Confirm("Require a username and password", c.Username != "") {
+		oldUsername, oldPassword := c.Username, c.Password
 		c.Username = Ask("Username", c.Username)
-		c.Password = Ask("Password", c.Password)
+		keepPassword := c.Username == oldUsername && oldPassword != ""
+		prompt := "Password"
+		if keepPassword {
+			prompt += " (leave blank to keep saved password)"
+		}
+		fmt.Printf(" %s%s%s: ", Bold+White, prompt, Reset)
+		line, err := readProxyPassword()
+		if err != nil {
+			Err("Could not read the proxy password.")
+			Pause()
+			return
+		}
+		c.Password = strings.TrimSuffix(strings.TrimSuffix(line, "\n"), "\r")
+		if c.Password == "" && keepPassword {
+			c.Password = oldPassword
+		}
 	} else {
 		c.Username, c.Password = "", ""
-		Warn("No Auth — Anyone Reaching The Forwarded Port Can Use It.")
+		Warn("Without a login, anyone who reaches the forwarded port can use the proxy.")
+	}
+	if err := c.Validate(); err != nil {
+		Err(err.Error())
+		Pause()
+		return
 	}
 	if err := localproxy.EnableService(c); err != nil {
 		Err("Could not enable: " + err.Error())
 		Pause()
 		return
 	}
-	Ok(fmt.Sprintf("%s Proxy On Port %d (127.0.0.1 And The Tunnel IPs).", c.Type, c.Port))
-	Info("On The Iran Server, Forward A Port To It Through The Tunnel,")
-	Info(fmt.Sprintf("Iran Port First: e.g. 443=%d (Iran port 443 reaches this proxy).", c.Port))
+	Ok(fmt.Sprintf("%s proxy on port %d (%s).", c.Type, c.Port, proxyScopeLabel(c)))
+	Info(fmt.Sprintf("On the Iran server add %d=%d to the tunnel’s forwarded ports.", c.Port, c.Port))
+	if c.Type == localproxy.SOCKS5 {
+		Info("For SOCKS5 UDP, use the same port at both ends.")
+	}
 	Pause()
 }
 

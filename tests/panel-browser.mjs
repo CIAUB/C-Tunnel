@@ -8,6 +8,8 @@ const { chromium } = require(process.env.PLAYWRIGHT_PATH || 'playwright');
 const html = await readFile(new URL('../pkg/webpanel/index.html', import.meta.url), 'utf8');
 const hash = tag => "'sha256-" + createHash('sha256').update(html.split(`<${tag}>`)[1].split(`</${tag}>`)[0].replace(/\r\n?/g, '\n')).digest('base64') + "'";
 const fixtureCode = 'local-browser-fixture';
+const fixtureVersion = '2.2.0';
+const fixtureNextVersion = 'v2.2.1';
 let state;
 function reset() { state = { path: '/panel-browser-test', tunnels: [], createCalls: 0, deployCalls: 0, restartCalls: 0, updateCalls: 0, stopCalls: 0, startCalls: 0, restoreCalls: 0, failStart: false, awaitPeer: false, lastCreate: null, lastUpdate: null, lastRestore: null, listener: false, jobStarted: false }; }
 reset();
@@ -17,7 +19,7 @@ const telemetry = () => ({
  aggregate: series(12.5, 3.2),
  tunnels: Object.fromEntries(state.tunnels.map((t, i) => [t.name, series(2 + i, 1 + i)]))
 });
-const overview = () => ({ csrf_token: 'fixture-csrf', version: '0.2.7', panel: config(), methods: [
+const overview = () => ({ csrf_token: 'fixture-csrf', version: fixtureVersion, panel: config(), methods: [
  { Name: 'gre', Title: 'Kernel GRE', Family: 'L3-Direct', IPv6Underlay: false },
  { Name: 'dtls-1.3', Title: 'Encrypted UDP', Family: 'UDP-Crypt', IPv6Underlay: false },
  { Name: 'tcp', Title: 'TCP', Family: 'Reverse-L4', SupportsFRP: false },
@@ -54,8 +56,23 @@ const server = createServer(async (req, res) => {
   if (!signedIn) { send(401, { error: 'unauthorized' }); return; }
   if (req.method !== 'GET' && req.headers['x-csrf-token'] !== 'fixture-csrf') { send(403, { error: 'invalid CSRF token' }); return; }
   if (route === '/api/overview') { send(200, overview()); return; }
+  if (route === '/api/proxy') {
+   state.proxy ||= { enabled: false, running: false, type: 'socks5', port: 0, bind_scope: 'loopback', username: '', has_password: false };
+   if (req.method === 'POST') {
+    state.proxySaves = (state.proxySaves || 0) + 1;
+    if (body.enabled) {
+     state.proxy = {
+      enabled: true, running: true, type: body.type, port: body.port, bind_scope: body.bind_scope,
+      username: body.username, has_password: !!body.password || (state.proxy.has_password && body.username === state.proxy.username)
+     };
+    } else {
+     state.proxy.enabled = state.proxy.running = false;
+    }
+   }
+   send(200, state.proxy); return;
+  }
   if (route === '/api/version' && req.method === 'GET') {
-   send(200, { current: '0.2.7', latest: 'v0.2.8', update_available: true, url: 'https://github.com/CIAUB/C-Tunnel/releases/tag/v0.2.8', checked_at: new Date().toISOString() }); return;
+   send(200, { current: fixtureVersion, latest: fixtureNextVersion, update_available: true, url: 'https://github.com/CIAUB/C-Tunnel/releases/tag/' + fixtureNextVersion, checked_at: new Date().toISOString() }); return;
   }
   if (route === '/api/tunnels') {
    state.createCalls++; state.lastCreate = body;
@@ -153,10 +170,10 @@ try {
  // Login must succeed with that cookie still present and a stale overview in flight.
  await login(page, true);
  await page.locator('#update-pill').waitFor({ state: 'visible' });
- assert.match(await page.locator('#update-pill').textContent(), /v0\.2\.8/);
+ assert.ok((await page.locator('#update-pill').textContent()).includes(fixtureNextVersion));
  await page.locator('#update-pill').click();
  await page.locator('#dlg-update').waitFor({ state: 'visible' });
- assert.equal(await page.locator('#u-current').textContent(), '0.2.7');
+ assert.equal(await page.locator('#u-current').textContent(), fixtureVersion);
  assert.match(await page.locator('#u-command').inputValue(), /install\.sh/);
  await page.locator('#dlg-update .dfoot [data-close]').click();
  await page.waitForFunction(() => location.hash === '#/');
@@ -237,12 +254,48 @@ try {
  await page.screenshot({ path: 'test-results/panel-mobile.png', fullPage: true });
  // Restore posts the parsed backup after a confirmation.
  await page.getByRole('tab', { name: 'Manage', exact: true }).click();
+ const openProxy = page.getByRole('button', { name: 'Configure proxy', exact: true });
+ const proxyDialog = page.getByRole('dialog', { name: 'Built-in proxy', exact: true });
+ await openProxy.click();
+ await proxyDialog.waitFor();
+ const proxyScope = proxyDialog.getByLabel('Listen on', { exact: true });
+ const proxyPort = proxyDialog.getByLabel('Port', { exact: true });
+ const proxyPassword = proxyDialog.getByLabel('Password', { exact: true });
+ const saveProxy = proxyDialog.getByRole('button', { name: 'Save proxy' });
+ assert.equal(await proxyScope.inputValue(), 'loopback');
+ assert.match(await proxyScope.evaluate(e => document.getElementById(e.getAttribute('aria-describedby')).textContent), /TUN forwarding/);
+ await saveProxy.click();
+ assert.match(await proxyDialog.getByRole('alert').textContent(), /whole port number/);
+ assert.equal(await proxyPort.evaluate(e => e === document.activeElement), true);
+ assert.equal(state.proxySaves, undefined);
+ await proxyPort.fill('10800');
+ assert.match(await proxyDialog.locator('#px-hint').textContent(), /10800=10800.*same port at both ends/);
+ await proxyScope.selectOption('tunnel');
+ await proxyDialog.getByLabel('Username', { exact: true }).fill('example-proxy-user');
+ await proxyPassword.fill('fixture-proxy-password');
+ assert.equal(await proxyDialog.evaluate(e => e.scrollWidth <= e.clientWidth), true);
+ await saveProxy.click();
+ await proxyDialog.waitFor({ state: 'hidden' });
+ assert.equal(state.proxy.bind_scope, 'tunnel');
+ assert.equal(state.proxy.has_password, true);
+ assert.match(await page.locator('#px-summary').textContent(), /Loopback and tunnel IPs/);
+ await openProxy.click();
+ await proxyDialog.waitFor();
+ assert.equal(await proxyScope.inputValue(), 'tunnel');
+ assert.equal(await proxyPassword.inputValue(), '');
+ await proxyDialog.getByLabel('Proxy', { exact: true }).selectOption('0');
+ assert.equal(await proxyScope.isDisabled(), true);
+ await saveProxy.click();
+ await proxyDialog.waitFor({ state: 'hidden' });
+ assert.equal(state.proxy.enabled, false);
  assert.match(await page.locator('#btn-backup').getAttribute('href'), /\/api\/backup$/);
  await page.locator('#restore-file').setInputFiles({ name: 'b.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify({ format: 'ctunnel-backup/1', tunnels: [{ name: 'r1', role: 'iran', method: 'gre', remote_ip: '203.0.113.9' }] })) });
  await page.locator('#c-ok').click();
  await page.locator('#toast').filter({ hasText: '1 created' }).waitFor();
  assert.equal(state.restoreCalls, 1); assert.equal(state.lastRestore.tunnels[0].name, 'r1');
+ await page.setViewportSize({ width: 1280, height: 900 });
  await page.getByRole('button', { name: 'Open settings', exact: true }).click();
+ await page.locator('#dlg-settings').screenshot({ path: 'test-results/panel-settings.png' });
  await page.getByLabel('Base path', { exact: true }).fill('/panel-changed');
  await page.getByRole('button', { name: 'Save settings', exact: true }).click();
  await page.waitForURL(`http://panel.test:${port}/panel-changed/`);
@@ -377,5 +430,5 @@ try {
  assert.equal(state.lastCreate.faketcp_rst_guard, false);
  assert.equal(Object.hasOwn(state.lastCreate, 'fec_mode'), false);
  assert.deepEqual(errors, []);
- console.log('PASS: legacy Secure cookie recovery, login/overview race, update dialog, telemetry chart, health check, validation, Create, Edit, live log, stop/start, filters, failed-start retry, Iran listener, Kharej live job, direct deployment, restore, settings, hash routing, desktop/mobile overflow, protected-stream options, listener return link, QUIC settings, adaptive FEC, FakeTCP settings');
+ console.log('PASS: legacy Secure cookie recovery, login/overview race, update dialog, telemetry chart, health check, validation, Create, Edit, live log, stop/start, filters, failed-start retry, Iran listener, Kharej live job, direct deployment, restore, settings, hash routing, desktop/mobile overflow, built-in proxy scope and credentials, protected-stream options, listener return link, QUIC settings, adaptive FEC, FakeTCP settings');
 } finally { await browser.close(); await new Promise(resolve => server.close(resolve)); }

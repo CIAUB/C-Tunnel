@@ -26,3 +26,10 @@ func listenUDP(ctx context.Context, addr string) *socks.SharedUDP {
 
 // tunnelIPs is every local tunnel IP of the tunnels in Dir.
 func tunnelIPs() []string { return tunlisten.TunnelIPs(Dir) }
+
+func (c Config) listenerHosts() []string {
+	if c.EffectiveBindScope() == BindTunnel {
+		return tunnelIPs()
+	}
+	return nil
+}

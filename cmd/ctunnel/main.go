@@ -150,7 +150,9 @@ func main() {
 	case "proxy-serve":
 		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 		defer stop()
-		localproxy.Run(ctx)
+		if err := localproxy.Run(ctx); err != nil {
+			log.Fatal(err)
+		}
 
 	case "optimize":
 		if err := tunnel.Optimize(); err != nil {

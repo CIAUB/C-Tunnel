@@ -13,13 +13,16 @@ package localproxy
 
 import (
 	"context"
+	"crypto/sha256"
 	"crypto/subtle"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log"
 	"net"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"ctunnel/pkg/socks"
 	"ctunnel/pkg/tunlisten"
@@ -33,6 +36,14 @@ const (
 	HTTP   Kind = "http"
 )
 
+// BindScope controls whether the proxy also binds local tunnel addresses.
+type BindScope string
+
+const (
+	BindLoopback BindScope = "loopback"
+	BindTunnel   BindScope = "tunnel"
+)
+
 // Config is the persisted built-in-proxy configuration.
 type Config struct {
 	Enabled bool `json:"enabled"`
@@ -41,6 +52,8 @@ type Config struct {
 	// Port is chosen by the operator; there is no default, so nothing starts
 	// listening on a well-known port by surprise.
 	Port int `json:"port"`
+	// Legacy configurations omit BindScope and bind loopback and tunnel IPs.
+	BindScope BindScope `json:"bind_scope,omitempty"`
 	// Username/Password gate the proxy. Empty means no authentication — an
 	// open proxy for anyone who can reach the Iran server's forwarded port,
 	// since the tunnel token authenticates the servers, not the users of the
@@ -54,86 +67,134 @@ var Dir = "/etc/ctunnel"
 
 func path() string { return filepath.Join(Dir, "proxy.json") }
 
-// Load reads the config, returning a disabled zero value if none exists.
-func Load() Config {
-	var c Config
-	if b, err := os.ReadFile(path()); err == nil {
-		if err := json.Unmarshal(b, &c); err != nil {
-			log.Printf("%s is corrupt, proxy stays off: %v", path(), err)
-			c = Config{}
-		}
+// EffectiveBindScope preserves the listener scope of older configurations.
+func (c Config) EffectiveBindScope() BindScope {
+	if c.BindScope == "" {
+		return BindTunnel
 	}
+	return c.BindScope
+}
+
+// Validate checks a complete proxy configuration before enabling it.
+func (c Config) Validate() error { return c.validate(false) }
+
+func (c Config) validate(allowUnsetPort bool) error {
+	if c.Type != SOCKS5 && c.Type != HTTP {
+		return errors.New("proxy type must be socks5 or http")
+	}
+	if c.Port < 0 || c.Port > 65535 || (c.Port == 0 && !allowUnsetPort) {
+		return errors.New("proxy port must be 1-65535")
+	}
+	if scope := c.EffectiveBindScope(); scope != BindLoopback && scope != BindTunnel {
+		return errors.New("proxy bind scope must be loopback or tunnel")
+	}
+	if (c.Username == "") != (c.Password == "") {
+		return errors.New("give both a username and a password, or neither")
+	}
+	if len(c.Username) > 255 || len(c.Password) > 255 {
+		return errors.New("proxy username and password are at most 255 bytes each")
+	}
+	if c.Type == HTTP && strings.Contains(c.Username, ":") {
+		return errors.New("HTTP proxy username cannot contain a colon")
+	}
+	return nil
+}
+
+// Load reads the config, defaulting to a disabled loopback proxy.
+func Load() Config {
+	fallback := Config{Type: SOCKS5, BindScope: BindLoopback}
+	data, err := os.ReadFile(path())
+	if errors.Is(err, os.ErrNotExist) {
+		return fallback
+	}
+	if err != nil {
+		log.Printf("read proxy settings: %v", err)
+		return fallback
+	}
+	var c *Config
+	if err := json.Unmarshal(data, &c); err != nil || c == nil {
+		log.Printf("%s contains invalid proxy settings; proxy stays off", path())
+		return fallback
+	}
+	// Earlier versions treated an omitted protocol as SOCKS5.
 	if c.Type == "" {
 		c.Type = SOCKS5
 	}
-	return c
+	if err := c.validate(!c.Enabled); err != nil {
+		log.Printf("%s contains invalid proxy settings; proxy stays off: %v", path(), err)
+		return fallback
+	}
+	return *c
 }
 
 // Save persists the config (0600 — it may hold a password).
 func Save(c Config) error {
+	if err := c.validate(!c.Enabled); err != nil {
+		return err
+	}
 	data, err := json.MarshalIndent(c, "", "  ")
 	if err != nil {
 		return err
 	}
+	return writeConfig(data)
+}
+
+func writeConfig(data []byte) error {
 	if err := os.MkdirAll(Dir, 0o700); err != nil {
 		return err
 	}
-	tmp := path() + ".tmp"
-	if err := os.WriteFile(tmp, data, 0o600); err != nil {
+	tmp, err := os.CreateTemp(Dir, ".proxy-*.tmp")
+	if err != nil {
 		return err
 	}
-	return os.Rename(tmp, path())
+	defer os.Remove(tmp.Name())
+	_, writeErr := tmp.Write(data)
+	closeErr := tmp.Close()
+	if err := errors.Join(writeErr, closeErr); err != nil {
+		return err
+	}
+	return os.Rename(tmp.Name(), path())
 }
 
 // authFunc turns the configured credentials into a checker, or nil for no-auth.
 //
-// Constant-time, and both halves are always compared. A plain == short-circuits
-// at the first differing byte, and && short-circuits on the username — which
-// between them are a timing description of the password. Every other credential
-// check in this tree already uses subtle.ConstantTimeCompare (the panel
-// password, the tunnel token on four transports, the pool nonce, the relay
-// token); this was the one that did not, and a proxy on loopback behind a
-// tunnel is no reason to be the exception.
+// Always compare both fields using fixed-length digests.
 func (c Config) authFunc() socks.AuthFunc {
 	if c.Username == "" && c.Password == "" {
 		return nil
 	}
-	return func(u, p string) bool {
-		user := subtle.ConstantTimeCompare([]byte(u), []byte(c.Username))
-		pass := subtle.ConstantTimeCompare([]byte(p), []byte(c.Password))
-		return user&pass == 1
+	wantUser, wantPass := sha256.Sum256([]byte(c.Username)), sha256.Sum256([]byte(c.Password))
+	return func(user, pass string) bool {
+		gotUser, gotPass := sha256.Sum256([]byte(user)), sha256.Sum256([]byte(pass))
+		return subtle.ConstantTimeCompare(gotUser[:], wantUser[:])&
+			subtle.ConstantTimeCompare(gotPass[:], wantPass[:]) == 1
 	}
 }
 
-// Addr is the loopback address of the proxy. It also listens on each local
-// tunnel IP (listen.go), never on a public address.
+// Addr is the loopback address of the proxy.
 func (c Config) Addr() string { return fmt.Sprintf("127.0.0.1:%d", c.Port) }
 
-// Run serves the configured proxy until ctx is cancelled. It is a no-op when
-// the proxy is disabled or has no port, so the service can run unconditionally.
-func Run(ctx context.Context) {
-	c := Load()
-	if !c.Enabled || c.Port <= 0 {
+// Run serves the stored proxy configuration until ctx is cancelled.
+func Run(ctx context.Context) error { return Serve(ctx, Load()) }
+
+// Serve runs a configured proxy, returning a loopback bind error to the caller.
+func Serve(ctx context.Context, c Config) error {
+	if !c.Enabled {
 		<-ctx.Done()
-		return
+		return nil
+	}
+	if err := c.Validate(); err != nil {
+		return err
 	}
 	log.Printf("built-in %s proxy on port %d", c.Type, c.Port)
-
-	switch c.Type {
-	case HTTP:
-		if err := serveHTTP(ctx, c.Port, tunnelIPs, c.authFunc()); err != nil {
-			log.Printf("http proxy stopped: %v", err)
-		}
-	default: // socks5
-		auth := c.authFunc()
-		err := tunlisten.ServeAll(ctx, c.Port, tunnelIPs, func(lctx context.Context, ln net.Listener) {
-			udp := listenUDP(lctx, ln.Addr().String())
-			if err := socks.ServeListenerUDP(lctx, ln, auth, udp); err != nil {
-				log.Printf("socks5 proxy on %s stopped: %v", ln.Addr(), err)
-			}
-		})
-		if err != nil {
-			log.Printf("socks5 proxy stopped: %v", err)
-		}
+	auth := c.authFunc()
+	if c.Type == HTTP {
+		return serveHTTP(ctx, c.Port, c.listenerHosts, auth)
 	}
+	return tunlisten.ServeAll(ctx, c.Port, c.listenerHosts, func(lctx context.Context, ln net.Listener) {
+		udp := listenUDP(lctx, ln.Addr().String())
+		if err := socks.ServeListenerUDP(lctx, ln, auth, udp); err != nil {
+			log.Printf("socks5 proxy on %s stopped: %v", ln.Addr(), err)
+		}
+	})
 }

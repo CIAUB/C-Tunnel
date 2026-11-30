@@ -109,7 +109,9 @@ func TestHTTPProxyConnect(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer conn.Close()
-	fmt.Fprintf(conn, "CONNECT %s HTTP/1.1\r\nHost: %s\r\n\r\n", echo, echo)
+	// A client may send its first bytes in the same write as the header.
+	msg := []byte("through-the-http-proxy")
+	fmt.Fprintf(conn, "CONNECT %s HTTP/1.1\r\nHost: %s\r\n\r\n%s", echo, echo, msg)
 
 	br := bufio.NewReader(conn)
 	resp, err := http.ReadResponse(br, &http.Request{Method: "CONNECT"})
@@ -120,8 +122,6 @@ func TestHTTPProxyConnect(t *testing.T) {
 		t.Fatalf("CONNECT status = %d, want 200", resp.StatusCode)
 	}
 
-	msg := []byte("through-the-http-proxy")
-	conn.Write(msg)
 	got := make([]byte, len(msg))
 	conn.SetReadDeadline(time.Now().Add(3 * time.Second))
 	if _, err := io.ReadFull(br, got); err != nil {

@@ -61,7 +61,15 @@ func ServeListener(ctx context.Context, ln net.Listener, auth AuthFunc) error {
 // udp (see SharedUDP) instead of a relay socket per association. nil keeps the
 // per-association relay.
 func ServeListenerUDP(ctx context.Context, ln net.Listener, auth AuthFunc, udp *SharedUDP) error {
-	go func() { <-ctx.Done(); ln.Close() }()
+	ctx, cancel := context.WithCancel(ctx)
+	var connections sync.WaitGroup
+	defer func() {
+		cancel()
+		_ = ln.Close()
+		connections.Wait()
+	}()
+	stop := context.AfterFunc(ctx, func() { _ = ln.Close() })
+	defer stop()
 
 	// A bare `continue` on an accept error is what the acceptloop package was
 	// written for. This listener is closed on shutdown by the goroutine above,
@@ -85,12 +93,14 @@ func ServeListenerUDP(ctx context.Context, ln net.Listener, auth AuthFunc, udp *
 			continue
 		}
 		backoff.OK()
-		go handle(conn, auth, udp)
+		connections.Go(func() { handle(ctx, conn, auth, udp) })
 	}
 }
 
-func handle(conn net.Conn, auth AuthFunc, udp *SharedUDP) {
+func handle(ctx context.Context, conn net.Conn, auth AuthFunc, udp *SharedUDP) {
 	defer conn.Close()
+	stop := context.AfterFunc(ctx, func() { _ = conn.Close() })
+	defer stop()
 	conn.SetDeadline(time.Now().Add(30 * time.Second))
 
 	br := make([]byte, 2)
@@ -142,12 +152,14 @@ func handle(conn net.Conn, auth AuthFunc, udp *SharedUDP) {
 	switch head[1] {
 	case cmdConn:
 		target := net.JoinHostPort(host, strconv.Itoa(int(binary.BigEndian.Uint16(portBuf))))
-		remote, err := DialTarget("tcp", target, 15*time.Second)
+		remote, err := DialTargetContext(ctx, "tcp", target, 15*time.Second)
 		if err != nil {
 			reply(conn, 0x05)
 			return
 		}
 		defer remote.Close()
+		stopRemote := context.AfterFunc(ctx, func() { _ = remote.Close() })
+		defer stopRemote()
 		reply(conn, repOK)
 		// Pipe both directions with no idle deadline.
 		conn.SetDeadline(time.Time{})

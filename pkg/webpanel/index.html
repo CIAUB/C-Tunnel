@@ -1236,13 +1236,24 @@ details[open] summary{margin-bottom:12px}
 
 <dialog id="dlg-proxy" aria-labelledby="px-title">
   <form id="proxy-form" class="dbody" novalidate>
-    <div class="dhead"><div><h3 id="px-title">Built-in proxy</h3><p>Runs on this server, on 127.0.0.1 and every tunnel IP. Never on the public address.</p></div><button class="btn icon sm" type="button" data-close aria-label="Close"><svg aria-hidden="true"><use href="#i-x"/></svg></button></div>
+    <div class="dhead"><div><h3 id="px-title">Built-in proxy</h3><p>Configure this proxy on the exit server, then forward a port to it through your tunnel.</p></div><button class="btn icon sm" type="button" data-close aria-label="Close"><svg aria-hidden="true"><use href="#i-x"/></svg></button></div>
     <div id="proxy-error" class="form-error" role="alert" tabindex="-1" hidden></div>
-    <div class="grid2"><div><label for="px-on">Proxy</label><select id="px-on"><option value="1">On</option><option value="0">Off</option></select></div><div><label for="px-type">Type</label><select id="px-type"><option value="socks5">SOCKS5 (TCP and UDP)</option><option value="http">HTTP (browsers)</option></select></div></div>
-    <div><label for="px-port">Port</label><input id="px-port" class="mono" inputmode="numeric" placeholder="10800" autocomplete="off"></div>
-    <div class="grid2"><div><label for="px-user">Username</label><input id="px-user" autocomplete="off" placeholder="empty = no login"></div><div><label for="px-pass">Password</label><input id="px-pass" type="password" autocomplete="new-password"></div></div>
+    <div class="grid2">
+      <div><label for="px-on">Proxy</label><select id="px-on" name="enabled"><option value="1">On</option><option value="0">Off</option></select></div>
+      <div><label for="px-type">Type</label><select id="px-type" name="type"><option value="socks5">SOCKS5 (TCP and UDP)</option><option value="http">HTTP (including CONNECT)</option></select></div>
+    </div>
+    <div class="grid2">
+      <div><label for="px-scope">Listen on</label><select id="px-scope" name="bind_scope" aria-describedby="px-scope-hint"><option value="loopback">Loopback only</option><option value="tunnel">Loopback and tunnel IPs</option></select></div>
+      <div><label for="px-port">Port</label><input id="px-port" name="port" class="mono" type="number" inputmode="numeric" min="1" max="65535" step="1" placeholder="10800" autocomplete="off"></div>
+    </div>
+    <p class="hint" id="px-scope-hint">Layer-4 tunnels, including encrypted streams, forward to 127.0.0.1. Select “Loopback and tunnel IPs” for TUN forwarding.</p>
+    <div class="grid2">
+      <div><label for="px-user">Username</label><input id="px-user" name="username" autocomplete="section-proxy username" spellcheck="false" maxlength="255" aria-describedby="px-login-hint"></div>
+      <div><label for="px-pass">Password</label><input id="px-pass" name="password" type="password" autocomplete="section-proxy new-password" maxlength="255" aria-describedby="px-login-hint"></div>
+    </div>
+    <p class="hint" id="px-login-hint">Leave both fields empty to let anyone who reaches the forwarded port use the proxy.</p>
     <p class="hint" id="px-hint"></p>
-    <div class="dfoot"><button type="button" class="btn ghost" data-close>Cancel</button><button type="submit" class="btn primary">Save</button></div>
+    <div class="dfoot"><button type="button" class="btn ghost" data-close>Cancel</button><button type="submit" class="btn primary">Save proxy</button></div>
   </form>
 </dialog>
 
@@ -3083,44 +3094,75 @@ function renderProxyCard() {
   const p = proxyInfo, box = $("px-summary");
   const rows = [["State", p.enabled ? (p.running ? "Running" : "Enabled, not running") : "Off"]];
   if (p.enabled) {
-    rows.push(["Type", p.type === "http" ? "HTTP" : "SOCKS5"], ["Port", String(p.port)], ["Login", p.username ? p.username : "none"]);
+    rows.push(["Type", p.type === "http" ? "HTTP" : "SOCKS5"], ["Port", String(p.port)],
+      ["Listen on", p.bind_scope === "tunnel" ? "Loopback and tunnel IPs" : "Loopback only"], ["Login", p.has_password ? "Required" : "None"]);
     rows.push(["Iran forward", p.port + "=" + p.port]);
   }
   box.replaceChildren(...rows.flatMap(([k, v]) => [el("span", "", k), el("b", k === "Iran forward" ? "mono" : "", v)]));
 }
 function proxyHint() {
-  const port = Number($("px-port").value) || "PORT", socks = $("px-type").value === "socks5";
-  $("px-hint").textContent = "On the Iran server forward " + port + "=" + port + " (or just " + port + ") in this tunnel. In A=B the first port is Iran's and the second is this server's." +
-    (socks ? " UDP needs the same port on both ends." : "") + ($("px-user").value ? "" : " Without a login, anyone who reaches the Iran port can use the proxy.");
+  const enabled = $("px-on").value === "1";
+  for (const id of ["px-type", "px-scope", "px-port", "px-user", "px-pass"]) $(id).disabled = !enabled;
+  for (const id of ["px-scope-hint", "px-login-hint", "px-hint"]) $(id).hidden = !enabled;
+  const port = $("px-port").value || "PORT", socks = $("px-type").value === "socks5";
+  $("px-hint").textContent = "On the Iran server add " + port + "=" + port +
+    " to the tunnel’s forwarded ports. The first port is Iran’s and the second is this server’s." +
+    (socks ? " For SOCKS5 UDP, use the same port at both ends." : "");
 }
-["px-port", "px-type", "px-user"].forEach(id => $(id).addEventListener("input", proxyHint));
+["px-on", "px-port", "px-type"].forEach(id => $(id).addEventListener("input", proxyHint));
+function clearProxyPortError() {
+  const port = $("px-port");
+  if (!port.hasAttribute("aria-invalid")) return;
+  port.removeAttribute("aria-invalid");
+  port.removeAttribute("aria-describedby");
+  $("proxy-error").hidden = true;
+}
+["px-on", "px-port"].forEach(id => $(id).addEventListener("input", clearProxyPortError));
+$("dlg-proxy").addEventListener("close", () => { $("px-pass").value = ""; });
 async function openProxy() {
   $("proxy-error").hidden = true;
+  clearProxyPortError();
   try { proxyInfo = await api("/api/proxy"); } catch (err) { toast(err.message); history.replaceState(null, "", "#/manage"); return; }
   const p = proxyInfo;
   $("px-on").value = "1"; // opening the dialog is to turn it on or change it
   $("px-type").value = p.type || "socks5";
+  $("px-scope").value = p.bind_scope === "tunnel" ? "tunnel" : "loopback";
   $("px-port").value = p.port || "";
   $("px-user").value = p.username || "";
   $("px-pass").value = "";
-  $("px-pass").placeholder = p.has_password ? "unchanged" : "";
+  $("px-pass").placeholder = p.has_password ? "Leave blank to keep" : "";
   proxyHint();
   openRouteDialog("dlg-proxy");
 }
 $("proxy-form").addEventListener("submit", async e => {
   e.preventDefault();
-  const btn = e.submitter, errBox = $("proxy-error");
+  const btn = e.currentTarget.querySelector('[type="submit"]'), errBox = $("proxy-error"), port = $("px-port");
+  if (btn.disabled) return;
   errBox.hidden = true;
-  const body = { enabled: $("px-on").value === "1", type: $("px-type").value, port: Number($("px-port").value), username: $("px-user").value.trim(), password: $("px-pass").value };
-  if (body.enabled && !(body.port >= 1 && body.port <= 65535)) { errBox.textContent = "Port must be 1-65535."; errBox.hidden = false; errBox.focus(); return; }
+  const body = { enabled: $("px-on").value === "1", type: $("px-type").value, port: Number(port.value),
+    bind_scope: $("px-scope").value, username: $("px-user").value.trim(), password: $("px-pass").value };
+  if (body.enabled && (!Number.isInteger(body.port) || body.port < 1 || body.port > 65535)) {
+    errBox.textContent = "Enter a whole port number from 1 to 65535.";
+    errBox.hidden = false;
+    port.setAttribute("aria-invalid", "true");
+    port.setAttribute("aria-describedby", "proxy-error");
+    port.focus();
+    return;
+  }
+  const label = btn.textContent;
   btn.disabled = true; btn.setAttribute("aria-busy", "true");
+  btn.textContent = "Saving…";
   try {
     proxyInfo = await api("/api/proxy", { method: "POST", body: JSON.stringify(body), timeout: 30000 });
     renderProxyCard();
     $("dlg-proxy").close();
-    toast(body.enabled ? "Proxy on port " + body.port : "Proxy turned off", true);
+    if (body.enabled && !proxyInfo.running) {
+      toast("Proxy settings saved. The service is not running.");
+    } else {
+      toast(body.enabled ? "Proxy on port " + body.port : "Proxy turned off", true);
+    }
   } catch (err) { errBox.textContent = err.message; errBox.hidden = false; errBox.focus(); }
-  finally { btn.disabled = false; btn.removeAttribute("aria-busy"); }
+  finally { btn.disabled = false; btn.removeAttribute("aria-busy"); btn.textContent = label; }
 });
 /* ---------- one-click update ---------- */
 // The installer runs in a systemd unit of its own and restarts this panel, so

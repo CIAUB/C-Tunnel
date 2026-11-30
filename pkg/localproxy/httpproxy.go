@@ -6,6 +6,7 @@ package localproxy
 import (
 	"context"
 	"encoding/base64"
+	"errors"
 	"io"
 	"log"
 	"net"
@@ -23,21 +24,34 @@ import (
 // proxy for clients that speak HTTP-proxy instead — browsers, and tools that
 // only take an http_proxy setting.
 
-// serveHTTP runs the HTTP proxy on port (on loopback and the tunnel IPs, see
-// serveAll) until ctx is cancelled. auth is nil for no-auth or a checker for
-// Basic Proxy-Authorization.
+// serveHTTP runs the HTTP proxy on the selected listeners until ctx is cancelled.
 func serveHTTP(ctx context.Context, port int, hosts func() []string, auth socks.AuthFunc) error {
-	srv := &http.Server{Handler: &httpProxy{auth: auth}}
-	go func() { <-ctx.Done(); srv.Close() }()
+	transport := newForwardTransport()
+	defer transport.CloseIdleConnections()
+	handler := &httpProxy{auth: auth, transport: transport}
 	return tunlisten.ServeAll(ctx, port, hosts, func(lctx context.Context, ln net.Listener) {
-		go func() { <-lctx.Done(); ln.Close() }()
-		if err := srv.Serve(ln); err != nil && err != http.ErrServerClosed && lctx.Err() == nil {
+		srv := &http.Server{
+			Handler:           handler,
+			BaseContext:       func(net.Listener) context.Context { return lctx },
+			ReadHeaderTimeout: 10 * time.Second,
+			IdleTimeout:       60 * time.Second,
+		}
+		stop := context.AfterFunc(lctx, func() {
+			_ = ln.Close()
+			_ = srv.Close()
+		})
+		defer stop()
+		defer srv.Close()
+		if err := srv.Serve(ln); err != nil && !errors.Is(err, http.ErrServerClosed) && lctx.Err() == nil {
 			log.Printf("http proxy on %s stopped: %v", ln.Addr(), err)
 		}
 	})
 }
 
-type httpProxy struct{ auth socks.AuthFunc }
+type httpProxy struct {
+	auth      socks.AuthFunc
+	transport *http.Transport
+}
 
 func (p *httpProxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if !p.authorized(r) {
@@ -58,7 +72,8 @@ func (p *httpProxy) authorized(r *http.Request) bool {
 		return true
 	}
 	parts := strings.SplitN(r.Header.Get("Proxy-Authorization"), " ", 2)
-	if len(parts) != 2 || !strings.EqualFold(parts[0], "Basic") {
+	if len(parts) != 2 || !strings.EqualFold(parts[0], "Basic") ||
+		len(parts[1]) > base64.StdEncoding.EncodedLen(2*255+1) {
 		return false
 	}
 	raw, err := base64.StdEncoding.DecodeString(parts[1])
@@ -75,7 +90,7 @@ func (p *httpProxy) authorized(r *http.Request) bool {
 // handleConnect tunnels raw bytes to the requested host (HTTPS and anything
 // else over CONNECT): hijack the client socket, dial the target, pipe both.
 func (p *httpProxy) handleConnect(w http.ResponseWriter, r *http.Request) {
-	dst, err := socks.DialTarget("tcp", r.Host, 15*time.Second)
+	dst, err := socks.DialTargetContext(r.Context(), "tcp", r.Host, 15*time.Second)
 	if err != nil {
 		http.Error(w, "cannot reach destination", http.StatusBadGateway)
 		return
@@ -87,28 +102,39 @@ func (p *httpProxy) handleConnect(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "hijacking unsupported", http.StatusInternalServerError)
 		return
 	}
-	client, _, err := hj.Hijack()
+	client, buffered, err := hj.Hijack()
 	if err != nil {
 		return
 	}
 	defer client.Close()
-
-	client.Write([]byte("HTTP/1.1 200 Connection Established\r\n\r\n"))
-	pipe(client, dst)
+	_ = client.SetDeadline(time.Time{})
+	stop := context.AfterFunc(r.Context(), func() {
+		_ = client.Close()
+		_ = dst.Close()
+	})
+	defer stop()
+	if _, err := buffered.WriteString("HTTP/1.1 200 Connection Established\r\n\r\n"); err != nil {
+		return
+	}
+	if err := buffered.Flush(); err != nil {
+		return
+	}
+	pipe(client, dst, buffered.Reader)
 }
 
 // handleHTTP forwards a plain (non-CONNECT) HTTP request and streams the reply.
 func (p *httpProxy) handleHTTP(w http.ResponseWriter, r *http.Request) {
-	r.RequestURI = ""
-	r.Header.Del("Proxy-Authorization")
-	r.Header.Del("Proxy-Connection")
+	out := r.Clone(r.Context())
+	out.RequestURI = ""
+	stripHopHeaders(out.Header)
 
-	resp, err := forwardTransport.RoundTrip(r)
+	resp, err := p.transport.RoundTrip(out)
 	if err != nil {
 		http.Error(w, "upstream request failed", http.StatusBadGateway)
 		return
 	}
 	defer resp.Body.Close()
+	stripHopHeaders(resp.Header)
 
 	for k, vs := range resp.Header {
 		for _, v := range vs {
@@ -119,32 +145,53 @@ func (p *httpProxy) handleHTTP(w http.ResponseWriter, r *http.Request) {
 	io.Copy(w, resp.Body)
 }
 
+func stripHopHeaders(header http.Header) {
+	for _, line := range header.Values("Connection") {
+		for name := range strings.SplitSeq(line, ",") {
+			header.Del(strings.TrimSpace(name))
+		}
+	}
+	for _, name := range []string{
+		"Connection", "Keep-Alive", "Proxy-Authenticate", "Proxy-Authorization",
+		"Proxy-Connection", "Te", "Trailer", "Transfer-Encoding", "Upgrade",
+	} {
+		header.Del(name)
+	}
+}
+
 // pipe copies both directions and returns when both are done, half-closing so
-// buffered data flushes cleanly.
-func pipe(a, b net.Conn) {
+// buffered data flushes cleanly. The first client bytes may already be buffered
+// by net/http before the CONNECT handler takes over the socket.
+func pipe(client, upstream net.Conn, buffered io.Reader) {
 	var wg sync.WaitGroup
 	wg.Add(2)
-	cp := func(dst, src net.Conn) {
+	cp := func(dst net.Conn, src io.Reader) {
 		defer wg.Done()
-		io.Copy(dst, src)
+		if _, err := io.Copy(dst, src); err != nil {
+			_ = client.Close()
+			_ = upstream.Close()
+			return
+		}
 		if cw, ok := dst.(interface{ CloseWrite() error }); ok {
 			cw.CloseWrite()
 		}
 	}
-	go cp(a, b)
-	go cp(b, a)
+	go cp(client, upstream)
+	go cp(upstream, buffered)
 	wg.Wait()
 }
 
-// forwardTransport forwards plain HTTP requests under the same destination
+// newForwardTransport forwards plain HTTP requests under the same destination
 // policy as CONNECT and SOCKS: see socks.Target.
-var forwardTransport = &http.Transport{
-	Proxy: nil,
-	DialContext: func(ctx context.Context, network, addr string) (net.Conn, error) {
-		return socks.DialTarget(network, addr, 15*time.Second)
-	},
-	MaxIdleConns:          100,
-	IdleConnTimeout:       90 * time.Second,
-	TLSHandshakeTimeout:   10 * time.Second,
-	ExpectContinueTimeout: time.Second,
+func newForwardTransport() *http.Transport {
+	return &http.Transport{
+		DialContext: func(ctx context.Context, network, addr string) (net.Conn, error) {
+			return socks.DialTargetContext(ctx, network, addr, 15*time.Second)
+		},
+		MaxIdleConns:          100,
+		IdleConnTimeout:       90 * time.Second,
+		TLSHandshakeTimeout:   10 * time.Second,
+		ResponseHeaderTimeout: 30 * time.Second,
+		ExpectContinueTimeout: time.Second,
+	}
 }

@@ -59,12 +59,13 @@ func (s *Server) handleAutoRefresh(w http.ResponseWriter, r *http.Request) {
 }
 
 type proxyView struct {
-	Enabled     bool   `json:"enabled"`
-	Running     bool   `json:"running"`
-	Type        string `json:"type"`
-	Port        int    `json:"port"`
-	Username    string `json:"username"`
-	HasPassword bool   `json:"has_password"`
+	Enabled     bool                 `json:"enabled"`
+	Running     bool                 `json:"running"`
+	Type        localproxy.Kind      `json:"type"`
+	Port        int                  `json:"port"`
+	BindScope   localproxy.BindScope `json:"bind_scope"`
+	Username    string               `json:"username"`
+	HasPassword bool                 `json:"has_password"`
 }
 
 func proxyState() proxyView {
@@ -72,65 +73,69 @@ func proxyState() proxyView {
 	return proxyView{
 		Enabled:     c.Enabled,
 		Running:     c.Enabled && ProxyRunning(),
-		Type:        string(c.Type),
+		Type:        c.Type,
 		Port:        c.Port,
+		BindScope:   c.EffectiveBindScope(),
 		Username:    c.Username,
 		HasPassword: c.Password != "",
 	}
 }
 
 // handleProxy reads or changes the built-in SOCKS5/HTTP proxy. The password is
-// never sent back; an empty one on save keeps the stored password while the
-// username stays the same.
+// never sent back. A save without a scope preserves the stored scope, and an
+// empty password preserves the stored password for the same username.
 func (s *Server) handleProxy(w http.ResponseWriter, r *http.Request) {
-	if r.Method == http.MethodPost {
-		var in struct {
-			Enabled  bool   `json:"enabled"`
-			Type     string `json:"type"`
-			Port     int    `json:"port"`
-			Username string `json:"username"`
-			Password string `json:"password"`
-		}
-		if err := decodeJSON(r, &in); err != nil {
-			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid request"})
-			return
-		}
+	if r.Method != http.MethodPost {
 		s.mu.Lock()
-		defer s.mu.Unlock()
-		if !in.Enabled {
-			if err := ProxyDisable(); err != nil {
-				writeError(w, http.StatusInternalServerError, err)
-				return
-			}
-			writeJSON(w, http.StatusOK, proxyState())
-			return
-		}
-		kind := localproxy.Kind(in.Type)
-		if kind != localproxy.SOCKS5 && kind != localproxy.HTTP {
-			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "type must be socks5 or http"})
-			return
-		}
-		if in.Port < 1 || in.Port > 65535 {
-			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "port must be 1-65535"})
-			return
-		}
-		if len(in.Username) > 255 || len(in.Password) > 255 {
-			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "username and password are at most 255 characters"})
-			return
-		}
-		old := ProxyLoad()
-		c := localproxy.Config{Type: kind, Port: in.Port, Username: in.Username, Password: in.Password}
-		if c.Password == "" && c.Username != "" && c.Username == old.Username {
-			c.Password = old.Password
-		}
-		if (c.Username == "") != (c.Password == "") {
-			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "give both a username and a password, or neither"})
-			return
-		}
-		if err := ProxyEnable(c); err != nil {
+		view := proxyState()
+		s.mu.Unlock()
+		writeJSON(w, http.StatusOK, view)
+		return
+	}
+	var in struct {
+		Enabled   *bool                 `json:"enabled"`
+		Type      localproxy.Kind       `json:"type"`
+		Port      int                   `json:"port"`
+		BindScope *localproxy.BindScope `json:"bind_scope"`
+		Username  string                `json:"username"`
+		Password  string                `json:"password"`
+	}
+	if err := decodeJSON(r, &in); err != nil || in.Enabled == nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid request"})
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if !*in.Enabled {
+		if err := ProxyDisable(); err != nil {
 			writeError(w, http.StatusInternalServerError, err)
 			return
 		}
+		writeJSON(w, http.StatusOK, proxyState())
+		return
+	}
+	old := ProxyLoad()
+	c := localproxy.Config{
+		Enabled: true, Type: in.Type, Port: in.Port, BindScope: old.EffectiveBindScope(),
+		Username: in.Username, Password: in.Password,
+	}
+	if in.BindScope != nil {
+		if *in.BindScope == "" {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "bind_scope must be loopback or tunnel"})
+			return
+		}
+		c.BindScope = *in.BindScope
+	}
+	if c.Password == "" && c.Username != "" && c.Username == old.Username {
+		c.Password = old.Password
+	}
+	if err := c.Validate(); err != nil {
+		writeError(w, http.StatusBadRequest, err)
+		return
+	}
+	if err := ProxyEnable(c); err != nil {
+		writeError(w, http.StatusInternalServerError, err)
+		return
 	}
 	writeJSON(w, http.StatusOK, proxyState())
 }
