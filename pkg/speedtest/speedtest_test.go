@@ -3,12 +3,77 @@ package speedtest
 import (
 	"bytes"
 	"context"
+	"encoding/binary"
+	"errors"
+	"fmt"
 	"io"
 	"net"
 	"strings"
 	"testing"
 	"time"
 )
+
+func TestUploadStartsTimingAfterFeedbackAndBoundsStartupFlight(t *testing.T) {
+	listener, err := net.Listen("tcp4", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer listener.Close()
+	_ = listener.(*net.TCPListener).SetDeadline(time.Now().Add(4 * time.Second))
+	peer := make(chan error, 1)
+	go func() { peer <- serveDelayedUploadACK(listener) }()
+
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	mbps, err := MeasureDirectionNLive(ctx, listener.Addr().String(), 'U', 1, 0, 40*time.Millisecond, nil)
+	if peerErr := <-peer; peerErr != nil {
+		t.Fatalf("upload fixture: %v", peerErr)
+	}
+	if err != nil || mbps <= 0 {
+		t.Fatalf("late first ACK yielded %g Mbps, %v", mbps, err)
+	}
+}
+
+func serveDelayedUploadACK(listener net.Listener) error {
+	conn, err := listener.Accept()
+	if err != nil {
+		return err
+	}
+	defer conn.Close()
+	_ = conn.SetDeadline(time.Now().Add(4 * time.Second))
+	if _, err := io.CopyN(io.Discard, conn, int64(len(ctSpeedMagic)+1+ctSpeedBlock)); err != nil {
+		return err
+	}
+	if _, err := io.WriteString(conn, ctSpeedAck); err != nil {
+		return err
+	}
+	// Withhold feedback beyond the requested sample duration. The sender
+	// can send four data blocks before it must wait for an ACK.
+	const initial = 4 * ctSpeedBlock
+	if _, err := io.CopyN(io.Discard, conn, 1+initial); err != nil {
+		return err
+	}
+	_ = conn.SetReadDeadline(time.Now().Add(100 * time.Millisecond))
+	var extra [1]byte
+	var timeout net.Error
+	if n, err := conn.Read(extra[:]); n != 0 || !errors.As(err, &timeout) || !timeout.Timeout() {
+		return fmt.Errorf("sender did not pause for feedback: read %d bytes, %v", n, err)
+	}
+	_ = conn.SetReadDeadline(time.Now().Add(3 * time.Second))
+	total := uint64(initial)
+	var ack [8]byte
+	for {
+		binary.BigEndian.PutUint64(ack[:], total)
+		if _, err := conn.Write(ack[:]); err != nil {
+			return nil
+		}
+		n, err := io.CopyN(io.Discard, conn, ctSpeedBlock)
+		total += uint64(n)
+		if err != nil {
+			return nil
+		}
+	}
+}
 
 func TestLoopbackLinkTest(t *testing.T) {
 	addr, stop, err := StartServer("127.0.0.1:0")

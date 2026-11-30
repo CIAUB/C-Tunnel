@@ -30,6 +30,9 @@ const (
 	ctSpeedWarmup    = 800 * time.Millisecond
 	ctSpeedDuration  = 3 * time.Second
 	ctSpeedAckEvery  = 5 * time.Millisecond
+	ctSpeedDataStart = 3 * time.Second
+	ctUploadInitial  = 4 * ctSpeedBlock
+	ctUploadMax      = 32 << 20
 )
 
 // ctSpeedStages defines staged stream counts for dual-stage saturation tests.
@@ -292,6 +295,12 @@ func runDirectionN(parent context.Context, targetAddr string, dir byte, numStrea
 	defer cancel()
 	var wg sync.WaitGroup
 	var received atomic.Uint64
+	firstData := make(chan struct{})
+	account := func(n uint64) {
+		if received.Add(n) == n {
+			close(firstData)
+		}
+	}
 	var connsMu sync.Mutex
 	var conns []net.Conn
 	ready := make(chan error, numStreams)
@@ -311,10 +320,8 @@ func runDirectionN(parent context.Context, targetAddr string, dir byte, numStrea
 			conns = append(conns, c)
 			connsMu.Unlock()
 			defer c.Close()
-			go func() {
-				<-ctx.Done()
-				_ = c.Close()
-			}()
+			stopClose := context.AfterFunc(ctx, func() { _ = c.Close() })
+			defer stopClose()
 			if tc, ok := c.(*net.TCPConn); ok {
 				_ = tc.SetNoDelay(true)
 			}
@@ -338,8 +345,10 @@ func runDirectionN(parent context.Context, targetAddr string, dir byte, numStrea
 			case <-ctx.Done():
 				return
 			}
-			_ = c.SetDeadline(time.Now().Add(warmup + duration + 3*time.Second))
-			_, _ = c.Write([]byte{1})
+			_ = c.SetDeadline(time.Now().Add(warmup + duration + ctSpeedDataStart))
+			if _, err := c.Write([]byte{1}); err != nil {
+				return
+			}
 			if dir == 'D' {
 				buf := make([]byte, ctSpeedBlock)
 				for {
@@ -350,43 +359,14 @@ func runDirectionN(parent context.Context, targetAddr string, dir byte, numStrea
 					}
 					n, rErr := c.Read(buf)
 					if n > 0 {
-						received.Add(uint64(n))
+						account(uint64(n))
 					}
 					if rErr != nil {
 						return
 					}
 				}
 			} else {
-				// Upload: count verified bytes acknowledged by receiver
-				go func() {
-					for {
-						select {
-						case <-ctx.Done():
-							return
-						default:
-						}
-						if _, wErr := c.Write(payload); wErr != nil {
-							return
-						}
-					}
-				}()
-				var prior uint64
-				var ackBuf [8]byte
-				for {
-					select {
-					case <-ctx.Done():
-						return
-					default:
-					}
-					if _, rErr := io.ReadFull(c, ackBuf[:]); rErr != nil {
-						return
-					}
-					n := binary.BigEndian.Uint64(ackBuf[:])
-					if n > prior {
-						received.Add(n - prior)
-						prior = n
-					}
-				}
+				measureUpload(ctx, c, payload, account)
 			}
 		}()
 	}
@@ -406,6 +386,22 @@ func runDirectionN(parent context.Context, targetAddr string, dir byte, numStrea
 		return 0, 0, lastErr
 	}
 	close(start)
+
+	// The handshake confirms the control path. Start timing only when the
+	// destination actually delivers data or acknowledges upload bytes.
+	startup := time.NewTimer(ctSpeedDataStart)
+	select {
+	case <-firstData:
+		startup.Stop()
+	case <-ctx.Done():
+		startup.Stop()
+		wg.Wait()
+		return 0, 0, ctx.Err()
+	case <-startup.C:
+		cancel()
+		wg.Wait()
+		return 0, 0, errors.New("speed test timed out waiting for confirmed data")
+	}
 
 	readLive := received.Load
 	if dir == 'U' && !isLoopbackTarget(targetAddr) {
@@ -444,6 +440,9 @@ func runDirectionN(parent context.Context, targetAddr string, dir byte, numStrea
 	if elapsed <= 0 {
 		return 0, 0, errors.New("zero elapsed time")
 	}
+	if total == 0 {
+		return 0, 0, errors.New("speed test received no confirmed bytes in the measurement window")
+	}
 	finalMbps := (float64(total) * 8.0) / elapsed / 1e6
 	if peak < finalMbps {
 		peak = finalMbps
@@ -452,6 +451,64 @@ func runDirectionN(parent context.Context, targetAddr string, dir byte, numStrea
 		onSample(dir, finalMbps)
 	}
 	return finalMbps, peak, nil
+}
+
+// Keep a bounded flight of bytes awaiting the destination's ACK. Starting
+// with a small flight leaves room for feedback on busy tunneled connections.
+// The flight grows with confirmed traffic so it can fill a high-BDP link.
+func measureUpload(parent context.Context, c net.Conn, payload []byte, account func(uint64)) {
+	ctx, cancel := context.WithCancel(parent)
+	progress := make(chan struct{}, 1)
+	var confirmed, offered atomic.Uint64
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		var sent uint64
+		block := uint64(len(payload))
+		for ctx.Err() == nil {
+			ack := confirmed.Load()
+			window := ctUploadInitial + min(ack, ctUploadMax-ctUploadInitial)
+			if sent-ack+block > window {
+				select {
+				case <-ctx.Done():
+					return
+				case <-progress:
+					continue
+				}
+			}
+			sent += block
+			offered.Store(sent)
+			if _, err := c.Write(payload); err != nil {
+				_ = c.Close()
+				return
+			}
+		}
+	}()
+	defer func() {
+		cancel()
+		_ = c.Close()
+		<-done
+	}()
+	var prior uint64
+	var ack [8]byte
+	for {
+		if _, err := io.ReadFull(c, ack[:]); err != nil {
+			return
+		}
+		n := binary.BigEndian.Uint64(ack[:])
+		if n > offered.Load() {
+			return
+		}
+		if n > prior {
+			confirmed.Store(n)
+			select {
+			case progress <- struct{}{}:
+			default:
+			}
+			account(n - prior)
+			prior = n
+		}
+	}
 }
 
 // EchoRTTs opens one connection to targetAddr and measures count round trips

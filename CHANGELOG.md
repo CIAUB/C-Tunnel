@@ -19,6 +19,7 @@
 
 ### Security and reliability
 
+- Connection Test starts its speed window after the first delivered bytes or destination ACK. Uploads bound bytes in flight while feedback is slow and grow the window as bytes are confirmed, preventing false zero readings on busy tunnels.
 - Protected setup links require a versioned envelope. Stream encryption rejects legacy handshake fallback, requires authenticated stream completion, and bounds unauthenticated WebSocket admission. TUN token proofs use session-bound keys and data framing authenticates FEC metadata before advancing replay state.
 - Direct WSS verifies the listener pin. Through a terminating reverse proxy, WSS validates the proxy certificate and separately verifies the tunnel listener pin.
 - Proxy listener, credential, and service settings are validated. Passwords stay in the local proxy state and the panel reports only whether one is set.
