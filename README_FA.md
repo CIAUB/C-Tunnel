@@ -15,7 +15,7 @@
 </p>
 
 <p align="center">
-  <a href="#نصب">⚡ نصب آنلاین</a> · <a href="#نصب-آفلاین">📦 نصب آفلاین (بدون دسترسی به گیت‌هاب)</a> · <a href="https://github.com/CIAUB/C-Tunnel/releases/latest/download/ctunnel-offline-amd64.zip">⬇️ دانلود مستقیم ZIP آفلاین (~۸.۵ مگابایت)</a>
+  <a href="#نصب">⚡ نصب آنلاین</a> · <a href="#نصب-آفلاین">📦 نصب آفلاین (بدون دسترسی به گیت‌هاب)</a> · <a href="https://github.com/CIAUB/C-Tunnel/releases/latest/download/ctunnel-offline-amd64.zip">⬇️ دانلود مستقیم ZIP آفلاین</a>
 </p>
 
 <p align="center">
@@ -39,7 +39,7 @@
 
 ## فهرست
 
-- [تازه‌های نسخه ۲.۱.۰](#تازههای-نسخه-۲۱۰)
+- [تازه‌های نسخه ۲.۲.۰](#تازههای-نسخه-۲۲۰)
 - [چطور کار می‌کند](#چطور-کار-میکند)
 - [امکانات](#امکانات)
 - [پیش‌نیازها](#پیشنیازها)
@@ -56,9 +56,18 @@
 - [لایسنس](#لایسنس)
 - [ارتباط](#ارتباط)
 
-## تازه‌های نسخه ۲.۱.۰
+## تازه‌های نسخه ۲.۲.۰
 
-یادداشت‌های کامل همه‌ی نسخه‌ها در [CHANGELOG.md](CHANGELOG.md) است.
+- **رمزنگاری انتها‌به‌انتها.** TLS 1.3 با پین هویت از TCP و حالت‌های mux محافظت می‌کند. WS/WSS محافظت‌شده پس از Upgrade از X25519 و ChaCha20-Poly1305 استفاده می‌کنند. WSS نشست TLS بیرونی خود را حفظ می‌کند.
+- **QUIC DATAGRAM.** جریان TCP و دیتاگرام UDP در یک نشست QUIC با TLS 1.3 و پین هویت منتقل می‌شوند. Reno و BBR و بازیابی تطبیقی FEC قابل انتخاب‌اند.
+- **بهبود کارایی و حامل‌ها.** قطعه‌بندی اختیاری نوشتن‌های ابتدایی TCP، کنترل تطبیقی ACK در KCP، FEC تطبیقی برای روش‌های TUN سازگار و هندشیک اختیاری FakeTCP.
+- **پروکسی داخلی.** SOCKS5 با TCP و UDP یا HTTP را در منوی Manage تنظیم کنید. پیش‌فرض تنظیم تازه loopback است. برای فوروارد TUN، گوش‌دادن روی IPهای تانل را فعال کنید.
+- **ارتقا.** برای WS/WSS محافظت‌شده و گونه‌های mux و حامل WebSocket محافظت‌شدهٔ TUN، هر دو سمت را به `v2.2.0` ارتقا دهید. با حفظ کلید هویت شنونده، پین آن هم حفظ می‌شود. بستهٔ آفلاین برای Linux amd64، arm64 و armv7 آماده می‌شود.
+
+شرح کامل در [CHANGELOG.md](CHANGELOG.md#220) آمده است.
+
+<details>
+<summary><b>مرور نسخهٔ v2.1.0</b></summary>
 
 - **پروفایل‌های کارایی تطبیقی و سه‌سطحی (`AUTO` / `ECO` / `TURBO` / `HYPER`) روی همه‌ی تانل‌ها:**
   - جای ورودی‌های جداگانه‌ی `turbo+` را یک پروفایل واحد گرفته که هنگام ساخت تانل (CLI و پنل وب) انتخاب می‌شود و هر وقت بخواهید با `ctunnel set-profile <name> <auto|eco|turbo|hyper>`، ویرایش در CLI یا ویرایش در پنل وب عوض می‌شود.
@@ -79,6 +88,8 @@
   - CLI (`showLink`، `ctunnel link <name>`) و پنل وب (`#dlg-link`) حالا یک دستور آماده‌ی کپی به شکل `sudo bash -c "$(curl -sL ...)" -- --apply-link 'ctunnel://...'` می‌سازند که C-Tunnel را از گیت‌هاب نصب می‌کند و سرور مقابل را خودکار وصل می‌کند و یک کارت وضعیت رنگی نشان می‌دهد.
 - **پوشش ۱۰۰٪ ایموجی‌های سفارشی پریمیوم تلگرام (`pkg/notify`):**
   - پشتیبانی کامل از چند پک و نام‌های مترادف برای هر ۵۰ کلید آیکون رابط کاربری؛ هر صفحه‌ی ربات، هشدار، گزارش ترافیک، کپشن بکاپ و دکمه‌ی inline وقتی پریمیوم فعال باشد از `<tg-emoji>` / `icon_custom_emoji_id` متحرک استفاده می‌کند و برای اکانت‌های غیرپریمیوم خودکار به ایموجی یونیکد تمیز برمی‌گردد.
+
+</details>
 
 <details>
 <summary><b>مهم‌ترین تغییرات v2.0.0 / v2.0.1</b> (پایداری TCP، ربات تلگرام نسخه ۲، سهمیه، بکاپ و بازیابی، TOTP 2FA)</summary>
@@ -153,10 +164,10 @@ sudo ctunnel
 ```
 
 برای آپدیت، گزینه‌ی **Update** در منو را بزنید یا دستور نصب را دوباره اجرا کنید. تانل‌های فعلی حفظ می‌شوند.
-بدون شماره‌ی نسخه، آخرین ریلیز پایدار گیت‌هاب نصب می‌شود و نسخه‌های draft و pre-release انتخاب نمی‌شوند. برای نصب یک نسخه‌ی مشخص (مثلاً `v2.0.1` اگر می‌خواهید پروتکل‌های قدیمیِ حذف‌شده را بسازید):
+نصاب بدون شمارهٔ نسخه آخرین انتشار پایدار گیت‌هاب را انتخاب می‌کند. برای نصب مشخص `v2.2.0` از دستور زیر استفاده کنید.
 
 ```bash
-sudo bash -c "$(curl -sL https://raw.githubusercontent.com/CIAUB/C-Tunnel/main/install.sh)" v2.0.1
+sudo bash -c "$(curl -sL https://raw.githubusercontent.com/CIAUB/C-Tunnel/main/install.sh)" v2.2.0
 ```
 
 برای نصب C-Tunnel روی سرور مقابل (خارج) **و** وصل کردن فوری تانل از روی لینک راه‌اندازی با یک دستور:
@@ -165,7 +176,7 @@ sudo bash -c "$(curl -sL https://raw.githubusercontent.com/CIAUB/C-Tunnel/main/i
 sudo bash -c "$(curl -sL https://raw.githubusercontent.com/CIAUB/C-Tunnel/main/install.sh)" -- --apply-link 'ctunnel://...'
 ```
 
-اجرای `bash install.sh v2.0.1` و متغیر `CTUNNEL_VERSION=v2.0.1` هم پشتیبانی می‌شوند. آرگومان نسخه بر متغیر محیطی اولویت دارد.
+اجرای `bash install.sh v2.2.0` و متغیر `CTUNNEL_VERSION=v2.2.0` هم پشتیبانی می‌شوند. آرگومان نسخه بر متغیر محیطی اولویت دارد. برای ساخت دوبارهٔ تانل با روش قدیمیِ حذف‌شده از فهرست، نسخهٔ `v2.0.1` را مشخص کنید.
 
 ## نصب آفلاین
 
@@ -173,8 +184,8 @@ sudo bash -c "$(curl -sL https://raw.githubusercontent.com/CIAUB/C-Tunnel/main/i
 
 **۱. دانلود بسته آفلاین** روی سیستم شخصی، گوشی یا هر سروری که به گیت‌هاب دسترسی دارد:
 
-- **پیشنهادی — سرورهای معمول `amd64` / Intel / AMD (فقط ~۸.۵ مگابایت):** [دانلود مستقیم `ctunnel-offline-amd64.zip`](https://github.com/CIAUB/C-Tunnel/releases/latest/download/ctunnel-offline-amd64.zip)
-- **سایر معماری‌ها و فرمت‌ها:** [`arm64` (~۷.۵ مگابایت)](https://github.com/CIAUB/C-Tunnel/releases/latest/download/ctunnel-offline-arm64.zip) · [`armv7` (~۷.۹ مگابایت)](https://github.com/CIAUB/C-Tunnel/releases/latest/download/ctunnel-offline-armv7.zip) · [`amd64.tar.gz` (~۸.۴ مگابایت، بدون نیاز به `unzip`/`python3`)](https://github.com/CIAUB/C-Tunnel/releases/latest/download/ctunnel-offline-amd64.tar.gz) · [نسخه جامع همه‌معماری `.zip` (~۲۴ مگابایت)](https://github.com/CIAUB/C-Tunnel/releases/latest/download/ctunnel-offline.zip)
+- **پیشنهادی — سرورهای معمول `amd64` / Intel / AMD:** [دانلود مستقیم `ctunnel-offline-amd64.zip`](https://github.com/CIAUB/C-Tunnel/releases/latest/download/ctunnel-offline-amd64.zip)
+- **سایر معماری‌ها و فرمت‌ها:** [`arm64`](https://github.com/CIAUB/C-Tunnel/releases/latest/download/ctunnel-offline-arm64.zip) · [`armv7`](https://github.com/CIAUB/C-Tunnel/releases/latest/download/ctunnel-offline-armv7.zip) · [`amd64.tar.gz` (بدون نیاز به `unzip`/`python3`)](https://github.com/CIAUB/C-Tunnel/releases/latest/download/ctunnel-offline-amd64.tar.gz) · [نسخه جامع همه‌معماری `.zip`](https://github.com/CIAUB/C-Tunnel/releases/latest/download/ctunnel-offline.zip)
 
 **۲. انتقال فایل به سرور** (با `scp`، Termius، WinSCP، MobaXterm یا هر ابزار SFTP):
 
@@ -347,6 +358,7 @@ TCP upload       431.0 Mbps     4 TCP streams, bytes confirmed by the receiver
 | `wssmux` | مثل `wsmux`، داخل TLS |
 | `udp` | یک session از KCP روی UDP برای هر کانکشن کاربر، از استخری ۱۶تایی؛ رمزشده با AES. KCP بسته‌ی گم‌شده را خودش دوباره می‌فرستد، پس لینک پرلاس کمتر از TCP هزینه دارد |
 | `udpmux` | استریم‌های smux روی ۲ session از KCP روی UDP؛ رمزشده با AES |
+| `quic-datagram` | جریان TCP و دیتاگرام غیرقابل‌اعتماد UDP روی TLS 1.3 با پین هویت و FEC تطبیقی اختیاری |
 
 هر دو سرور در شروع هر اتصال ثابت می‌کنند که توکن تانل را دارند. با خاموش بودن رمزنگاری جریان، `tcp`، `tcpmux`، `ws` و `wsmux` دادهٔ کاربر را بدون رمز می‌فرستند. `udp` و `udpmux` روی سرور ایران به پورت UDP باز نیاز دارند. Host / SNI در روش‌های WebSocket اختیاری است.
 
@@ -358,7 +370,7 @@ TCP upload       431.0 Mbps     4 TCP streams, bytes confirmed by the receiver
 
 TCP محافظت‌شده از TLS 1.3 استفاده می‌کند و می‌تواند تعداد محدودی از نوشتن‌های ابتدایی را به قطعات کوچک‌تر تقسیم کند. گزینهٔ **Early TCP chunk variation** با همان فیلد قبلی `stream_padding` اندازهٔ قطعات را تغییر می‌دهد، بدون اینکه بایتی برای padding اضافه کند. مقدار `0` قطعه‌بندی را خاموش می‌کند. پروتکل TLS و قالب فریم‌های محافظت‌شده با بیلدهای قبلیِ دارای TLS سازگار می‌مانند.
 
-WS و WSS محافظت‌شده ابتدا Upgrade معمول HTTP را انجام می‌دهند و سپس سهم عمومی موقت X25519 را ردوبدل می‌کنند. شنوندهٔ C-Tunnel پیش از اثبات توکن از سوی اتصال‌گیرنده، هویت پین‌شدهٔ خود را اثبات می‌کند. رکوردهای داده با ChaCha20-Poly1305 محافظت می‌شوند. **Encrypted padding** در صورت فعال‌بودن، تا سقف تعیین‌شده بایت padding درون فریم‌ها قرار می‌دهد. برای WS/WSS محافظت‌شده هر دو سمت باید ارتقا یابند. با خاموش‌بودن رمزنگاری جریان، اتصال از قالب قبلی استفاده می‌کند.
+WS و WSS محافظت‌شده ابتدا Upgrade معمول HTTP را انجام می‌دهند و سپس سهم عمومی موقت X25519 را ردوبدل می‌کنند. شنوندهٔ C-Tunnel پیش از اثبات توکن از سوی اتصال‌گیرنده، هویت پین‌شدهٔ خود را اثبات می‌کند. رکوردهای داده با ChaCha20-Poly1305 محافظت می‌شوند. **Encrypted padding** در صورت فعال‌بودن، تا سقف تعیین‌شده بایت padding درون فریم‌ها قرار می‌دهد. برای WS/WSS محافظت‌شده هر دو سمت را به `v2.2.0` ارتقا دهید. با خاموش‌بودن رمزنگاری جریان، اتصال از قالب قبلی استفاده می‌کند.
 
 برای WSS پشت پراکسی معکوس، نام DNS و در صورت نیاز پورت پراکسی را در **WSS reverse proxy** وارد کنید. پورت پیش‌فرض `443` است. پراکسی باید WSS را با گواهی معتبر ارائه کند و Upgrade مسیر `/stream` را با WS به شنونده بفرستد. حتی اگر TLS بیرونی در پراکسی پایان یابد، حفاظت WebSocket هویت شنوندهٔ C-Tunnel را با اثر انگشت عمومی او تأیید می‌کند. WSS مستقیم گواهی TLS شنونده را هم با همان اثر انگشت می‌سنجد.
 
@@ -366,7 +378,11 @@ WS و WSS محافظت‌شده ابتدا Upgrade معمول HTTP را انجا
 
 بین دو network namespace روی ۲ هسته‌ی CPU (iperf3، یک جریان TCP از داخل یک پورت فورواردشده): `tcp` حدود 12.7 Gbps، `ws` 10.8، `tcpmux` 7.6، `wsmux` 6.9، `wss` 6.6، `wssmux` 4.4 و `pck` 0.8 Gbps.
 
-روی یک مسیر طولانی شبیه‌سازی‌شده (500 Mbit/s، رفت‌وبرگشت 100 ms، loss 0.3٪ در هر جهت؛ iperf3، یک جریان): `tcp`، `ws` و `wss` حدود 425 Mbit/s، `tcpmux` 373، `wsmux` 397، `wssmux` 359، `pck` 185، `udp` 188 و `udpmux` 188 (حدود 300 با چهار جریان). چون KCP ackهایش را هر ۱۰ میلی‌ثانیه یک‌جا می‌فرستد، `udp`، `udpmux` و `pck` بین دو namespace ۱.۶ تا ۲.۵ برابر، در ۵۰ms حدود ۲۵٪ و در ۱۵۰ms حدود ۱۰ تا ۲۰٪ سریع‌ترند. روش‌های لایه ۳ روی همین مسیر، آپلود: `faketcp` 370، `icmp` 377، `stun-turn` 323، `gtp-u` 311 و `esp-udp` 307 Mbit/s، در برابر 317 برای `quic-v1`.
+در آزمون نسخهٔ پیشین روی یک مسیر طولانی شبیه‌سازی‌شده (500 Mbit/s، رفت‌وبرگشت 100 ms، loss 0.3٪ در هر جهت؛ iperf3، یک جریان): `tcp`، `ws` و `wss` حدود 425 Mbit/s، `tcpmux` 373، `wsmux` 397، `wssmux` 359، `pck` 185، `udp` 188 و `udpmux` 188 (حدود 300 با چهار جریان). در همان آزمون، `udp`، `udpmux` و `pck` بین دو namespace ۱.۶ تا ۲.۵ برابر، در ۵۰ms حدود ۲۵٪ و در ۱۵۰ms حدود ۱۰ تا ۲۰٪ سریع‌ترند. روش‌های لایه ۳ روی همین مسیر، آپلود: `faketcp` 370، `icmp` 377، `stun-turn` 323، `gtp-u` 311 و `esp-udp` 307 Mbit/s، در برابر 317 برای `quic-v1`.
+
+#### QUIC DATAGRAM
+
+**QUIC** را در CLI یا پنل انتخاب کنید، لینک راه‌اندازی شنونده را وارد کنید و UDP را روی پورت شبکهٔ تانل باز بگذارید. فوروارد TCP از جریان QUIC استفاده می‌کند و فوروارد UDP مرز دیتاگرام را حفظ می‌کند. بررسی MTU حد مناسب مسیر را گزارش می‌دهد. بستهٔ بزرگ‌تر از بودجهٔ دیتاگرام حذف می‌شود. تنظیم FEC تطبیقی و تنظیم قالب روی هر دو سمت باید همسان باشد. QUIC DATAGRAM را با تانل پیکربندی‌شده آزمایش کنید تا پین شنونده در دسترس باشد.
 
 ## همه‌ی روش‌ها
 
@@ -441,7 +457,7 @@ WS و WSS محافظت‌شده ابتدا Upgrade معمول HTTP را انجا
 </details>
 
 <details>
-<summary><b>لایه ۴ (Direct و Reverse)</b>: ۹ روش، فوروارد پورت</summary>
+<summary><b>لایه ۴ (Direct و Reverse)</b>: ۱۰ روش، فوروارد پورت</summary>
 
 | روش | توضیح |
 |---|---|
@@ -454,6 +470,7 @@ WS و WSS محافظت‌شده ابتدا Upgrade معمول HTTP را انجا
 | `wssmux` | WebSocket داخل TLS + MUX |
 | `udp` | UDP: یک session از KCP برای هر کانکشن کاربر، AES |
 | `udpmux` | UDP + MUX: استریم‌ها روی sessionهای موازی KCP، AES |
+| `quic-datagram` | QUIC با TLS 1.3 و پین هویت، فوروارد جریان و دیتاگرام و Reno یا BBR |
 
 </details>
 
@@ -502,7 +519,14 @@ http://<server-ip>:6969/panel-<random-id>/
 
 ### پروکسی داخلی از طریق تانل
 
-پروکسی روی 127.0.0.1 و روی IP تانل همه‌ی تانل‌های سرور گوش می‌دهد، هیچ‌وقت روی آدرس عمومی. روی سرور ایران پورت پروکسی را از داخل تانل فوروارد کنید؛ برای UDP در SOCKS5 شماره‌ی پورت دو طرف باید یکی باشد: برای پروکسی روی پورت 10800 از `10800` یا `10800=10800` استفاده کنید. در `A=B` پورت اول مال ایران و دومی مال سرور خارج است.
+روی سرور خارج **Manage → Built-in Proxy** را در CLI یا پنل باز کنید. SOCKS5 از TCP و UDP پشتیبانی می‌کند. HTTP برای درخواست‌های HTTP و تونل HTTPS از طریق CONNECT است. پورت، محدودهٔ گوش‌دادن و در صورت نیاز نام کاربری و رمز عبور را تعیین کنید. توکن تانل دو سر تانل را احراز هویت می‌کند و ورود کاربران به پروکسی با حساب خود پروکسی انجام می‌شود.
+
+- **فقط loopback** (`bind_scope: "loopback"`) پیش‌فرض تنظیم جدید است. فوروارد L4 به `127.0.0.1` روی سرور خارج وصل می‌شود و با TCP، WS و WSS محافظت‌شده کار می‌کند.
+- **Loopback و IPهای تانل** (`bind_scope: "tunnel"`) پروکسی را روی IPهای محلی تانل سرور خارج هم در دسترس می‌گذارد. برای فوروارد TUN به IP تانل این محدوده را انتخاب کنید. تنظیم قدیمی که فیلد `bind_scope` ندارد همین محدوده را حفظ می‌کند.
+
+روی سرور ایران پورت موردنظر را به پورت پروکسی فوروارد کنید و کلاینت را به نشانی سرور ایران وصل کنید. برای UDP در SOCKS5، TCP و UDP را با شمارهٔ پورت یکسان در دو سمت فوروارد کنید. برای نمونه `10800` و `10800=10800` هر دو پورت ۱۰۸۰۰ ایران را به پورت ۱۰۸۰۰ خارج می‌رسانند. اگر ورود به پروکسی خاموش باشد، هر کاربری که به پورت فوروارد‌شدهٔ ایران دسترسی دارد می‌تواند از پروکسی استفاده کند.
+
+تنظیم محلی در `/etc/ctunnel/proxy.json` ذخیره می‌شود. پنل وضعیت سرویس، پروتکل، محدودهٔ گوش‌دادن و وجود حساب کاربری را نشان می‌دهد.
 
 مجموع ترافیک روی کارت‌ها و در CLI از زمان ساخت تانل شمرده می‌شود و بعد از ری‌استارت و ریبوت باقی می‌ماند. تانل‌های جدید اگر اسم ندهید روی ایران `ir-<port>` و روی خارج `kh-<port>` نام می‌گیرند.
 
@@ -512,7 +536,7 @@ http://<server-ip>:6969/panel-<random-id>/
 
 **Connection test** لینک `ctunnel-test://` سرور مقابل را می‌گیرد، روش‌ها را جداگانه می‌سنجد و برای نتیجه‌ی موفق اندازه‌گیری‌شده **Deploy Best Tunnel** را پیشنهاد می‌دهد. Deploy این سمت را می‌سازد و یک لینک راه‌اندازی برای اعمال روی سرور مقابل برمی‌گرداند. تست شکل حامل جای بررسی واقعی تانل کرنل را نمی‌گیرد.
 
-عکس‌ها با داده‌های نمایشی ساختگی و از رابط واقعی در Chromium گرفته شده‌اند. [موبایل](docs/panel-mobile.png)، [تنظیمات](docs/panel-settings.png) و [تغییرات و نکات ارتقا](CHANGELOG.md) را ببینید.
+این عکس‌ها در Chromium از رابط واقعی گرفته شده‌اند و اعلان به‌روزرسانی و سایر داده‌های نمایش‌داده‌شده آزمایشی‌اند. [موبایل](docs/panel-mobile.png)، [تنظیمات](docs/panel-settings.png) و [تغییرات و نکات ارتقا](CHANGELOG.md) را ببینید.
 
 
 ## دستورها
@@ -537,7 +561,7 @@ http://<server-ip>:6969/panel-<random-id>/
 | `ctunnel agent` | Failover و پاسخ‌دهنده‌ی بنچمارک تانل (`ctunnel-agent.service` اجرایش می‌کند) |
 | `ctunnel panel` | اجرای پنل وب در پیش‌زمینه |
 | `ctunnel catalog` | لیست همه‌ی روش‌ها |
-| `ctunnel version` | نمایش نسخه |
+| `ctunnel --version` | نمایش نسخه |
 
 ## فایل‌ها و سرویس‌ها
 
@@ -545,11 +569,14 @@ http://<server-ip>:6969/panel-<random-id>/
 |---|---|
 | `/etc/ctunnel/state.json` | تانل‌ها، پورت پنل و کد ورود |
 | `/etc/ctunnel/panel.json` | مسیر پنل، دامنه و مسیر گواهی‌های ذخیره‌شده |
+| `/etc/ctunnel/proxy.json` | تنظیمات و اعتبارنامهٔ پروکسی داخلی |
+| `/etc/ctunnel/transport-identity.pem` | هویت پایدار شنونده برای ترنسپورت‌های محافظت‌شده |
 | `/etc/ctunnel/tunnels/NAME.env` | تنظیمات یک تانل |
 | `/usr/local/lib/ctunnel/ctunnel-kernel` | ساخت اینترفیس‌ها، فوروارد پورت و IPsec |
 | `ctunnel@NAME.service` | تانل‌های کرنلی |
 | `ctunnel-engine@NAME.service` | UDP-Crypt، EoIP و EtherIP |
 | `ctunnel-panel.service` | پنل وب |
+| `ctunnel-proxy.service` | پروکسی داخلی SOCKS5 و HTTP |
 | `ctunnel-agent.service` | Failover و پاسخ‌دهنده‌ی بنچمارک تانل (TCP 7719 روی IPهای تانل) |
 | `/etc/ctunnel/failover/NAME` | تا وقتی تانل روی روش پشتیبان است وجود دارد |
 | `/etc/ctunnel/telegram.json` | تنظیمات هشدار تلگرام (توکن بات، Chat ID، هشدارها) |
@@ -578,7 +605,7 @@ git clone https://github.com/CIAUB/C-Tunnel.git
 cd C-Tunnel
 go test ./...
 sudo bash install.sh                  # build and install from this checkout
-bash scripts/build-release.sh 0.1.0   # release assets and SHA256SUMS in dist/
+bash scripts/build-release.sh 2.2.0   # release assets and SHA256SUMS in dist/
 ```
 
 **انتشار نسخه‌ی جدید:** نسخه را در `pkg/version/version.go` عوض کنید، commit کنید و یک tag بفرستید

@@ -16,7 +16,7 @@ jobs:
       - run: test -z "$(gofmt -l .)"
       - run: go vet ./...
       - run: go test ./...
-      - run: go test -race ./cmd/ctunnel-engine ./pkg/tunnel ./pkg/webpanel
+      - run: go test -race ./cmd/ctunnel-engine ./pkg/l4 ./pkg/localproxy ./pkg/socks ./pkg/tunnel ./pkg/webpanel
       - run: shellcheck install.sh scripts/*.sh
       - run: python3 -m unittest discover -s tests -v
 

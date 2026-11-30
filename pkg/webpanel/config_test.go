@@ -6,6 +6,7 @@ import (
 	"crypto/tls"
 	"crypto/x509"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net"
 	"net/http"
@@ -355,14 +356,18 @@ func TestSetPeerKharejAndIran(t *testing.T) {
 func TestVersionEndpoint(t *testing.T) {
 	c, st, _ := setup(t)
 	c.login(st.PanelCode)
-	original, current := fetchLatestRelease, version.Version
-	defer func() { fetchLatestRelease, version.Version = original, current }()
-	version.Version = "0.2.7"
+	original := fetchLatestRelease
+	defer func() { fetchLatestRelease = original }()
+	current, ok := semverParts(version.Version)
+	if !ok {
+		t.Fatalf("invalid source version %q", version.Version)
+	}
+	latest := fmt.Sprintf("v%d.%d.%d", current[0], current[1], current[2]+1)
 	fetchLatestRelease = func() (releaseResponse, error) {
-		return releaseResponse{TagName: "v0.2.8", HTMLURL: "https://github.com/CIAUB/C-Tunnel/releases/tag/v0.2.8"}, nil
+		return releaseResponse{TagName: latest, HTMLURL: "https://github.com/CIAUB/C-Tunnel/releases/tag/" + latest}, nil
 	}
 	res, out := c.do("GET", "/api/version", nil)
-	if res.StatusCode != http.StatusOK || out["update_available"] != true || out["latest"] != "v0.2.8" {
+	if res.StatusCode != http.StatusOK || out["current"] != version.Version || out["update_available"] != true || out["latest"] != latest {
 		t.Fatalf("version endpoint: %d %v", res.StatusCode, out)
 	}
 }

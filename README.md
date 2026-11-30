@@ -15,7 +15,7 @@
 </p>
 
 <p align="center">
-  <a href="#installation">⚡ Online Install</a> · <a href="#offline-installation">📦 Offline Install (No GitHub Access)</a> · <a href="https://github.com/CIAUB/C-Tunnel/releases/latest/download/ctunnel-offline-amd64.zip">⬇️ Download Offline ZIP (~8.5 MB)</a>
+  <a href="#installation">⚡ Online Install</a> · <a href="#offline-installation">📦 Offline Install (No GitHub Access)</a> · <a href="https://github.com/CIAUB/C-Tunnel/releases/latest/download/ctunnel-offline-amd64.zip">⬇️ Download Offline ZIP</a>
 </p>
 
 <p align="center">
@@ -37,7 +37,7 @@
 
 ## Contents
 
-- [What's new in v2.1.0](#whats-new-in-v210)
+- [What's new in v2.2.0](#whats-new-in-v220)
 - [How it works](#how-it-works)
 - [Features](#features)
 - [Requirements](#requirements)
@@ -54,9 +54,18 @@
 - [License](#license)
 - [Community](#community)
 
-## What's new in v2.1.0
+## What's new in v2.2.0
 
-Full release notes for every version are in [CHANGELOG.md](CHANGELOG.md).
+- **End-to-end stream encryption.** Optional pinned TLS 1.3 protects TCP and its mux variants. Protected WS/WSS use X25519 and ChaCha20-Poly1305 after the HTTP Upgrade. WSS keeps its outer TLS session.
+- **QUIC DATAGRAM.** This pinned TLS 1.3 transport multiplexes TCP streams and unreliable UDP datagrams. Choose Reno or BBR and enable adaptive FEC when needed.
+- **Performance and carrier options.** Optional early TCP chunk variation, adaptive KCP ACK handling, adaptive FEC for supported TUN methods, and an optional FakeTCP handshake.
+- **Built-in Proxy.** Configure SOCKS5 (TCP and UDP) or HTTP in Manage. New configurations default to loopback. Select tunnel IPs when using TUN port forwarding.
+- **Upgrade.** Upgrade both peers to `v2.2.0` for protected WS/WSS, including mux variants and protected WebSocket TUN carriers. Keep the listener identity to preserve its public-key pin. Offline bundles are available for Linux amd64, arm64, and armv7.
+
+See [CHANGELOG.md](CHANGELOG.md#220) for the complete release history.
+
+<details>
+<summary><b>v2.1.0 highlights</b></summary>
 
 - **Adaptive & 3-Tier Performance Profiles (`AUTO` / `ECO` / `TURBO` / `HYPER`) on Every Tunnel:**
   - Replaces standalone `turbo+` entries with a unified profile selectable on creation (CLI & Web Panel) and changeable anytime via `ctunnel set-profile <name> <auto|eco|turbo|hyper>`, CLI Edit, or Web Panel Edit.
@@ -77,6 +86,8 @@ Full release notes for every version are in [CHANGELOG.md](CHANGELOG.md).
   - CLI (`showLink`, `ctunnel link <name>`) and Web Panel (`#dlg-link`) now generate a single copy-pasteable `sudo bash -c "$(curl -sL ...)" -- --apply-link 'ctunnel://...'` command that installs C-Tunnel from GitHub and connects the peer server automatically with a colored status card.
 - **100% Telegram Premium Custom Emojis (`pkg/notify`):**
   - Full multi-pack + synonym resolution across all 50 UI icon keys so every bot screen, alert, traffic report, backup caption, and inline button uses animated `<tg-emoji>` / `icon_custom_emoji_id` when Premium is active, with automatic clean Unicode fallback for non-Premium accounts.
+
+</details>
 
 <details>
 <summary><b>Previous v2.0.0 / v2.0.1 highlights</b> (TCP reliability, Telegram Bot v2, Quotas, Backup/Restore, TOTP 2FA)</summary>
@@ -149,10 +160,10 @@ sudo ctunnel
 ```
 
 To update, choose **Update** in the menu or run the install command again. Running tunnels are kept.
-Without a version, the installer selects the latest stable GitHub release and excludes drafts and pre-releases. To install a specific version (for example `v2.0.1` if you want to create deprecated legacy protocols):
+Without a version, the installer selects the latest stable GitHub release. The following command requests `v2.2.0` explicitly.
 
 ```bash
-sudo bash -c "$(curl -sL https://raw.githubusercontent.com/CIAUB/C-Tunnel/main/install.sh)" v2.0.1
+sudo bash -c "$(curl -sL https://raw.githubusercontent.com/CIAUB/C-Tunnel/main/install.sh)" v2.2.0
 ```
 
 To install C-Tunnel on a peer (Kharej) server **and** immediately connect a tunnel from a setup link in one command:
@@ -161,7 +172,7 @@ To install C-Tunnel on a peer (Kharej) server **and** immediately connect a tunn
 sudo bash -c "$(curl -sL https://raw.githubusercontent.com/CIAUB/C-Tunnel/main/install.sh)" -- --apply-link 'ctunnel://...'
 ```
 
-`bash install.sh v2.0.1` and `CTUNNEL_VERSION=v2.0.1` are also supported. An explicit version argument takes precedence over the environment variable.
+`bash install.sh v2.2.0` and `CTUNNEL_VERSION=v2.2.0` are also supported. An explicit argument takes precedence over the environment variable. To create a deprecated legacy protocol that was removed from new tunnels, install `v2.0.1` explicitly.
 
 ## Offline installation
 
@@ -169,8 +180,8 @@ If your server cannot reach GitHub (or has restricted internet / `apt` access), 
 
 **1. Download the offline bundle** on your PC, phone, or any server with GitHub access:
 
-- **Recommended — x86_64 / Intel / AMD (`~8.5 MB`):** [Download `ctunnel-offline-amd64.zip`](https://github.com/CIAUB/C-Tunnel/releases/latest/download/ctunnel-offline-amd64.zip)
-- **Other architectures / formats:** [`arm64` (`~7.5 MB`)](https://github.com/CIAUB/C-Tunnel/releases/latest/download/ctunnel-offline-arm64.zip) · [`armv7` (`~7.9 MB`)](https://github.com/CIAUB/C-Tunnel/releases/latest/download/ctunnel-offline-armv7.zip) · [`amd64.tar.gz` (`~8.4 MB`, no `unzip`/`python3`)](https://github.com/CIAUB/C-Tunnel/releases/latest/download/ctunnel-offline-amd64.tar.gz) · [Universal all-arch `.zip` (`~24 MB`)](https://github.com/CIAUB/C-Tunnel/releases/latest/download/ctunnel-offline.zip)
+- **Recommended — x86_64 / Intel / AMD:** [Download `ctunnel-offline-amd64.zip`](https://github.com/CIAUB/C-Tunnel/releases/latest/download/ctunnel-offline-amd64.zip)
+- **Other architectures / formats:** [`arm64`](https://github.com/CIAUB/C-Tunnel/releases/latest/download/ctunnel-offline-arm64.zip) · [`armv7`](https://github.com/CIAUB/C-Tunnel/releases/latest/download/ctunnel-offline-armv7.zip) · [`amd64.tar.gz` (no `unzip`/`python3`)](https://github.com/CIAUB/C-Tunnel/releases/latest/download/ctunnel-offline-amd64.tar.gz) · [Universal all-arch `.zip`](https://github.com/CIAUB/C-Tunnel/releases/latest/download/ctunnel-offline.zip)
 
 **2. Upload the file to your server** (via `scp`, Termius, WinSCP, MobaXterm, or any SFTP client):
 
@@ -343,6 +354,7 @@ The Reverse-L4 engine listens on the tunnel port and on every forwarded port (TC
 | `wssmux` | as `wsmux`, inside TLS |
 | `udp` | one KCP session over UDP per user connection, from a pool of 16; AES-encrypted. KCP resends lost packets itself, so a lossy link costs less than with TCP |
 | `udpmux` | smux streams over 2 KCP sessions over UDP; AES-encrypted |
+| `quic-datagram` | TCP streams and unreliable UDP datagrams over pinned TLS 1.3, with optional adaptive FEC |
 
 Both servers prove they know the tunnel secret when each connection opens. With stream encryption off, `tcp`, `tcpmux`, `ws`, and `wsmux` carry user data in plaintext. `udp` and `udpmux` need the tunnel port open for UDP on the Iran server. The WebSocket methods take an optional Host / SNI.
 
@@ -354,15 +366,19 @@ C-Tunnel stores the listener’s private identity in `/etc/ctunnel/transport-ide
 
 Protected TCP uses TLS 1.3 and can split a bounded set of early writes into smaller chunks. **Early TCP chunk variation** uses the existing `stream_padding` setting to vary chunk sizes without adding padding bytes. A value of `0` disables early chunking. The TLS protocol and protected framing stay compatible with earlier TLS-enabled builds.
 
-Protected WS and WSS complete the usual HTTP Upgrade, then exchange ephemeral X25519 public keys. The C-Tunnel listener proves its pinned identity before the dialer proves knowledge of the tunnel token. Application records use ChaCha20-Poly1305. **Encrypted padding** optionally adds up to the configured number of padding bytes inside these frames. Both peers must upgrade together for protected WS/WSS. Connections with stream encryption disabled continue to use the previous wire format.
+Protected WS and WSS complete the usual HTTP Upgrade, then exchange ephemeral X25519 public keys. The C-Tunnel listener proves its pinned identity before the dialer proves knowledge of the tunnel token. Application records use ChaCha20-Poly1305. **Encrypted padding** optionally adds up to the configured number of padding bytes inside these frames. Upgrade both peers to `v2.2.0` together for protected WS/WSS. Connections with stream encryption disabled continue to use the previous wire format.
 
 For WSS through a terminating reverse proxy, set **WSS reverse proxy** to its DNS name and optional TCP port (default `443`). Configure the proxy to serve WSS with a trusted certificate and forward the WebSocket Upgrade at `/stream` to the listener over WS. The WebSocket protection authenticates the C-Tunnel listener through its public fingerprint, even when the proxy terminates outer TLS. Direct WSS also verifies the listener’s TLS certificate against the fingerprint.
 
 **Optional handshake jitter** defaults to `0` ms and can add latency when enabled. Packet timing, volume, and outer protocol metadata can still be observed.
 
-Between two network namespaces on 2 CPUs (iperf3, one TCP flow through a forwarded port): `tcp` about 12.7 Gbps, `ws` 10.8, `tcpmux` 7.6, `wsmux` 6.9, `wss` 6.6, `wssmux` 4.4 and `pck` 0.8 Gbps.
+Previous release results between two network namespaces on 2 CPUs (iperf3, one TCP flow through a forwarded port): `tcp` about 12.7 Gbps, `ws` 10.8, `tcpmux` 7.6, `wsmux` 6.9, `wss` 6.6, `wssmux` 4.4 and `pck` 0.8 Gbps.
 
-Over a simulated long path (500 Mbit/s, 100 ms round trip, 0.3% loss each way; iperf3, one flow): `tcp`, `ws` and `wss` about 425 Mbit/s, `tcpmux` 373, `wsmux` 397, `wssmux` 359, `pck` 185, `udp` 188 and `udpmux` 188 (about 300 with four flows). Since KCP sends its acks once per 10 ms tick, `udp`, `udpmux` and `pck` run 1.6 to 2.5 times faster between namespaces, about 25% faster at 50 ms and 10-20% faster at 150 ms. The layer-3 methods on the same path, upload: `faketcp` 370, `icmp` 377, `stun-turn` 323, `gtp-u` 311 and `esp-udp` 307 Mbit/s, against 317 for `quic-v1`.
+Previous release results on a simulated long path (500 Mbit/s, 100 ms round trip, 0.3% loss each way, iperf3, one flow): `tcp`, `ws` and `wss` about 425 Mbit/s, `tcpmux` 373, `wsmux` 397, `wssmux` 359, `pck` 185, `udp` 188 and `udpmux` 188 (about 300 with four flows). In those tests, `udp`, `udpmux` and `pck` ran 1.6 to 2.5 times faster between namespaces, about 25% faster at 50 ms and 10-20% faster at 150 ms. The layer-3 methods on the same path, upload: `faketcp` 370, `icmp` 377, `stun-turn` 323, `gtp-u` 311 and `esp-udp` 307 Mbit/s, against 317 for `quic-v1`.
+
+#### QUIC DATAGRAM
+
+Choose **QUIC** in the CLI or panel, use the listener setup link, and allow UDP on the tunnel's network port. TCP forwards use QUIC streams and UDP forwards preserve datagram boundaries. The MTU check reports a recommended limit for the path. Packets that exceed the datagram budget are dropped. Both peers must agree on adaptive FEC and wire settings. The generic Connection Test uses unpaired probes, so test QUIC DATAGRAM with a configured tunnel.
 
 ## All methods
 
@@ -437,7 +453,7 @@ Over a simulated long path (500 Mbit/s, 100 ms round trip, 0.3% loss each way; i
 </details>
 
 <details>
-<summary><b>Layer-4 (Direct &amp; Reverse)</b>: 9 methods, port forwarding</summary>
+<summary><b>Layer-4 (Direct &amp; Reverse)</b>: 10 methods, port forwarding</summary>
 
 | Method | Description |
 |---|---|
@@ -450,6 +466,7 @@ Over a simulated long path (500 Mbit/s, 100 ms round trip, 0.3% loss each way; i
 | `wssmux` | WebSocket in TLS + MUX |
 | `udp` | UDP: a KCP session per user connection, AES |
 | `udpmux` | UDP + MUX: streams over parallel KCP sessions, AES |
+| `quic-datagram` | QUIC with pinned TLS 1.3, stream and datagram forwarding, and Reno or BBR |
 
 </details>
 
@@ -484,7 +501,7 @@ The panel has four sections in the dock — **Overview**, **Connection test**, *
 - **Update now**: runs the installer for the latest release in a systemd unit of its own (`ctunnel-update`), so the update finishes even though it restarts the panel; the dialog follows `/var/log/ctunnel-update.log` until it reports the result.
 - **Tunnel benchmark**: download, upload, ping, jitter and loss of every running tunnel, measured through the tunnel one at a time, with the fastest marked. The other server answers through `ctunnel-agent` (C-Tunnel 1.0 or newer).
 - **Auto restart**: restart every tunnel every 1-48 hours, shown on a 24-hour dial with a countdown. It is the same schedule as **Manage → Auto Refresh** in the terminal menu.
-- **Built-in proxy**: turn the SOCKS5 or HTTP proxy on, with or without a login, and see the forward to make on the Iran server.
+- **Built-in proxy**: configure SOCKS5 or HTTP, choose where it listens, and see the forward to create on the Iran server.
 - **Appearance**: Auto, Dark or Light, in Mono or one of six colours (Ocean, Emerald, Violet, Amber, Rose, Red), kept in the browser.
 - **Backup**: one JSON file with every tunnel's settings and secret token. Restore adds the tunnels a server does not have and starts them. Keep the file private.
 
@@ -498,7 +515,14 @@ Only the Kharej servers send, since Telegram is filtered in Iran. In **Manage �
 
 ### Built-in proxy through a tunnel
 
-The proxy listens on 127.0.0.1 and on the tunnel IP of every tunnel on the server, never on its public address. On the Iran server forward the proxy's port through the tunnel, the same number on both ends for SOCKS5 UDP: for a proxy on port 10800 use `10800` or `10800=10800`. In `A=B` the first port is Iran's and the second is the Kharej server's.
+On the Kharej server, open **Manage → Built-in Proxy** in the CLI or panel. Pick SOCKS5 for TCP and UDP or HTTP for HTTP and HTTPS via CONNECT. Choose a port, a listen scope, and optional credentials. The proxy uses its own login because the transport token authenticates tunnel peers.
+
+- **Loopback only** (`bind_scope: "loopback"`) is the default when setting up a new proxy. L4 port forwarding reaches the proxy at `127.0.0.1` on the Kharej server and works with protected TCP, WS and WSS.
+- **Loopback and tunnel IPs** (`bind_scope: "tunnel"`) also listens on the Kharej server's local tunnel addresses. Choose this scope for TUN tunnels where port forwarding targets a tunnel IP. Existing proxy configurations without `bind_scope` retain this scope.
+
+On the Iran server, forward the desired port to the proxy port and point the client at the Iran server. For SOCKS5 UDP, forward TCP and UDP with the same port number on both servers. For example, `10800` and `10800=10800` both map port 10800 on Iran to port 10800 on Kharej. If proxy login is disabled, any client that reaches the forwarded port can use the proxy.
+
+The node-local configuration lives in `/etc/ctunnel/proxy.json`. The control panel reports the listener state, protocol and scope, and indicates whether credentials are set.
 
 Traffic totals on the cards and in the CLI count from when the tunnel was created and survive restarts and reboots. New tunnels are named `ir-<port>` on Iran and `kh-<port>` on Kharej unless you give a name.
 
@@ -508,7 +532,7 @@ In **Manage → Panel settings**, customize the base path and domain. Set the pa
 
 **Connection test** accepts the peer's `ctunnel-test://` link, measures methods separately, and offers **Deploy Best Tunnel** for a successful measured result. Deployment creates this endpoint and returns a setup link to apply on the peer. Carrier-shape tests do not replace real kernel tunnel checks.
 
-The screenshots use synthetic demonstration data and are generated from the actual UI with Chromium. See [mobile](docs/panel-mobile.png), [settings](docs/panel-settings.png), and [changes and upgrade notes](CHANGELOG.md).
+Chromium generated these screenshots from the actual UI with synthetic data, including the sample update notice. See [mobile](docs/panel-mobile.png), [settings](docs/panel-settings.png), and [changes and upgrade notes](CHANGELOG.md).
 
 
 ## Command line
@@ -533,7 +557,7 @@ The screenshots use synthetic demonstration data and are generated from the actu
 | `ctunnel agent` | Failover and the tunnel benchmark responder (`ctunnel-agent.service` runs it) |
 | `ctunnel panel` | Run the web panel in the foreground |
 | `ctunnel catalog` | List all methods |
-| `ctunnel version` | Show the version |
+| `ctunnel --version` | Show the version |
 
 ## Files and services
 
@@ -541,11 +565,14 @@ The screenshots use synthetic demonstration data and are generated from the actu
 |---|---|
 | `/etc/ctunnel/state.json` | Tunnels, panel port and login code |
 | `/etc/ctunnel/panel.json` | Persisted panel base path, domain and certificate paths |
+| `/etc/ctunnel/proxy.json` | Settings and credentials for the built-in proxy |
+| `/etc/ctunnel/transport-identity.pem` | Persistent listener identity for protected transports |
 | `/etc/ctunnel/tunnels/NAME.env` | Settings of one tunnel |
 | `/usr/local/lib/ctunnel/ctunnel-kernel` | Builds interfaces, port forwards and IPsec |
 | `ctunnel@NAME.service` | Kernel tunnels |
 | `ctunnel-engine@NAME.service` | UDP-Crypt, EoIP and EtherIP |
 | `ctunnel-panel.service` | Web panel |
+| `ctunnel-proxy.service` | Built-in SOCKS5 and HTTP proxy |
 | `ctunnel-agent.service` | Failover and the tunnel benchmark responder (TCP 7719 on the tunnel IPs) |
 | `/etc/ctunnel/failover/NAME` | Present while the tunnel runs on its backup method |
 | `/etc/ctunnel/telegram.json` | Telegram alert settings (bot token, chat ID, alerts) |
@@ -574,7 +601,7 @@ git clone https://github.com/CIAUB/C-Tunnel.git
 cd C-Tunnel
 go test ./...
 sudo bash install.sh                  # build and install from this checkout
-bash scripts/build-release.sh 0.1.0   # release assets and SHA256SUMS in dist/
+bash scripts/build-release.sh 2.2.0   # release assets and SHA256SUMS in dist/
 ```
 
 **Publishing a release:** set the version in `pkg/version/version.go`, commit, then push a tag

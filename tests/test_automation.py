@@ -209,6 +209,26 @@ else exit '''+ ('1' if fail else '0') + '\nfi')
                              env=dict(self.env, WORK=str(work_bad)), capture_output=True, text=True)
         self.assertNotEqual(res.returncode, 0)
         self.assertIn('checksum mismatch', res.stderr)
+
+        # Older archives above omit the proxy unit. New archives must verify
+        # it with the other assets before the installer writes any units.
+        proxy_unit = bundle / 'ctunnel-proxy.service'
+        proxy_data = b'[Service]\nExecStart=/usr/local/bin/ctunnel proxy-serve\n'
+        proxy_unit.write_bytes(proxy_data)
+        proxy_line = f'{hashlib.sha256(proxy_data).hexdigest()}  {proxy_unit.name}\n'
+        (bundle / 'SHA256SUMS').write_bytes((sums + proxy_line).encode())
+        work_proxy = self.d / 'work-proxy'
+        work_proxy.mkdir()
+        def verify_proxy_bundle():
+            return subprocess.run(['bash', '-c', run_offline, 'test', str(bundle)],
+                                  env=dict(self.env, WORK=str(work_proxy)), capture_output=True, text=True)
+        valid = verify_proxy_bundle()
+        self.assertEqual(valid.returncode, 0, valid.stderr)
+        self.assertEqual((work_proxy / proxy_unit.name).read_bytes(), proxy_data)
+        proxy_unit.write_bytes(b'changed')
+        self.assertIn(f'checksum mismatch for {proxy_unit.name}', verify_proxy_bundle().stderr)
+        proxy_unit.unlink()
+        self.assertIn(f'missing {proxy_unit.name}', verify_proxy_bundle().stderr)
     def installer_menu(self, interactive=True, disabled=False):
         import pty
         import shlex

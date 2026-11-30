@@ -1,5 +1,35 @@
 # Changelog
 
+## [2.2.0]
+
+### Added
+
+- **Stream encryption.** Pinned TLS 1.3 protects TCP and its mux variants. Protected WS and WSS exchange ephemeral X25519 shares after the standard HTTP Upgrade, verify the pinned listener identity, and use ChaCha20-Poly1305 for authentication and data. WSS keeps its outer TLS layer. Direct and reverse L4 tunnels and supported TCP/WS TUN carriers can use this protection.
+- **QUIC DATAGRAM.** Multiplex TCP streams and unreliable UDP datagrams over pinned TLS 1.3. Choose Reno or BBR, optional QUIC wire settings, and adaptive FEC. Datagram sizing uses the path MTU, enforces an upper bound, and preserves datagram boundaries.
+- **Adaptive FEC.** Supported TUN gaming FEC methods and QUIC DATAGRAM can use authenticated loss feedback to choose XOR parity. Fixed mode stays the default. Adaptive mode leaves originals on the normal send path.
+- **FakeTCP.** Added an optional stateful handshake, peer lifecycle tracking, packet-size validation, and an operator-controlled RST guard. Enable the handshake on both peers.
+- **Built-in Proxy.** The node-local SOCKS5 (TCP and UDP) and HTTP/CONNECT service now supports explicit loopback or tunnel-IP listening scopes. CLI and panel management use validated settings, expose status and forwarding guidance, and support optional credentials. Existing proxy configurations retain their listening scope.
+
+### Changed
+
+- **TCP and UDP forwarding.** Added opt-in early TCP chunk variation without increasing padding bytes and kept handshake jitter at zero by default. Improved UDP batch draining, short-burst buffering, and UDP-flow cleanup. KCP sessions carrying `udpmux` use immediate ACKs for low receive load and batch ACKs when sustained receive traffic warrants it.
+- **CLI, panel and configuration.** Added stream protection and pinned listener setup, WSS edge settings, QUIC controls, FakeTCP options, and FEC-aware MTU recommendations. The panel and CLI show when the dialer is waiting for the listener's setup link. Backups and setup links preserve protected transport settings.
+- **Connection testing.** QUIC DATAGRAM requires a configured tunnel with a pinned listener rather than an unpaired Connection Test probe.
+- **Offline and GitHub release packaging.** Linux amd64, arm64, and armv7 bundles ship the proxy systemd unit and checksums for their own assets. Updates restart an active proxy. Release jobs build the source of the selected tag and publish the matching changelog section.
+
+### Security and reliability
+
+- Protected setup links require a versioned envelope. Stream encryption rejects legacy handshake fallback, requires authenticated stream completion, and bounds unauthenticated WebSocket admission. TUN token proofs use session-bound keys and data framing authenticates FEC metadata before advancing replay state.
+- Direct WSS verifies the listener pin. Through a terminating reverse proxy, WSS validates the proxy certificate and separately verifies the tunnel listener pin.
+- Proxy listener, credential, and service settings are validated. Passwords stay in the local proxy state and the panel reports only whether one is set.
+- On Linux, proxy changes from the CLI and panel use a shared file lock. A failed systemd change restores the prior proxy configuration.
+- Release checks validate that the source version matches the tag. Offline package manifests cover the installer and architecture-specific payload. Tar extraction works across UID mappings and leaves file ownership to the installer.
+
+### Upgrade
+
+- Upgrade both peers of **protected WS/WSS**, including their mux variants and protected WebSocket TUN carriers, to **v2.2.0** together. This release removes the previous nested TLS exchange. Preserve `/etc/ctunnel/transport-identity.pem` on the listener to keep its existing pin.
+- Set up a new protected tunnel on the listener first and import its link on the dialer. For an existing proxy, a missing `bind_scope` preserves loopback and local tunnel IP listeners. New proxy settings default to loopback.
+
 ## [2.1.1]
 
 ### Added — Zero-Interface Mode for Stealth, Gaming & UDP-Crypt Tunnels

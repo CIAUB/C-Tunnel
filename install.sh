@@ -4,7 +4,7 @@
 #   sudo bash -c "$(curl -sL https://raw.githubusercontent.com/CIAUB/C-Tunnel/main/install.sh)"
 #
 # A trailing version also works with bash -c (where it becomes $0):
-#   sudo bash -c "$(curl -sL https://raw.githubusercontent.com/CIAUB/C-Tunnel/main/install.sh)" v0.2.1
+#   sudo bash -c "$(curl -sL https://raw.githubusercontent.com/CIAUB/C-Tunnel/main/install.sh)" v2.2.0
 # To install and immediately apply a setup link on a peer server:
 #   sudo bash -c "$(curl -sL https://raw.githubusercontent.com/CIAUB/C-Tunnel/main/install.sh)" -- --apply-link 'ctunnel://...'
 # Offline installation (no GitHub / internet access required):
@@ -176,7 +176,12 @@ fetch_release() {
         base="https://github.com/${REPO}/releases/download/${VERSION}"
     fi
     echo "Downloading C-Tunnel (${VERSION}) from github.com/${REPO}..."
-    for a in SHA256SUMS "${ASSETS[@]}"; do
+    curl -fsSL --retry 3 --connect-timeout 15 --max-time 300 "${base}/SHA256SUMS" -o "${WORK}/SHA256SUMS" \
+        || die "download failed: ${base}/SHA256SUMS"
+    if awk '$2 == "ctunnel-proxy.service" { found = 1 } END { exit !found }' "${WORK}/SHA256SUMS"; then
+        ASSETS+=(ctunnel-proxy.service)
+    fi
+    for a in "${ASSETS[@]}"; do
         curl -fsSL --retry 3 --connect-timeout 15 --max-time 300 "${base}/${a}" -o "${WORK}/${a}" \
             || die "download failed: ${base}/${a}"
     done
@@ -256,6 +261,9 @@ use_checkout() {
         && env CGO_ENABLED=0 "${GO_TARGET[@]}" go build -trimpath -ldflags="-s -w" -o "bin/ctunnel-linux-${ARCH}" ./cmd/ctunnel \
         && env CGO_ENABLED=0 "${GO_TARGET[@]}" go build -trimpath -ldflags="-s -w" -o "bin/ctunnel-engine-linux-${ARCH}" ./cmd/ctunnel-engine)
     cp "${src}/bin/ctunnel-linux-${ARCH}" "${src}/bin/ctunnel-engine-linux-${ARCH}" "${src}/scripts/ctunnel-kernel.sh" "${src}"/systemd/*.service "${WORK}/"
+    if [[ -f "${src}/pkg/localproxy/ctunnel-proxy.service" ]]; then
+        cp "${src}/pkg/localproxy/ctunnel-proxy.service" "${WORK}/"
+    fi
 }
 
 verify_sha256_file() {
@@ -303,10 +311,10 @@ use_offline() {
                 fi
                 ;;
             *.tar.gz|*.tgz|*.TAR.GZ|*.TGZ)
-                tar -xzf "$src" -C "${extract_dir}" || die "failed to extract ${src}"
+                tar --no-same-owner -xzf "$src" -C "${extract_dir}" || die "failed to extract ${src}"
                 ;;
             *.tar|*.TAR)
-                tar -xf "$src" -C "${extract_dir}" || die "failed to extract ${src}"
+                tar --no-same-owner -xf "$src" -C "${extract_dir}" || die "failed to extract ${src}"
                 ;;
             *)
                 die "unsupported offline archive: ${src} (expected .zip, .tar.gz, or directory)"
@@ -332,6 +340,10 @@ use_offline() {
 
     step "Installing C-Tunnel offline (linux/${ARCH})..."
     tr -d '\r' < "${bundle_dir}/SHA256SUMS" > "${WORK}/SHA256SUMS"
+    if [[ -f "${bundle_dir}/ctunnel-proxy.service" ]] ||
+        awk '$2 == "ctunnel-proxy.service" { found = 1 } END { exit !found }' "${WORK}/SHA256SUMS"; then
+        ASSETS+=(ctunnel-proxy.service)
+    fi
     for a in "${ASSETS[@]}"; do
         [[ -f "${bundle_dir}/${a}" ]] || die "missing ${a} in offline bundle (this server is linux/${ARCH}; use ctunnel-offline-${ARCH}.zip or the universal ctunnel-offline.zip)"
         cp "${bundle_dir}/${a}" "${WORK}/${a}"
@@ -375,7 +387,11 @@ ln -sf /usr/local/bin/ctunnel /usr/local/bin/c-tunnel
 install -d -m 0755 /usr/local/lib/ctunnel
 sed 's/\r$//' "${WORK}/ctunnel-kernel.sh" > "${WORK}/kernel-normalized"
 atomic_binary "${WORK}/kernel-normalized" /usr/local/lib/ctunnel/ctunnel-kernel
-for unit in ctunnel@.service ctunnel-engine@.service ctunnel-panel.service ctunnel-agent.service; do
+units=(ctunnel@.service ctunnel-engine@.service ctunnel-panel.service ctunnel-agent.service)
+if [[ -f "${WORK}/ctunnel-proxy.service" ]]; then
+    units+=(ctunnel-proxy.service)
+fi
+for unit in "${units[@]}"; do
     sed 's/\r$//' "${WORK}/${unit}" > "${WORK}/unit-normalized"
     atomic_binary "${WORK}/unit-normalized" "/etc/systemd/system/${unit}" 0644
 done
@@ -387,6 +403,9 @@ systemctl daemon-reload
 
 # Pick up the new engine and panel binaries on update.
 systemctl try-restart 'ctunnel-engine@*.service' ctunnel-panel.service || die "files installed, but service restart failed; inspect journalctl"
+if [[ -f /etc/systemd/system/ctunnel-proxy.service ]]; then
+    systemctl try-restart ctunnel-proxy.service || die "files installed, but proxy restart failed; inspect journalctl -u ctunnel-proxy"
+fi
 # The agent answers the tunnel benchmark and runs failover; idle without tunnels.
 systemctl enable ctunnel-agent.service >/dev/null 2>&1 || die "cannot enable ctunnel-agent.service"
 systemctl restart ctunnel-agent.service || die "files installed, but ctunnel-agent did not start; inspect journalctl -u ctunnel-agent"
