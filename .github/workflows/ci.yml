@@ -33,7 +33,9 @@ jobs:
       - name: Build current and 0.2.0 engines
         run: |
           mkdir -p "$RUNNER_TEMP/gre-old"
-          git archive v0.2.0 | tar -x -C "$RUNNER_TEMP/gre-old"
+          old_ref="v0.2.0"
+          git rev-parse --verify --quiet "${old_ref}^{commit}" >/dev/null || old_ref="dbd4864f332014695d8c52be9dbde5ff857e66b6"
+          git archive "${old_ref}" | tar -x -C "$RUNNER_TEMP/gre-old"
           go build -o "$RUNNER_TEMP/engine-fixed" ./cmd/ctunnel-engine
           (cd "$RUNNER_TEMP/gre-old" && go build -o "$RUNNER_TEMP/engine-old" ./cmd/ctunnel-engine)
       - name: Reproduce 0.2.0 GRE regression in isolated namespaces

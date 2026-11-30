@@ -318,6 +318,7 @@ try {
  await login(streamPage);
  await streamPage.getByRole('tab', { name: 'Tunnels', exact: true }).click();
  await streamPage.getByRole('button', { name: 'New tunnel', exact: true }).click();
+ await streamPage.locator('#dlg-new').waitFor({ state: 'visible' });
  const streamTLS = streamPage.getByLabel('Stream encryption', { exact: true });
  const streamEdge = streamPage.getByLabel('WSS reverse proxy (optional)', { exact: true });
  const streamPadding = streamPage.getByLabel('Encrypted padding (0–256 bytes)', { exact: true });
@@ -358,6 +359,7 @@ try {
  await streamPage.locator('#dlg-link .dfoot [data-close]').click();
  await streamPage.locator('#tunnels .tun .state').filter({ hasText: 'Connected' }).waitFor();
  await streamPage.getByRole('button', { name: 'Edit', exact: true }).click();
+ await streamPage.locator('#dlg-new').waitFor({ state: 'visible' });
  assert.equal(await streamTLS.isChecked(), true);
  assert.equal(await streamEdge.inputValue(), 'edge.example.com:443');
  await streamPage.locator('.proto-card').filter({ has: streamPage.locator('code', { hasText: /^direct\+tcp$/ }) }).click();

@@ -79,7 +79,7 @@ Install and immediately connect a tunnel from a setup link:
 The built-in proxy is configured from Manage > Built-in Proxy on the exit server.
 Upgrade both peers before reconnecting a WS/WSS tunnel with Stream encryption enabled.
 EOF
-    (cd "${bundle_dir}" && sha256sum ctunnel-linux-* ctunnel-engine-linux-* ctunnel-kernel.sh *.service install.sh OFFLINE.txt > SHA256SUMS)
+    (cd "${bundle_dir}" && sha256sum ctunnel-linux-* ctunnel-engine-linux-* ctunnel-kernel.sh ./*.service install.sh OFFLINE.txt | sed 's#  \./#  #' > SHA256SUMS)
     pack_zip "${stage}" "${PWD}/dist/${zip_name}"
     if [[ -n "${tgz_name}" ]]; then
         tar -C "${stage}" -czf "${PWD}/dist/${tgz_name}" ctunnel-offline
