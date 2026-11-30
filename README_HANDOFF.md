@@ -5,6 +5,7 @@
 ## وضعیت فعلی
 
 - مخزن روی این سیستم در `/home/cia/Desktop/Code/C Tunnel/c-tunnel` است. نسخهٔ انتشار این مرحله `v2.2.0` است. مبنای تاریخی کار commit `5702a87` و برچسب `v2.1.1` بود. هنگام شروع کار بعدی، `git status --short` و `git diff` را بخوان. [انتشار مبنا](https://github.com/CIAUB/C-Tunnel/releases/tag/v2.1.1) · [تغییرات v2.2.0](CHANGELOG.md#220)
+- تگ محلی `v2.2.0` و شناسهٔ ثبت‌شده در باینری‌های آفلاین به کامیت `acd84a6526a077fd327ede34d3872c032c9eea02` اشاره می‌کنند. این کامیت اصلاح سرعت‌سنج را دارد. دستور کاربر این است که روی GitHub پوش انجام نشود.
 - محل تحویل نسخهٔ آفلاین `v2.2.0` برابر `/home/cia/Desktop/Code/ctunnel-offline` است. پوشه شامل شش آرشیو و `SHA256SUMS` است. جزئیات در بخش بیلد آمده است.
 - گراف کد در `/home/cia/Desktop/Code/C Tunnel/graphify-out` است. پس از اعمال تغییرات کد، `graphify update .` از پوشهٔ والد مخزن اجرا شد. ابتدا برای سؤال‌های معماری از همین گراف استفاده کن و خطوط را با سورس جاری تطبیق بده.
 
@@ -22,6 +23,13 @@
 - در حالت محافظت‌شده، L4 به CT4v3 نیاز دارد و به دست‌دهی قدیمی برنمی‌گردد. TUN اثبات توکن و تأیید آن را با کلیدهای وابسته به همان نشست محافظت‌شده انجام می‌دهد. پذیرش پیش از Upgrade و تا پایان احراز هویت محدود است. پایان معتبر جریان در فریم رمز‌شده ثبت می‌شود و قطع ناقص در L4 به برنامه خطا می‌دهد. برای نیمه‌بستن TCP در mux نیز پایان جریان منطقی جداگانه تعریف شده است. [فریم و FIN](pkg/streamtls/stream.go) · [احراز L4](pkg/l4/peerauth.go) · [رلهٔ L4](pkg/l4/l4.go) · [احراز TUN](cmd/ctunnel-engine/revcarrier.go)
 - گزینه‌ها در CLI و پنل سیم‌کشی شده‌اند. نام فیلدهای JSON برابر `stream_tls`، `stream_pin`، `stream_padding`، `stream_jitter_ms` و `stream_edge` است. همتای env آن‌ها `STREAM_TLS`، `STREAM_PIN`، `STREAM_PADDING`، `STREAM_JITTER_MS` و `STREAM_EDGE` است. PUT قدیمی که `stream_tls` را نفرستد، تنظیم حفاظت را حفظ می‌کند. واردکردن لینک یا بکاپ قدیمی هم نمی‌تواند همان تونل محافظت‌شده را بی‌صدا به حالت قدیمی برگرداند. [CLI](pkg/cli/menu.go) · [پنل](pkg/webpanel/index.html) · [API پنل](pkg/webpanel/panel.go) · [env](pkg/tunnel/env.go) · [اعتبارسنجی](pkg/tunnel/config.go) · [واردکردن](pkg/tunnel/service.go) · [بازیابی](pkg/tunnel/backup.go)
 - پروکسی داخلی SOCKS5 یا HTTP را روی سرور خارج از **Manage → Built-in Proxy** تنظیم کن. تنظیم تازه روی loopback شروع می‌شود. `bind_scope: "tunnel"` روی IPهای محلی تانل هم گوش می‌دهد و مقدار پیش‌فرض فایل‌های قدیمی فاقد این فیلد است. برای UDP در SOCKS5 پورت پروکسی را با شمارهٔ یکسان در دو سمت فوروارد کن. [راهنمای پروکسی](README_FA.md#پروکسی-داخلی-از-طریق-تانل)
+
+## رفع نرخ دانلود صفر در Connection Test
+
+- در اجرای قبلی `-race`، WSS mux با ۱۵ پاسخ echo از ۱۵ درخواست گاهی دانلود صفر نشان می‌داد. trace نشان داد مقصد داده را دریافت کرد و پیش از پایان پنجرهٔ حدود ۱٫۴۵ ثانیه‌ای ACK نوشت، ولی سمت اندازه‌گیر تا پایان پنجره ACK نخواند. خطاهای بسته‌شدن سوکت پس از لغو آزمون ظاهر شدند. سرعت‌سنج پنجره را از پایان handshake شروع می‌کرد، پیش از تأیید تحویل داده، و ارسال انبوه بدون سقف دادهٔ منتظر ACK می‌توانست بازخورد را عقب بیندازد. trace محل دقیق تأخیر در لایه‌های حامل را مشخص نکرد.
+- در `runDirectionN`، warmup و نمونه‌گیری بعد از اولین دادهٔ تحویل‌شده یا اولین ACK معتبر مقصد شروع می‌شوند. در `measureUpload`، پنجرهٔ دادهٔ منتظر ACK با چهار بلوک ۳۲ KiB شروع می‌شود و با تأیید داده تا سقف ۳۲ MiB برای هر جریان رشد می‌کند. ACK فراتر از حجم دادهٔ ارسال‌شده یا در حال نوشتن در نرخ حساب نمی‌شود. سرعت‌سنج برای پنجرهٔ بدون دادهٔ تأییدشده خطا برمی‌گرداند. مدت پنجره و تنظیمات WSS mux همان قبلی‌اند. [پیاده‌سازی سرعت‌سنج](pkg/speedtest/speedtest.go)
+- آزمون رگرسیون با ACK عمداً دیررس روی کد قبلی شکست خورد و روی اصلاح سه بار با `-race` پاس شد. آزمون‌های یکپارچهٔ WSS mux و UDP مستقیم و معکوس هم پاس شدند. سپس `go test -race -p 1 -count=1 -timeout 10m ./...` از ابتدا تا انتها با کد خروج `0` تمام شد و هر ۲۴ بستهٔ دارای آزمون پاس شدند. اجرا روی Linux با Go `1.26.10` و loopback در namespace شبکهٔ ایزوله بود. [آزمون رگرسیون](pkg/speedtest/speedtest_test.go) · [آزمون‌های یکپارچه](pkg/conntest/layer4_test.go)
+- گزارش فارسی و بستهٔ لاگ‌ها در پوشهٔ محلی `/home/cia/Documents/Codex/2026-11-30/home-cia-desktop-code-c-tunnel-2/outputs` با نام‌های `ctunnel-v2.2.0-conntest-fix-fa.md` و `ctunnel-v2.2.0-conntest-evidence.zip` قرار دارند.
 
 ## راه‌اندازی و ارتقای مرحله‌ای
 
@@ -53,6 +61,6 @@
 ## بیلد نصب آفلاین
 
 - مکان تحویل `v2.2.0` برابر `/home/cia/Desktop/Code/ctunnel-offline` است. بیلد قدیمی `2.1.1-streamtls.1` پیش از مهاجرت WS/WSS به AEAD تهیه شده بود. [اسکریپت بیلد](scripts/build-release.sh) · [نصب‌کننده](install.sh)
-- فایل‌ها شامل `ctunnel-offline-amd64.zip`، `ctunnel-offline-amd64.tar.gz`، `ctunnel-offline-arm64.zip`، `ctunnel-offline-armv7.zip`، `ctunnel-offline.zip` و `ctunnel-offline.tar.gz` هستند. دو فایل آخر شامل هر سه معماری‌اند. هر آرشیو فهرست checksum دارایی‌های خود و واحد `ctunnel-proxy.service` را دارد.
+- فایل‌ها شامل `ctunnel-offline-amd64.zip`، `ctunnel-offline-amd64.tar.gz`، `ctunnel-offline-arm64.zip`، `ctunnel-offline-armv7.zip`، `ctunnel-offline.zip` و `ctunnel-offline.tar.gz` هستند. دو فایل آخر شامل هر سه معماری‌اند. هر آرشیو فهرست checksum دارایی‌های خود و واحد `ctunnel-proxy.service` را دارد. هر شش آرشیو با اصلاح سرعت‌سنج از `acd84a6` بازسازی و با SHA‑256 تأیید شدند. نصب آزمایشی `amd64` از ZIP، TAR.GZ و پوشهٔ استخراج‌شده در محیط ایزوله پاس شد.
 - برای بازسازی، دستور `bash scripts/build-release.sh 2.2.0` را در کپی سورس اجرا کن. اسکریپت `dist/` همان کپی را از نو می‌سازد. برای کپی بدون `.git` می‌توان `GOFLAGS=-buildvcs=false` را تعیین کرد.
 - برای `amd64`، آرشیو `ctunnel-offline-amd64.tar.gz` را به سرور منتقل کن، آن را استخراج کن و `sudo bash ctunnel-offline/install.sh` را اجرا کن. نصب‌کننده پوشهٔ استخراج‌شده را به‌عنوان بستهٔ آفلاین تشخیص می‌دهد.
