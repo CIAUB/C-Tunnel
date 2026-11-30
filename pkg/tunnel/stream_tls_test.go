@@ -1,0 +1,164 @@
+package tunnel
+
+import (
+	"encoding/base64"
+	"encoding/json"
+	"errors"
+	"strings"
+	"testing"
+
+	"ctunnel/pkg/catalog"
+	"ctunnel/pkg/streamtls"
+)
+
+func TestProtectedStreamSetupFromDialer(t *testing.T) {
+	oldRun := Run
+	Run = func(string, ...string) (string, error) { return "", errors.New("unit inactive") }
+	t.Cleanup(func() { Run = oldRun })
+
+	dialStore, err := catalog.LoadStore(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	listenStore, err := catalog.LoadStore(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	dialer := iranTunnel("wssmux", "203.0.113.2")
+	dialer.Name, dialer.DirectL4 = "ir-stream", true
+	dialer.StreamTLS, dialer.StreamPadding, dialer.StreamJitterMS = true, 64, 5
+	dialer.StreamEdge = "edge.example:8443"
+	if err := Create(dialStore, &dialer); err != nil {
+		t.Fatal(err)
+	}
+	if err := Apply(dialer); !errors.Is(err, ErrStreamPeerIdentityRequired) {
+		t.Fatalf("start without listener identity: %v", err)
+	}
+
+	listener := streamSetupPeer(t, dialer)
+	if err := Import(listenStore, &listener); err != nil {
+		t.Fatal(err)
+	}
+	if !streamtls.ValidPin(listener.StreamPin) || !IsPassivePeer(listener) {
+		t.Fatal("listener import did not provision a public fingerprint")
+	}
+	returned := streamSetupPeer(t, listener)
+	if err := Import(dialStore, &returned); err != nil {
+		t.Fatal(err)
+	}
+	if returned.Name != dialer.Name || returned.StreamPin != listener.StreamPin || len(dialStore.Tunnels) != 1 {
+		t.Fatal("return link must complete the existing dialing tunnel with the listener fingerprint")
+	}
+	legacy := catalog.PeerConfig(listener)
+	legacy.StreamTLS = false
+	if err := Import(dialStore, &legacy); !errors.Is(err, errStreamProtectionDowngrade) {
+		t.Fatalf("unprotected link attempted to replace protected tunnel: %v", err)
+	}
+
+	env, err := ParseEnv(EnvPath(dialStore.Dir, returned.Name))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for key, want := range map[string]string{
+		"STREAM_TLS": "1", "STREAM_PIN": listener.StreamPin, "STREAM_PADDING": "64",
+		"STREAM_JITTER_MS": "5", "STREAM_EDGE": "edge.example:8443",
+	} {
+		if env[key] != want {
+			t.Errorf("%s = %q, want %q", key, env[key], want)
+		}
+	}
+}
+
+func streamSetupPeer(t *testing.T, tc catalog.TunnelConfig) catalog.TunnelConfig {
+	t.Helper()
+	link, err := catalog.EncodeSetupLink(tc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, err := base64.RawURLEncoding.DecodeString(strings.TrimPrefix(link, "ctunnel://"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var legacy struct{ Name, Method, Token string }
+	if err := json.Unmarshal(raw, &legacy); err != nil || legacy.Name != "" || legacy.Method != "" || legacy.Token != "" {
+		t.Fatal("protected link could be interpreted as an unprotected legacy tunnel")
+	}
+	peer, err := catalog.DecodeSetupLink(link)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return peer
+}
+
+func TestProtectedStreamRejectsIncompatibleBackup(t *testing.T) {
+	tc := iranTunnel("tcp", "203.0.113.2")
+	tc.StreamTLS, tc.BackupMethod = true, "udp"
+	if err := Normalize(&tc, nil); err == nil {
+		t.Fatal("accepted UDP backup for protected TCP")
+	}
+	tc.BackupMethod = "wsmux"
+	if err := Normalize(&tc, nil); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestQUICDatagramSetup(t *testing.T) {
+	oldRun := Run
+	Run = func(string, ...string) (string, error) { return "", errors.New("unit inactive") }
+	t.Cleanup(func() { Run = oldRun })
+
+	for _, mode := range []struct {
+		name, role string
+		direct     bool
+	}{
+		{"direct", "iran", true},
+		{"reverse", "kharej", false},
+	} {
+		t.Run(mode.name, func(t *testing.T) {
+			store, err := catalog.LoadStore(t.TempDir())
+			if err != nil {
+				t.Fatal(err)
+			}
+			listenerStore, err := catalog.LoadStore(t.TempDir())
+			if err != nil {
+				t.Fatal(err)
+			}
+			dialer := iranTunnel("quic-datagram", "203.0.113.2")
+			dialer.Role, dialer.DirectL4 = mode.role, mode.direct
+			dialer.Token = catalog.GenerateToken()
+			dialer.QUICObfuscate, dialer.QUICCongestion = true, " BBR "
+			if err := Create(store, &dialer); err != nil {
+				t.Fatal(err)
+			}
+			if !dialer.InterfaceLess() || dialer.Reverse == mode.direct || IsPassivePeer(dialer) || !dialer.StreamTLS {
+				t.Fatalf("invalid dialing mode: %+v", dialer)
+			}
+			if err := Apply(dialer); !errors.Is(err, ErrStreamPeerIdentityRequired) {
+				t.Fatalf("start without listener fingerprint: %v", err)
+			}
+			listener := streamSetupPeer(t, dialer)
+			if err := Import(listenerStore, &listener); err != nil {
+				t.Fatal(err)
+			}
+			if !IsPassivePeer(listener) || !streamtls.ValidPin(listener.StreamPin) {
+				t.Fatal("listener did not provision a fingerprint")
+			}
+			returned := streamSetupPeer(t, listener)
+			if err := Import(store, &returned); err != nil {
+				t.Fatal(err)
+			}
+			if returned.StreamPin != listener.StreamPin || !returned.QUICObfuscate || returned.QUICCongestion != "bbr" {
+				t.Fatal("listener fingerprint or QUIC options lost during pairing")
+			}
+			env, err := ParseEnv(EnvPath(store.Dir, returned.Name))
+			if err != nil {
+				t.Fatal(err)
+			}
+			for key, want := range map[string]string{"STREAM_TLS": "1", "STREAM_PIN": listener.StreamPin, "QUIC_OBFUSCATE": "1", "QUIC_CONGESTION": "bbr"} {
+				if env[key] != want {
+					t.Errorf("%s = %q, want %q", key, env[key], want)
+				}
+			}
+		})
+	}
+}

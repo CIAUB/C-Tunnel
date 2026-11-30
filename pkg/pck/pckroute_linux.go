@@ -160,6 +160,49 @@ func firstIPv4Of(iface *net.Interface) net.IP {
 	return nil
 }
 
+func selectPckSource(egress *pckEgress, configured string, requireOwned bool) error {
+	if configured == "" && !requireOwned {
+		return nil
+	}
+	source := egress.LocalIP
+	if configured != "" {
+		source = net.ParseIP(configured).To4()
+	}
+	if !pckUnicastIPv4(source) {
+		return fmt.Errorf("pck: local source %q must be a unicast IPv4 address", source)
+	}
+	addrs, err := egress.Iface.Addrs()
+	if err != nil {
+		return fmt.Errorf("pck: could not read addresses on %s: %w", egress.Iface.Name, err)
+	}
+	for _, addr := range addrs {
+		ip, _, _ := net.ParseCIDR(addr.String())
+		if source.Equal(ip) {
+			egress.LocalIP = source
+			return nil
+		}
+	}
+	return fmt.Errorf("pck: local IPv4 address %s is not assigned to %s", source, egress.Iface.Name)
+}
+
+func pckUnicastIPv4(ip net.IP) bool {
+	return ip.To4() != nil && (ip.IsGlobalUnicast() || ip.IsLoopback() || ip.IsLinkLocalUnicast())
+}
+
+func configurePckHandshakeEgress(egress *pckEgress, handshake, server bool, peer net.IP) {
+	if !handshake {
+		return
+	}
+	if egress.Iface.Flags&net.FlagLoopback != 0 {
+		// Linux AF_PACKET supplies an Ethernet-sized header on loopback.
+		egress.LinkLen = pckEthHeaderLen
+	}
+	if server && peer == nil {
+		// A wildcard listener cannot pick one next hop for all senders.
+		egress.NextHop = nil
+	}
+}
+
 // routeToward reads /proc/net/route and returns the interface a packet to dst
 // would leave by, and the gateway it would go via (nil when dst is on-link).
 //

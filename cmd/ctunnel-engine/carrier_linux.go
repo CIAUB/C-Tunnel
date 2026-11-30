@@ -62,10 +62,31 @@ type pckCarrier struct {
 }
 
 func openFakeTCP(cfg config, dialer bool) (net.PacketConn, error) {
-	if dialer {
-		return pck.Dial(cfg.remoteIP, uint16(cfg.port), cfg.secret)
+	port := uint16(cfg.port)
+	if !cfg.fakeTCPHandshake && !cfg.fakeTCPDisableRSTGuard {
+		if dialer {
+			return pck.Dial(cfg.remoteIP, port, cfg.secret)
+		}
+		return pck.Listen(port, cfg.secret)
 	}
-	return pck.Listen(uint16(cfg.port), cfg.secret)
+	opts := pck.Options{Handshake: cfg.fakeTCPHandshake, DisableRSTGuard: cfg.fakeTCPDisableRSTGuard}
+	if validPeer(cfg.remoteIP) {
+		opts.PeerIP = cfg.remoteIP
+	}
+	// LOCAL_IP can be a public address mapped through NAT. Only bind if assigned.
+	if validPeer(cfg.localIP) {
+		addrs, _ := net.InterfaceAddrs()
+		for _, addr := range addrs {
+			if prefix, err := netip.ParsePrefix(addr.String()); err == nil && prefix.Addr().String() == cfg.localIP {
+				opts.LocalIP = cfg.localIP
+				break
+			}
+		}
+	}
+	if dialer {
+		return pck.DialWithOptions(cfg.remoteIP, port, cfg.secret, opts)
+	}
+	return pck.ListenWithOptions(port, cfg.secret, opts)
 }
 
 func newPckCarrier(pc net.PacketConn) *pckCarrier {

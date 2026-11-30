@@ -33,10 +33,9 @@ import (
 //
 // What it is NOT is an IP-spoofing transport. The source address on every packet
 // is this machine's real one, so the peer can answer it and the reply is routed
-// normally. The only thing forged is the impression that a TCP connection exists:
-// there is no handshake, no kernel state, and no stack on either side — just
-// segments that look exactly like an established connection's, with KCP inside
-// providing the reliability a real stack would have.
+// normally. The legacy mode starts with data segments. The optional handshake
+// exchanges SYN, SYN-ACK and ACK before data. Both carry datagrams without
+// kernel TCP state or stream retransmission.
 //
 // Two consequences follow, and both are handled here:
 //
@@ -122,12 +121,15 @@ type pckConn struct {
 	// tracking the flow checks exactly that, so it is tracked exactly that way.
 	mu    sync.Mutex
 	peers map[pckPeerKey]*pckPeer
+	done  chan struct{}
 
-	closed    atomic.Bool
-	relinking atomic.Bool
-	linkMu    sync.RWMutex
-	carrier   PcapCarrier
-	peerIP    net.IP
+	closed                      atomic.Bool
+	relinking                   atomic.Bool
+	linkMu                      sync.RWMutex
+	readDeadline, writeDeadline time.Time // protected by linkMu
+	carrier                     PcapCarrier
+	options                     Options
+	peerIP                      net.IP
 
 	// queueDrops/queueSent/linkDrops track local transmit backpressure and link flaps.
 	queueDrops atomic.Uint64
@@ -141,12 +143,13 @@ type pckConn struct {
 
 // pckPeer is the numbering of one conversation.
 type pckPeer struct {
-	used   int64 // unix nanoseconds of the last segment to or from it, for eviction
-	sent   bool  // this carrier has sent to it: a peer the tunnel accepted
-	addr   *net.UDPAddr
-	seq    uint32 // our next sequence number
-	ack    uint32 // the next byte we expect from them
-	lastTS uint32 // their most recent timestamp, echoed back in ours
+	used      int64 // unix nanoseconds of the last segment to or from it, for eviction
+	sent      bool  // this carrier has sent to it: a peer the tunnel accepted
+	addr      *net.UDPAddr
+	seq       uint32 // our next sequence number
+	ack       uint32 // the next byte we expect from them
+	lastTS    uint32 // their most recent timestamp, echoed back in ours
+	handshake pckHandshake
 }
 
 // pckPeerKey identifies a peer without building a string for every packet.
@@ -167,10 +170,13 @@ func PckOverhead() int { return pckOverhead }
 
 // newPckConn opens the carrier. server decides only which end learns its peer
 // from the wire and which is told; the framing is identical in both directions.
-func newPckConn(server bool, listenPort uint16, carrier PcapCarrier) (net.PacketConn, error) {
+func newPckConn(server bool, listenPort uint16, carrier PcapCarrier, options Options) (net.PacketConn, error) {
 	peer := net.ParseIP(carrier.PeerIP).To4()
 	if !server && peer == nil {
 		return nil, fmt.Errorf("pck: the server's IPv4 address is required on the client")
+	}
+	if options.Handshake && (carrier.Port == 0 || listenPort == 0 || (carrier.PeerIP != "" && !pckUnicastIPv4(peer))) {
+		return nil, fmt.Errorf("pck: TCP handshake requires a nonzero port and a unicast IPv4 peer when configured")
 	}
 
 	// The egress lookup needs somewhere to route toward. On the server, which
@@ -180,7 +186,17 @@ func newPckConn(server bool, listenPort uint16, carrier PcapCarrier) (net.Packet
 	if toward == nil {
 		toward = net.IPv4(1, 1, 1, 1).To4()
 	}
-	egress, err := discoverEgress(toward, carrier.Interface, carrier.GatewayMAC)
+	ifaceHint := carrier.Interface
+	if ifaceHint == "" && options.Handshake && peer.IsLoopback() {
+		ifaces, _ := net.Interfaces()
+		for _, iface := range ifaces {
+			if iface.Flags&net.FlagLoopback != 0 {
+				ifaceHint = iface.Name
+				break
+			}
+		}
+	}
+	egress, err := discoverEgress(toward, ifaceHint, carrier.GatewayMAC)
 	if err != nil && server && carrier.Interface == "" {
 		// A server refusing to start because it has no route to 1.1.1.1.
 		//
@@ -203,6 +219,10 @@ func newPckConn(server bool, listenPort uint16, carrier PcapCarrier) (net.Packet
 	if err != nil {
 		return nil, err
 	}
+	if err := selectPckSource(egress, options.LocalIP, options.Handshake); err != nil {
+		return nil, err
+	}
+	configurePckHandshakeEgress(egress, options.Handshake, server, peer)
 
 	flags := carrier.Flags
 	if len(flags) == 0 {
@@ -219,7 +239,11 @@ func newPckConn(server bool, listenPort uint16, carrier PcapCarrier) (net.Packet
 		peers:    make(map[pckPeerKey]*pckPeer),
 		tunnelID: pckTunnelID(carrier.Token),
 		carrier:  carrier,
+		options:  options,
 		peerIP:   peer,
+	}
+	if options.Handshake {
+		c.done = make(chan struct{})
 	}
 	// The server is addressed on the tunnel port and answers from it. A client
 	// sends from an ephemeral port of its own, as any connecting host would —
@@ -278,13 +302,23 @@ func newPckConn(server bool, listenPort uint16, carrier PcapCarrier) (net.Packet
 		release()
 		return nil, err
 	}
+	if options.DisableRSTGuard {
+		return c, nil
+	}
 	// One rule set covers the whole range and is shared by every carrier in this
 	// process, so a pool of sixteen does not install sixteen sets of rules.
 	peerScope := ""
 	if peer != nil {
 		peerScope = peer.String()
 	}
-	rules := scopedPckRules(c.tunnelID, guardLo, guardHi, egress.Iface.Name, egress.LocalIP.String(), peerScope, carrier.Port)
+	peerPort := carrier.Port
+	if options.Handshake {
+		guardLo, guardHi = c.local, c.local
+		if server {
+			peerPort = 0 // a listener accepts the peer's ephemeral source port
+		}
+	}
+	rules := scopedPckRules(c.tunnelID, guardLo, guardHi, egress.Iface.Name, egress.LocalIP.String(), peerScope, peerPort)
 	c.guard, err = installPckGuard(c.tunnelID, legacy, rules)
 	if err != nil {
 		c.Close()
@@ -351,6 +385,9 @@ func (c *pckConn) openRx() error {
 	}); err != nil {
 		unix.Close(fd)
 		return fmt.Errorf("pck: could not bind the packet socket to %s: %w", c.egress.Iface.Name, err)
+	}
+	if c.options.Handshake {
+		_ = unix.SetsockoptInt(fd, unix.SOL_PACKET, unix.PACKET_IGNORE_OUTGOING, 1)
 	}
 	// Filtering in the kernel rather than in the read loop is the difference
 	// between waking on this tunnel's packets and waking on every packet the
@@ -444,7 +481,11 @@ func (c *pckConn) openTx() error {
 // L2 reports whether frames are being injected at the link layer, which is the
 // path that bypasses the host's routing and output chains entirely. The carrier
 // says so once at startup, because the difference matters and is invisible.
-func (c *pckConn) L2() bool { return c.txFile != nil }
+func (c *pckConn) L2() bool {
+	c.linkMu.RLock()
+	defer c.linkMu.RUnlock()
+	return c.txFile != nil
+}
 
 // GuardInstalled reports whether the kernel's interfering replies are being
 // suppressed. Without it the tunnel usually still works and occasionally dies
@@ -457,24 +498,33 @@ func (c *pckConn) GuardInstalled() bool { return c.guard.Installed() }
 // absent RST-guard each shows here, and each is otherwise invisible. It is what
 // makes L2() and GuardInstalled() reach a human.
 func (c *pckConn) PckDiag() string {
+	c.linkMu.RLock()
+	egress, linkLayer := c.egress, c.txFile != nil
+	c.linkMu.RUnlock()
 	role := "client"
 	if c.server {
 		role = "server"
 	}
 	send := "kernel-routed raw IP (no L2 injection)"
 	nextHop := "kernel"
-	if c.L2() {
+	if linkLayer {
 		send = "L2 frame injection"
-		if c.egress.NextHop != nil {
-			nextHop = c.egress.NextHop.String()
+		if egress.NextHop != nil {
+			nextHop = egress.NextHop.String()
 		}
 	}
 	guard := "installed (kernel RSTs dropped, flow untracked)"
 	if !c.GuardInstalled() {
 		guard = "MISSING — kernel RSTs are NOT suppressed; the flow will drop at any stateful hop. Install iptables."
 	}
+	if c.options.DisableRSTGuard {
+		guard = "disabled by configuration"
+	}
+	if c.options.Handshake {
+		send += ", TCP handshake enabled"
+	}
 	return fmt.Sprintf("pck %s ready: iface=%s src=%s:%d peer-tcp-port=%d send=%s next-hop=%s rst-guard=%s",
-		role, c.egress.Iface.Name, c.egress.LocalIP, c.local, c.port, send, nextHop, guard)
+		role, egress.Iface.Name, egress.LocalIP, c.local, c.port, send, nextHop, guard)
 }
 
 // timestamp is our TCP timestamp clock: a random base advancing at the 1 kHz a
@@ -559,6 +609,9 @@ func (c *pckConn) WriteTo(p []byte, addr net.Addr) (int, error) {
 	if !ok {
 		return 0, net.InvalidAddrError("pck: unusable destination address")
 	}
+	if c.options.Handshake {
+		return c.writeHandshaken(p, dst)
+	}
 	peer := c.peerFor(dst, true)
 
 	c.mu.Lock()
@@ -570,7 +623,18 @@ func (c *pckConn) WriteTo(p []byte, addr net.Addr) (int, error) {
 	c.mu.Unlock()
 
 	f := c.flags[int(c.flagRot.Add(1)-1)%len(c.flags)]
+	return c.sendSegment(dst, seq, ack, tsEcr, f, p)
+}
+
+func (c *pckConn) sendSegment(dst *net.UDPAddr, seq, ack, tsEcr uint32, flags TCPFlags, p []byte) (int, error) {
 	id := uint16(c.ipID.Add(1))
+	c.linkMu.RLock()
+	egress, txRaw := c.egress, c.txRaw
+	txConn, txAddr := c.txConn, c.txAddr
+	c.linkMu.RUnlock()
+	if c.options.Handshake && len(p) > pckHandshakePayloadLimit(egress.Iface.MTU) {
+		return 0, fmt.Errorf("pck: payload exceeds the IPv4 carrier MTU: %w", unix.EMSGSIZE)
+	}
 
 	// The frame is assembled into a pooled buffer rather than built a layer at a
 	// time into three fresh ones. This is the hot path — one call, and one
@@ -587,22 +651,17 @@ func (c *pckConn) WriteTo(p []byte, addr net.Addr) (int, error) {
 		buf = make([]byte, n)
 	}
 
-	c.linkMu.RLock()
-	egress := c.egress
-	txFile, txRaw := c.txFile, c.txRaw
-	c.linkMu.RUnlock()
-
 	frame := assemblePckFrame(buf, pckFrameParams{
 		SrcMAC: egress.SrcMAC, DstMAC: egress.NextHop,
 		SrcIP: egress.LocalIP, DstIP: dst.IP.To4(),
 		SrcPort: c.local, DstPort: uint16(dst.Port),
-		Seq: seq, Ack: ack, Flags: f,
+		Seq: seq, Ack: ack, Flags: flags,
 		TSVal: c.timestamp(), TSEcr: tsEcr,
 		ID: id, Payload: p,
 	})
 
-	if txFile != nil {
-		if err := c.sendFrame(frame); err != nil {
+	if txConn != nil && txAddr != nil {
+		if err := sendFrame(txConn, txAddr, frame); err != nil {
 			return c.writeFailed(len(p), err)
 		}
 		c.queueSent.Add(1)
@@ -740,20 +799,41 @@ func (c *pckConn) relinkAsync() {
 				}
 			}
 			if err == nil && eg != nil {
+				err = selectPckSource(eg, c.options.LocalIP, c.options.Handshake)
+				if err == nil && (c.options.Handshake || c.options.LocalIP != "") {
+					c.linkMu.RLock()
+					oldEgress := c.egress
+					c.linkMu.RUnlock()
+					if eg.Iface.Name != oldEgress.Iface.Name || !eg.LocalIP.Equal(oldEgress.LocalIP) {
+						err = fmt.Errorf("pck: egress no longer matches the reserved source address and interface")
+					}
+				}
+			}
+			if err == nil && eg != nil {
+				configurePckHandshakeEgress(eg, c.options.Handshake, c.server, c.peerIP)
 				tmp := &pckConn{
-					egress: eg,
-					port:   c.port,
-					local:  c.local,
-					server: c.server,
+					egress:  eg,
+					port:    c.port,
+					local:   c.local,
+					server:  c.server,
+					carrier: c.carrier,
+					options: c.options,
 				}
 				if tmp.openRx() == nil {
 					if tmp.openTx() == nil {
 						c.linkMu.Lock()
+						if c.closed.Load() {
+							c.linkMu.Unlock()
+							tmp.closeSockets()
+							return
+						}
 						oldRx, oldTx, oldRaw, oldRawPC := c.rx, c.txFile, c.txRaw, c.txRawPC
 						c.egress = eg
 						c.rx, c.rxConn = tmp.rx, tmp.rxConn
 						c.txFile, c.txConn, c.txAddr = tmp.txFile, tmp.txConn, tmp.txAddr
 						c.txRaw, c.txRawPC = tmp.txRaw, tmp.txRawPC
+						_ = c.rx.SetReadDeadline(c.readDeadline)
+						_ = c.setWriteDeadline(c.writeDeadline)
 						c.linkMu.Unlock()
 						if oldRx != nil {
 							_ = oldRx.Close()
@@ -803,16 +883,7 @@ func (c *pckConn) LinkDrops() uint64 { return c.linkDrops.Load() }
 //
 // The RawConn and the destination are resolved once at open; see the fields on
 // pckConn for why they used to be rebuilt per packet and why that mattered.
-func (c *pckConn) sendFrame(frame []byte) error {
-	c.linkMu.RLock()
-	sc, sll := c.txConn, c.txAddr
-	c.linkMu.RUnlock()
-	if sc == nil {
-		// Only reachable if the socket was never opened for link-layer
-		// injection, which the caller has already checked.
-		return net.ErrClosed
-	}
-
+func sendFrame(sc syscall.RawConn, sll *unix.SockaddrLinklayer, frame []byte) error {
 	var sendErr error
 	err := sc.Write(func(fd uintptr) bool {
 		sendErr = unix.Sendto(int(fd), frame, 0, sll)
@@ -866,7 +937,13 @@ func (c *pckConn) ReadFrom(p []byte) (int, net.Addr, error) {
 // it acknowledges and returns its payload and sender. The payload points into
 // frame.
 func (c *pckConn) accept(frame []byte) ([]byte, *net.UDPAddr, bool) {
-	seg, ok := parsePckFrame(frame, c.egress.LinkLen, c.local)
+	c.linkMu.RLock()
+	egress := c.egress
+	c.linkMu.RUnlock()
+	seg, ok := parsePckFrame(frame, egress.LinkLen, c.local)
+	if ok && c.options.Handshake {
+		return c.acceptHandshaken(seg, egress.LocalIP)
+	}
 	if !ok || len(seg.Payload) == 0 {
 		return nil, nil, false
 	}
@@ -874,7 +951,7 @@ func (c *pckConn) accept(frame []byte) ([]byte, *net.UDPAddr, bool) {
 	// addressed FROM our port, so the destination-port filter usually
 	// excludes them, but a client that happened to pick the server's port
 	// would see its own traffic; drop anything sourced from us.
-	if seg.SrcIP.Equal(c.egress.LocalIP) && seg.SrcPort == c.local {
+	if seg.SrcIP.Equal(egress.LocalIP) && seg.SrcPort == c.local {
 		return nil, nil, false
 	}
 	addr := &net.UDPAddr{IP: seg.SrcIP, Port: int(seg.SrcPort)}
@@ -896,7 +973,28 @@ func (c *pckConn) Close() error {
 	if c.closed.Swap(true) {
 		return nil
 	}
+	if c.done != nil {
+		close(c.done)
+	}
+	c.linkMu.Lock()
+	c.closeSockets()
+	c.linkMu.Unlock()
+	if c.options.Handshake {
+		c.mu.Lock()
+		clear(c.peers)
+		c.mu.Unlock()
+	}
 	c.guard.remove()
+	if c.reservation != nil {
+		_ = c.reservation.Close()
+	}
+	if c.holdsPort {
+		releasePckClientPort(c.tunnelID, c.local)
+	}
+	return nil
+}
+
+func (c *pckConn) closeSockets() {
 	if c.rx != nil {
 		_ = c.rx.Close()
 	}
@@ -909,34 +1007,60 @@ func (c *pckConn) Close() error {
 	if c.txRawPC != nil {
 		_ = c.txRawPC.Close()
 	}
-	if c.reservation != nil {
-		_ = c.reservation.Close()
-	}
-	if c.holdsPort {
-		releasePckClientPort(c.tunnelID, c.local)
-	}
-	return nil
 }
 
 // LocalAddr reports the address our segments come from, which is what a caller
 // asking "where am I" wants to know.
 func (c *pckConn) LocalAddr() net.Addr {
-	return &net.UDPAddr{IP: c.egress.LocalIP, Port: int(c.local)}
+	c.linkMu.RLock()
+	defer c.linkMu.RUnlock()
+	return &net.UDPAddr{IP: append(net.IP(nil), c.egress.LocalIP...), Port: int(c.local)}
 }
 
-func (c *pckConn) SetDeadline(t time.Time) error      { return c.rx.SetDeadline(t) }
-func (c *pckConn) SetReadDeadline(t time.Time) error  { return c.rx.SetReadDeadline(t) }
-func (c *pckConn) SetWriteDeadline(t time.Time) error { return nil }
+func (c *pckConn) SetDeadline(t time.Time) error {
+	return errors.Join(c.SetReadDeadline(t), c.SetWriteDeadline(t))
+}
+
+func (c *pckConn) SetReadDeadline(t time.Time) error {
+	c.linkMu.Lock()
+	defer c.linkMu.Unlock()
+	if c.closed.Load() || c.rx == nil {
+		return net.ErrClosed
+	}
+	c.readDeadline = t
+	return c.rx.SetReadDeadline(t)
+}
+
+func (c *pckConn) SetWriteDeadline(t time.Time) error {
+	c.linkMu.Lock()
+	defer c.linkMu.Unlock()
+	if c.closed.Load() {
+		return net.ErrClosed
+	}
+	c.writeDeadline = t
+	return c.setWriteDeadline(t)
+}
+
+// setWriteDeadline is called with linkMu held, including after a hardware relink.
+func (c *pckConn) setWriteDeadline(t time.Time) error {
+	if c.txFile != nil {
+		return c.txFile.SetWriteDeadline(t)
+	}
+	if c.txRawPC != nil {
+		return c.txRawPC.SetWriteDeadline(t)
+	}
+	return net.ErrClosed
+}
 
 // toUDPAddr accepts the address shapes KCP hands a PacketConn.
 func toUDPAddr(a net.Addr) (*net.UDPAddr, bool) {
 	switch v := a.(type) {
 	case *net.UDPAddr:
-		if v.IP.To4() != nil {
+		if v != nil && v.IP.To4() != nil {
 			return v, true
 		}
 	case *net.IPAddr:
-		if v.IP.To4() != nil {
+		if v != nil && v.IP.To4() != nil {
 			return &net.UDPAddr{IP: v.IP}, true
 		}
 	}

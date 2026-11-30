@@ -1070,6 +1070,9 @@ func CheckOnly(only []string) error {
 		if m.Legacy {
 			return fmt.Errorf("method %q is deprecated and removed from connection test", m.Name)
 		}
+		if m.Name == catalog.MethodQUICDatagram {
+			return fmt.Errorf("%s requires a paired tunnel with a pinned listener identity", m.Name)
+		}
 	}
 	return nil
 }

@@ -6,6 +6,7 @@ toolchain go1.26.10
 
 require (
 	github.com/gorilla/websocket v1.5.3
+	github.com/nfltr/quic-go v0.63.1-nfltr.11
 	github.com/xtaci/kcp-go/v5 v5.6.18
 	github.com/xtaci/smux v1.5.57
 	golang.org/x/crypto v0.58.0

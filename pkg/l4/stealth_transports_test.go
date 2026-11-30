@@ -150,3 +150,109 @@ func freeTestPort(t *testing.T) int {
 	_ = ln.Close()
 	return p
 }
+
+func TestDPIKCPDialerSharesPacketSequence(t *testing.T) {
+	for _, direct := range []bool{false, true} {
+		role, peerRole := "kharej", "iran"
+		if direct {
+			role, peerRole = peerRole, role
+		}
+		t.Run(role, func(t *testing.T) {
+			cfg := Config{
+				Role: role, Direct: direct, Transport: "game-udp", Token: catalog.GenerateToken(),
+				RemoteIP: "127.0.0.1", Port: 1, Conns: 2,
+			}
+			if err := cfg.check(); err != nil {
+				t.Fatal(err)
+			}
+			first, err := newDPIPacketConn(nil, &cfg)
+			if err != nil {
+				t.Fatal(err)
+			}
+			second, err := newDPIPacketConn(nil, &cfg)
+			if err != nil {
+				t.Fatal(err)
+			}
+			peer, err := newDPIPacketConn(nil, &Config{Role: peerRole, Transport: cfg.Transport, Token: cfg.Token})
+			if err != nil {
+				t.Fatal(err)
+			}
+			for i, conn := range []*dpiPacketConn{first, second, first, second} {
+				payload := []byte{byte(i)}
+				got, err := peer.rx.Open(nil, conn.tx.Seal(nil, payload, 16))
+				if err != nil || !bytes.Equal(got, payload) {
+					t.Fatalf("packet %d: got %x, error %v", i, got, err)
+				}
+			}
+		})
+	}
+}
+
+func TestDPIKCPLeavesSingleSocketAndFECSequencesIndependent(t *testing.T) {
+	for _, tc := range []struct {
+		transport string
+		conns     int
+	}{
+		{"game-udp", 1},
+		{"game-fec", 2},
+		{"rudp-fec", 2},
+	} {
+		t.Run(tc.transport, func(t *testing.T) {
+			cfg := Config{
+				Role: "kharej", Transport: tc.transport, Token: catalog.GenerateToken(),
+				RemoteIP: "127.0.0.1", Port: 1, Conns: tc.conns,
+			}
+			if err := cfg.check(); err != nil {
+				t.Fatal(err)
+			}
+			if cfg.dpiTX != nil {
+				t.Fatal("packet sequence unexpectedly shared")
+			}
+		})
+	}
+}
+
+func TestGameDUPAcceptsBothDialedSockets(t *testing.T) {
+	newSocket := func() *net.UDPConn {
+		t.Helper()
+		s, err := net.ListenUDP("udp4", &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1)})
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = s.Close() })
+		return s
+	}
+	token := catalog.GenerateToken()
+	cfg := Config{
+		Role: "kharej", Transport: "game-dup", Token: token,
+		RemoteIP: "127.0.0.1", Port: 1, Conns: 2,
+	}
+	if err := cfg.check(); err != nil {
+		t.Fatal(err)
+	}
+	receiver, err := newDPIPacketConn(newSocket(), &Config{Role: "iran", Transport: cfg.Transport, Token: token})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := receiver.SetReadDeadline(time.Now().Add(time.Second)); err != nil {
+		t.Fatal(err)
+	}
+
+	for _, payload := range []string{"first socket", "second socket"} {
+		sender, err := newDPIPacketConn(newSocket(), &cfg)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := sender.WriteTo([]byte(payload), receiver.LocalAddr()); err != nil {
+			t.Fatal(err)
+		}
+		var got [64]byte
+		n, addr, err := receiver.ReadFrom(got[:])
+		if err != nil {
+			t.Fatal(err)
+		}
+		if string(got[:n]) != payload || addr.String() != sender.LocalAddr().String() {
+			t.Fatalf("got %q from %s, want %q from %s", got[:n], addr, payload, sender.LocalAddr())
+		}
+	}
+}

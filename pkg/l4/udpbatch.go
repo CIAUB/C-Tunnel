@@ -6,8 +6,10 @@ import (
 )
 
 const (
-	udpQueueCap   = 256
-	udpBatchLimit = 32 * 1024
+	udpQueueCap     = 256
+	udpBatchLimit   = 32 * 1024
+	udpReuseSlots   = 8
+	udpReuseMaxSize = 2048
 )
 
 // datagramBatch queues framed UDP datagrams between a UDP socket reader and
@@ -15,12 +17,14 @@ const (
 // socket loop. When full, the oldest queued datagram is dropped so live traffic
 // stays low-latency; take drains queued datagrams into one batched write.
 type datagramBatch struct {
-	mu     sync.Mutex
-	cond   *sync.Cond
-	ring   [][]byte
-	head   int
-	count  int
-	closed bool
+	mu         sync.Mutex
+	cond       *sync.Cond
+	ring       [][]byte
+	head       int
+	count      int
+	closed     bool
+	spare      [udpReuseSlots][]byte
+	spareCount int
 }
 
 func newDatagramBatch(cap int) *datagramBatch {
@@ -37,22 +41,41 @@ func (b *datagramBatch) push(p []byte) bool {
 	if len(p) > 65535 {
 		return false
 	}
-	cp := make([]byte, len(p))
-	copy(cp, p)
+	reuse := len(p) <= udpReuseMaxSize
+	var pkt []byte
+	if !reuse {
+		pkt = make([]byte, len(p))
+		copy(pkt, p)
+	}
 
 	b.mu.Lock()
 	if b.closed {
 		b.mu.Unlock()
 		return false
 	}
+	idx := b.head
 	if b.count == len(b.ring) {
-		b.ring[b.head] = cp
+		if reuse {
+			pkt = b.ring[idx]
+		}
 		b.head = (b.head + 1) % len(b.ring)
 	} else {
-		idx := (b.head + b.count) % len(b.ring)
-		b.ring[idx] = cp
+		idx = (b.head + b.count) % len(b.ring)
 		b.count++
+		if reuse && b.spareCount > 0 {
+			b.spareCount--
+			pkt = b.spare[b.spareCount]
+			b.spare[b.spareCount] = nil
+		}
 	}
+	if reuse {
+		if cap(pkt) < len(p) || cap(pkt) > udpReuseMaxSize {
+			pkt = make([]byte, len(p))
+		}
+		pkt = pkt[:len(p)]
+		copy(pkt, p)
+	}
+	b.ring[idx] = pkt
 	b.cond.Signal()
 	b.mu.Unlock()
 	return true
@@ -86,6 +109,11 @@ func (b *datagramBatch) take(dst []byte, limit int) ([]byte, int, bool) {
 		dst = binary.BigEndian.AppendUint16(dst, uint16(len(pkt)))
 		dst = append(dst, pkt...)
 		payloadBytes += len(pkt)
+		// Keep short bursts allocation-free without pinning jumbo datagrams.
+		if cap(pkt) > 0 && cap(pkt) <= udpReuseMaxSize && b.spareCount < len(b.spare) {
+			b.spare[b.spareCount] = pkt
+			b.spareCount++
+		}
 	}
 	b.mu.Unlock()
 	return dst, payloadBytes, true
@@ -95,11 +123,11 @@ func (b *datagramBatch) close() {
 	b.mu.Lock()
 	if !b.closed {
 		b.closed = true
-		for i := range b.ring {
-			b.ring[i] = nil
-		}
+		clear(b.ring)
+		clear(b.spare[:])
 		b.head = 0
 		b.count = 0
+		b.spareCount = 0
 		b.cond.Broadcast()
 	}
 	b.mu.Unlock()

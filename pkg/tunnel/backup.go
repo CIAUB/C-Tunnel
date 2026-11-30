@@ -137,12 +137,16 @@ func RestoreBackup(storeDir string, data []byte, overwrite bool) (RestoreResult,
 	for _, tc := range bf.Tunnels {
 		origName := tc.Name
 		cleanName := SanitizeName(tc.Name)
-		_, exists := st.Find(cleanName)
+		old, exists := st.Find(cleanName)
 		if exists && !overwrite {
 			res.Skipped = append(res.Skipped, origName)
 			continue
 		}
 		if exists {
+			if old.StreamTLS && !tc.StreamTLS {
+				res.Failed = append(res.Failed, origName+": "+errStreamProtectionDowngrade.Error())
+				continue
+			}
 			if err := Save(st, &tc); err != nil {
 				res.Failed = append(res.Failed, origName+": "+err.Error())
 				continue

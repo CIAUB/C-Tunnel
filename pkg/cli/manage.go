@@ -614,6 +614,25 @@ func editMenu(st *catalog.Store, t catalog.TunnelConfig) {
 			{"Forwarded Ports", strings.Join(t.Ports, ", ")},
 			{"Secret Token", "make a new one — the other end must be set up again"},
 		}
+		if t.Method == catalog.MethodQUICDatagram {
+			congestion, _ := catalog.NormalizeQUICCongestion(t.QUICCongestion)
+			fec := "FEC off"
+			if t.FECMode == catalog.FECAdaptive {
+				fec = "Adaptive FEC"
+			}
+			opts = append(opts, MenuOpt{"QUIC settings", "TLS 1.3, " + strings.ToUpper(congestion) + ", " + fec})
+		} else if t.SupportsAdaptiveFEC() {
+			fec, _ := catalog.NormalizeFECMode(t.FECMode)
+			opts = append(opts, MenuOpt{"Forward error correction", fec})
+		} else if t.Method == "faketcp" {
+			opts = append(opts, MenuOpt{"FakeTCP settings", "Handshake and RST guard"})
+		} else if t.SupportsStreamTLS() {
+			state := "Off"
+			if t.StreamTLS {
+				state = "TLS 1.3"
+			}
+			opts = append(opts, MenuOpt{"Stream encryption", state})
+		}
 		idx := ChooseOpt("Setting", opts)
 		changed := true
 		prevCarrier := t.Carrier
@@ -695,6 +714,15 @@ func editMenu(st *catalog.Store, t catalog.TunnelConfig) {
 			if t.Method == "vxlan" || t.Method == "geneve" {
 				t.VNI = 0 // derived from the secret again
 			}
+		case 10:
+			if t.SupportsStreamTLS() {
+				askStreamTLS(&t)
+			}
+			oldFECMode := t.FECMode
+			askTransportOptions(&t)
+			if t.FECMode != oldFECMode && !t.InterfaceLess() {
+				Subtle("Recheck the recommended MTU after changing FEC mode.")
+			}
 		default:
 			return
 		}
@@ -707,7 +735,7 @@ func editMenu(st *catalog.Store, t catalog.TunnelConfig) {
 			continue
 		}
 		applyAndReport(t)
-		if idx == 3 || idx == 4 || idx == 5 || idx == 9 || (idx == 2 && t.Carrier != prevCarrier) {
+		if idx == 3 || idx == 4 || idx == 5 || idx == 9 || idx == 10 || (idx == 2 && t.Carrier != prevCarrier) {
 			Warn("Apply The Same Change On The Other Server (Setup Link Below).")
 			showLink(t)
 		}

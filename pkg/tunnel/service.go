@@ -10,9 +10,15 @@ import (
 	"time"
 
 	"ctunnel/pkg/catalog"
+	"ctunnel/pkg/streamtls"
 )
 
 const KernelHelper = "/usr/local/lib/ctunnel/ctunnel-kernel"
+
+var (
+	ErrStreamPeerIdentityRequired = errors.New("import the listener's setup link to verify its fingerprint before starting")
+	errStreamProtectionDowngrade  = errors.New("cannot replace a protected stream with an unprotected configuration; disable stream encryption in settings first")
+)
 
 // Run executes a system command and returns its combined output. Tests replace it.
 var Run = func(name string, args ...string) (string, error) {
@@ -60,6 +66,13 @@ func Save(st *catalog.Store, tc *catalog.TunnelConfig) error {
 	}
 	if err := Normalize(tc, others); err != nil {
 		return err
+	}
+	if tc.StreamTLS && IsPassivePeer(*tc) {
+		pin, err := streamtls.EnsureIdentity(streamtls.IdentityPath(st.Dir))
+		if err != nil {
+			return fmt.Errorf("prepare listener identity: %w", err)
+		}
+		tc.StreamPin = pin
 	}
 	// Stop the old service before replacing its env file. systemd reads that file
 	// from ExecStop/ExecStopPost, so a rewrite first would tear down the new config
@@ -137,8 +150,12 @@ func Import(st *catalog.Store, tc *catalog.TunnelConfig) error {
 		}
 	}
 	isL4 := tc.InterfaceLess()
-	if old, exists := st.Find(tc.Name); exists && old.RemoteIP != tc.RemoteIP {
-		if isL4 {
+	if old, exists := st.Find(tc.Name); exists {
+		if old.RemoteIP == tc.RemoteIP {
+			if old.StreamTLS && !tc.StreamTLS {
+				return errStreamProtectionDowngrade
+			}
+		} else if isL4 {
 			tc.Name = "" // DefaultName will pick a unique kh-t<N> name below
 		} else {
 			return fmt.Errorf("a tunnel named %q to %s already exists; import it under another name", tc.Name, old.RemoteIP)
@@ -190,6 +207,9 @@ func detectLocalIP(method string) string {
 
 // Apply (re)starts the tunnel and enables it at boot.
 func Apply(tc catalog.TunnelConfig) error {
+	if tc.StreamTLS && !IsPassivePeer(tc) && !streamtls.ValidPin(tc.StreamPin) {
+		return ErrStreamPeerIdentityRequired
+	}
 	other := otherUnit(tc)
 	if err := systemctl("disable", "--now", other); err != nil && unitActive(other) {
 		return fmt.Errorf("cannot stop old unit %s: %w", other, err)

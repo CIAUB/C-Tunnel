@@ -174,12 +174,16 @@ func SuggestedTCPFlagCycles() []struct{ Value, Desc string } {
 
 // pckSegment is what a received frame turned out to hold.
 type pckSegment struct {
-	SrcIP   net.IP
-	SrcPort uint16
-	DstPort uint16
-	Seq     uint32
-	TSVal   uint32
-	Payload []byte
+	SrcIP         net.IP
+	DstIP         net.IP
+	SrcPort       uint16
+	DstPort       uint16
+	Seq           uint32
+	Ack           uint32
+	Flags         TCPFlags
+	TSVal         uint32
+	Payload       []byte
+	moreFragments bool
 }
 
 // pckFrameBuffers hands out the frame buffers both directions work in: the one
@@ -190,7 +194,7 @@ type pckSegment struct {
 // Sized for the largest frame a packet socket can hand up.
 var pckFrameBuffers = sync.Pool{
 	New: func() any {
-		b := make([]byte, 65536)
+		b := make([]byte, pckEthHeaderLen+65535)
 		return &b
 	},
 }
@@ -409,11 +413,15 @@ func parsePckFrame(frame []byte, linkLen int, wantPort uint16) (pckSegment, bool
 	}
 
 	seg.SrcIP = net.IP(append([]byte(nil), ip[12:16]...))
+	seg.DstIP = net.IP(ip[16:20])
 	seg.SrcPort = binary.BigEndian.Uint16(tcp[0:2])
 	seg.DstPort = dstPort
 	seg.Seq = binary.BigEndian.Uint32(tcp[4:8])
+	seg.Ack = binary.BigEndian.Uint32(tcp[8:12])
+	seg.Flags = TCPFlags(tcp[13])
 	seg.TSVal = tcpTimestamp(tcp[pckTCPHeaderLen:off])
 	seg.Payload = tcp[off:]
+	seg.moreFragments = binary.BigEndian.Uint16(ip[6:8])&0x2000 != 0
 	return seg, true
 }
 

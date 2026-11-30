@@ -3,7 +3,7 @@ package main
 
 import (
 	"context"
-	"ctunnel/pkg/agent"
+	"errors"
 	"flag"
 	"fmt"
 	"log"
@@ -15,6 +15,7 @@ import (
 	"syscall"
 	"time"
 
+	"ctunnel/pkg/agent"
 	"ctunnel/pkg/catalog"
 	"ctunnel/pkg/cli"
 	"ctunnel/pkg/conntest"
@@ -290,7 +291,19 @@ func applyLink(link string) {
 		log.Fatal(err)
 	}
 	if err := tunnel.Apply(tc); err != nil {
+		if errors.Is(err, tunnel.ErrStreamPeerIdentityRequired) {
+			fmt.Println("Saved. " + err.Error())
+			return
+		}
 		log.Fatal(err)
 	}
 	cli.PrintTunnelConnected(tc)
+	if tc.StreamTLS && tunnel.IsPassivePeer(tc) {
+		returnLink, err := catalog.EncodeSetupLink(tc)
+		if err != nil {
+			log.Fatal(err)
+		}
+		fmt.Println("Import this setup link on the dialing server if it needs the listener fingerprint:")
+		fmt.Println(returnLink)
+	}
 }

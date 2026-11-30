@@ -64,12 +64,15 @@ func (s *Server) handleMTU(w http.ResponseWriter, r *http.Request) {
 	carrier := q.Get("carrier") == "1" || q.Get("carrier") == "true"
 	port, _ := strconv.Atoi(q.Get("port"))
 	padding, _ := strconv.Atoi(q.Get("padding"))
-	if padding == 0 && m.Crypt() {
-		padding = tunnel.DefaultPad
-	}
 	lanes, _ := strconv.Atoi(q.Get("lanes"))
-	if lanes <= 0 {
-		lanes = 1
+	fecMode, valid := catalog.NormalizeFECMode(q.Get("fec_mode"))
+	tc := catalog.TunnelConfig{
+		Method: m.Name, FECMode: fecMode, Port: port, Padding: padding,
+		Lanes: lanes, Reverse: reverse, Carrier: carrier,
+	}
+	if !valid || (fecMode == catalog.FECAdaptive && !tc.SupportsAdaptiveFEC()) {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "unsupported FEC mode"})
+		return
 	}
 
 	pathMTU := 1500
@@ -81,7 +84,7 @@ func (s *Server) handleMTU(w http.ResponseWriter, r *http.Request) {
 	} else if u, detected := tunnel.DetectUnderlayMTU(localIP, remoteIP); detected {
 		pathMTU, source = u, "interface"
 	}
-	rec := tunnel.RecommendedMTU(m, pathMTU, port, padding, lanes, reverse, carrier)
+	rec := tunnel.DefaultMTUForConfig(tc, m, pathMTU)
 	writeJSON(w, http.StatusOK, map[string]any{
 		"l4":         false,
 		"path_mtu":   pathMTU,

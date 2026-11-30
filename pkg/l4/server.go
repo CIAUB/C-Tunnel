@@ -18,6 +18,8 @@ import (
 	"time"
 
 	"github.com/xtaci/smux"
+
+	"ctunnel/pkg/catalog"
 )
 
 const (
@@ -132,7 +134,7 @@ type pooledConn struct {
 }
 
 type muxSession struct {
-	sess  *smux.Session
+	sess  carrierMux
 	runID [runIDLen]byte
 	auth  *sessionAuth
 }
@@ -335,6 +337,11 @@ func (s *server) bindForwardPort(ctx context.Context, f Forward, addCloser func(
 	if uc, err := net.ListenUDP("udp", &net.UDPAddr{Port: f.Listen}); err != nil {
 		s.cfg.Logf("UDP %d not forwarded: %v", f.Listen, err)
 	} else {
+		if s.cfg.Transport == "udpmux" {
+			// One socket receives all forwarded flows. Absorb short bursts before
+			// dispatch to the per-flow queues when KCP and smux are busy.
+			_ = uc.SetReadBuffer(1 << 20)
+		}
 		addCloser(func() { _ = uc.Close() })
 		go s.serveUDP(ctx, uc, f.Target)
 	}
@@ -422,7 +429,7 @@ func (s *server) dialDirect(ctx context.Context) error {
 					}
 					continue
 				}
-				sess, err := smux.Client(c, smuxConfigFor(s.cfg.Profile))
+				sess, err := newCarrierMux(c, true, s.cfg.Profile)
 				if err != nil {
 					c.Close()
 					continue
@@ -458,11 +465,7 @@ func (s *server) dialDirect(ctx context.Context) error {
 }
 
 func (s *server) admit(ctx context.Context, c net.Conn, ip string) {
-	tuneCarrierTCP(c)
-	if s.cfg.tuning().busyPoll {
-		applyBusyPoll(c)
-	}
-	runID, auth, err := serverHandshakeAuth(c, s.cfg.Token, s.cfg.Transport, s.guard)
+	c, runID, auth, err := s.cfg.acceptCarrier(ctx, c, s.guard)
 	if err != nil {
 		if !isExpectedPeerClose(err) && ctx.Err() == nil {
 			s.logErr("handshake from %s: %v", ip, err)
@@ -484,7 +487,7 @@ func (s *server) admit(ctx context.Context, c net.Conn, ip string) {
 		s.signal()
 		return
 	}
-	sess, err := smux.Server(c, smuxConfigFor(s.cfg.Profile))
+	sess, err := newCarrierMux(c, false, s.cfg.Profile)
 	if err != nil {
 		c.Close()
 		return
@@ -526,7 +529,7 @@ func (s *server) adopt(runID [runIDLen]byte) {
 	}
 	hadPrev := s.runID != zero
 	s.runID = runID
-	var stale []*smux.Session
+	var stale []carrierMux
 	kept := s.sessions[:0]
 	for _, m := range s.sessions {
 		if m.runID != zero && m.runID != runID {
@@ -639,6 +642,7 @@ func (s *server) pingPoolOnce() {
 func (s *server) stream(ctx context.Context, kind byte, port int) (net.Conn, error) {
 	deadline := time.NewTimer(streamWait)
 	defer deadline.Stop()
+	var retry <-chan time.Time
 	for {
 		s.mu.Lock()
 		wait := s.ready
@@ -648,13 +652,23 @@ func (s *server) stream(ctx context.Context, kind byte, port int) (net.Conn, err
 			err := writeHeaderAuth(c, auth, kind, port)
 			_ = c.SetWriteDeadline(time.Time{})
 			if err == nil {
-				return c, nil
+				if kind == kindUDP {
+					return quicDatagramFlow(c, true)
+				}
+				return s.cfg.frameMuxTCP(c, kind), nil
 			}
 			c.Close()
 			continue
 		}
+		if retry == nil && s.cfg.Transport == catalog.MethodQUICDatagram {
+			// MAX_STREAMS can replenish credit without changing the link set.
+			ticker := time.NewTicker(25 * time.Millisecond)
+			defer ticker.Stop()
+			retry = ticker.C
+		}
 		select {
 		case <-wait:
+		case <-retry:
 		case <-deadline.C:
 			return nil, errors.New("no connection from the Kharej server")
 		case <-ctx.Done():
@@ -696,7 +710,7 @@ func (s *server) take() (net.Conn, *sessionAuth) {
 		m := s.sessions[s.next%len(s.sessions)]
 		s.next++
 		if st, err := m.sess.OpenStream(); err == nil {
-			return muxStream{st}, m.auth
+			return st, m.auth
 		}
 	}
 	return nil, nil
@@ -721,7 +735,7 @@ func (s *server) serveTCP(ctx context.Context, ln net.Listener, target int) {
 				u.Close()
 				return
 			}
-			s.carry(func() { pipe(u, st, &s.st.Down, &s.st.Up, s.limDown, s.limUp) })
+			s.carry(func() { pipe(u, st, &s.st.Down, &s.st.Up, s.limDown, s.limUp, s.cfg.StreamTLS) })
 		}()
 	}
 }
@@ -793,6 +807,10 @@ func (s *server) serveUDP(ctx context.Context, pc *net.UDPConn, target int) {
 		if f == nil && !pending[key] {
 			if len(flows)+len(pending) >= maxUDPFlows {
 				evictOldestFlow(flows)
+				if len(flows)+len(pending) >= maxUDPFlows {
+					mu.Unlock()
+					continue
+				}
 			}
 			pending[key] = true
 			first := append([]byte(nil), buf[:n]...)
@@ -996,7 +1014,7 @@ func (s *server) serveLocal(ctx context.Context, ln net.Listener) {
 				u.Close()
 				return
 			}
-			s.carry(func() { pipe(u, st, &s.st.Down, &s.st.Up, s.limDown, s.limUp) })
+			s.carry(func() { pipe(u, st, &s.st.Down, &s.st.Up, s.limDown, s.limUp, s.cfg.StreamTLS) })
 		}()
 	}
 }

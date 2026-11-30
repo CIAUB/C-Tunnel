@@ -22,6 +22,9 @@ type Config struct {
 	Tick time.Duration
 	// WantBatching enables adaptive ACK/write batching on WAN-latency paths.
 	WantBatching bool
+	// ReceivedBytes, when set, selects ACK batching based on sustained receive
+	// load instead of RTT. It returns cumulative bytes read from the KCP session.
+	ReceivedBytes func() uint64
 	// Sessions returns the active KCP sessions and cumulative local transmit
 	// queue drop/sent counters (zero if the carrier does not report them).
 	Sessions func() (ss []Session, txDrops, txSent uint64)
@@ -32,7 +35,7 @@ type Config struct {
 }
 
 // Controller adjusts the send window and ACK batching of KCP sessions sharing
-// a path based on queuing delay and transmit-queue backpressure.
+// a path using queuing delay, transmit-queue backpressure, and receive load.
 type Controller struct {
 	cfg    Config
 	window atomic.Int64
@@ -57,6 +60,23 @@ func (c *Controller) SRTT() time.Duration { return time.Duration(c.srtt.Load()) 
 func (c *Controller) Base() time.Duration { return time.Duration(c.base.Load()) * time.Microsecond }
 func (c *Controller) Cuts() uint64        { return c.cuts.Load() }
 
+type receiveBatching struct {
+	previous uint64
+	highLoad bool
+	enabled  bool
+}
+
+func (b *receiveBatching) update(received uint64, elapsed time.Duration) bool {
+	rate := float64(received-b.previous) / elapsed.Seconds()
+	b.previous = received
+	// Require two consecutive samples at 10 Mbps to enter batching and use a
+	// lower threshold so aggregate receive load near 10 Mbps does not flap it.
+	high := rate >= 1_250_000 // bytes per second
+	b.enabled = (high && b.highLoad) || (b.enabled && rate >= 625_000)
+	b.highLoad = high
+	return b.enabled
+}
+
 // Run drives the controller loop until done closes.
 func (c *Controller) Run(done <-chan struct{}) {
 	t := time.NewTicker(ctlTick)
@@ -69,6 +89,10 @@ func (c *Controller) Run(done <-chan struct{}) {
 	var probeUntil time.Time
 	lastTick := time.Now()
 	batching := false
+	var receiveLoad receiveBatching
+	if c.cfg.ReceivedBytes != nil {
+		receiveLoad.previous = c.cfg.ReceivedBytes()
+	}
 
 	for {
 		select {
@@ -140,8 +164,12 @@ func (c *Controller) Run(done <-chan struct{}) {
 			}
 		}
 
-		if c.cfg.WantBatching {
-			batching = batchingFor(batching, in.sample, in.base, c.cfg.Tick)
+		if c.cfg.WantBatching || c.cfg.ReceivedBytes != nil {
+			if c.cfg.ReceivedBytes != nil {
+				batching = receiveLoad.update(c.cfg.ReceivedBytes(), dt)
+			} else {
+				batching = batchingFor(batching, in.sample, in.base, c.cfg.Tick)
+			}
 			for _, kc := range ks {
 				prev, ok := appliedBatch[kc]
 				if !ok || prev != batching {

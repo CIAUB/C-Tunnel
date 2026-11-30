@@ -29,7 +29,7 @@ func TestCT4v3SealsTargetHeaderAndRejectsTampering(t *testing.T) {
 		err  error
 	}, 1)
 	go func() {
-		_, a, err := serverHandshakeAuth(c2, testToken, "tcp", srvGuard)
+		_, a, err := serverHandshakeAuth(c2, testToken, "tcp", srvGuard, false)
 		srvCh <- struct {
 			auth *sessionAuth
 			err  error
@@ -74,7 +74,7 @@ func TestCT4v3SealsTargetHeaderAndRejectsTampering(t *testing.T) {
 	defer p1.Close()
 	defer p2.Close()
 	go func() { _ = clientHandshake(p1, testToken, [runIDLen]byte{}) }()
-	_, _, err = serverHandshakeAuth(p2, testToken, "tcp", reloaded)
+	_, _, err = serverHandshakeAuth(p2, testToken, "tcp", reloaded, false)
 	if !errors.Is(err, ErrDowngradeRefused) {
 		t.Fatalf("legacy downgrade err = %v, want ErrDowngradeRefused", err)
 	}

@@ -133,6 +133,13 @@ type MethodSpec struct {
 	Legacy        bool // deprecated for new tunnels; existing tunnels remain manageable
 }
 
+const MethodQUICDatagram = "quic-datagram"
+
+const (
+	FECFixed    = "fixed"
+	FECAdaptive = "adaptive"
+)
+
 var Methods = []MethodSpec{
 	{ID: 1, Name: "6to4", Title: "6to4 (SIT carrier + IPIP6 inside)", Summary: "IPv6-in-IPv4 carrier with IPv4 inside. Supports raw Direct (MikroTik-ready), TURBO/HYPER BBR TCP carrier, and Reverse frp+.", Family: FamilyKernelL3, Overhead: 60, SupportsFOU: true, SupportsFRP: true, MikroTik: true},
 	{ID: 2, Name: "6to4-gre", Title: "6to4-GRE (SIT carrier + IP6GRE inside)", Family: FamilyKernelL3, Overhead: 64, SupportsFOU: true, Legacy: true},
@@ -184,6 +191,7 @@ var Methods = []MethodSpec{
 	{ID: 35, Name: "wssmux", Title: "WebSocket in TLS + MUX", Family: FamilyReverseL4, NeedsPort: true, Userspace: true},
 	{ID: 42, Name: "udp", Title: "UDP (a KCP session per user connection, AES)", Family: FamilyReverseL4, NeedsPort: true, Userspace: true},
 	{ID: 43, Name: "udpmux", Title: "UDP + MUX (streams over a few KCP sessions, AES)", Family: FamilyReverseL4, NeedsPort: true, Userspace: true},
+	{ID: 52, Name: MethodQUICDatagram, Title: "QUIC DATAGRAM (UDP over QUIC)", Summary: "TCP streams and unreliable UDP datagrams share a QUIC connection secured by pinned TLS 1.3.", Family: FamilyReverseL4, NeedsPort: true, Userspace: true},
 
 	{ID: 46, Name: "game-udp", Title: "Gaming UDP (Ultra-Low Ping · 4B header, DSCP EF, zero-batch)", Summary: "Best for lowest possible ping & jitter on clean links (FPS / competitive). Immediate UDP flush, DSCP EF QoS, no head-of-line blocking.", Family: FamilyGaming, Overhead: 57, NeedsPort: true, Userspace: true},
 	{ID: 47, Name: "game-fec", Title: "Gaming FEC (Packet-Loss Shield · 2+1 XOR-FEC + DSCP EF)", Summary: "Best for unstable or lossy links (2-15% packet loss). Recovers dropped packets in 0-RTT without retransmission ping spikes.", Family: FamilyGaming, Overhead: 65, NeedsPort: true, Userspace: true},
@@ -285,7 +293,17 @@ type TunnelConfig struct {
 	Ports          []string `json:"ports,omitempty"`        // forwarded on the iran side: "443" or "2053=8443"
 	// SNI is the TLS server name and WebSocket Host of the ws/wss transports;
 	// empty means the Iran IP.
-	SNI string `json:"sni,omitempty"`
+	SNI              string `json:"sni,omitempty"`
+	StreamTLS        bool   `json:"stream_tls,omitempty"`
+	StreamPin        string `json:"stream_pin,omitempty"`
+	StreamPadding    int    `json:"stream_padding,omitempty"`
+	StreamJitterMS   int    `json:"stream_jitter_ms,omitempty"`
+	StreamEdge       string `json:"stream_edge,omitempty"`
+	QUICObfuscate    bool   `json:"quic_obfuscate,omitempty"`
+	QUICCongestion   string `json:"quic_congestion,omitempty"`
+	FECMode          string `json:"fec_mode,omitempty"`
+	FakeTCPHandshake bool   `json:"faketcp_handshake,omitempty"`
+	FakeTCPRSTGuard  *bool  `json:"faketcp_rst_guard,omitempty"` // nil keeps the default guard enabled
 	// BackupMethod is the method both servers switch to when this one stops
 	// carrying traffic (ctunnel agent); empty means no failover. BackupPort is
 	// its port, 0 for the method's default.
@@ -310,6 +328,55 @@ func (tc TunnelConfig) InterfaceLess() bool {
 		return false
 	}
 	return m.L4() || (tc.NoInterface && m.SupportsNoInterface())
+}
+
+// SupportsStreamTLS reports whether the selected mode uses a pinned TLS identity.
+func (tc TunnelConfig) SupportsStreamTLS() bool {
+	m, ok := LookupMethod(tc.Method)
+	if !ok {
+		return false
+	}
+	switch m.Name {
+	case "tcp", "tcpmux", "ws", "wsmux", "wss", "wssmux", "stealth-tcp", "stealth-ws", MethodQUICDatagram:
+		return true
+	}
+	return m.SupportsFRP && (tc.Reverse || tc.Carrier)
+}
+
+// SupportsAdaptiveFEC reports whether the selected transport can use adaptive FEC.
+func (tc TunnelConfig) SupportsAdaptiveFEC() bool {
+	switch tc.Method {
+	case MethodQUICDatagram:
+		return true
+	case "game-fec", "rudp-fec":
+		return !tc.NoInterface
+	default:
+		return false
+	}
+}
+
+// NormalizeFECMode gives omitted modes their fixed, compatible default.
+func NormalizeFECMode(value string) (string, bool) {
+	switch strings.ToLower(strings.TrimSpace(value)) {
+	case "", FECFixed:
+		return FECFixed, true
+	case FECAdaptive:
+		return FECAdaptive, true
+	default:
+		return "", false
+	}
+}
+
+// NormalizeQUICCongestion accepts the QUIC congestion controllers supported by the engine.
+func NormalizeQUICCongestion(value string) (string, bool) {
+	switch strings.ToLower(strings.TrimSpace(value)) {
+	case "", "reno":
+		return "reno", true
+	case "bbr":
+		return "bbr", true
+	default:
+		return "", false
+	}
 }
 
 func PeerRole(role string) string {
@@ -352,9 +419,30 @@ func PeerConfig(tc TunnelConfig) TunnelConfig {
 	return p
 }
 
+func (tc TunnelConfig) requiresTransportSetupV1() bool {
+	mode, _ := NormalizeFECMode(tc.FECMode)
+	return mode == FECAdaptive || tc.FakeTCPHandshake
+}
+
 // EncodeSetupLink creates the ctunnel:// link that configures the other server.
 func EncodeSetupLink(tc TunnelConfig) (string, error) {
-	raw, err := json.Marshal(PeerConfig(tc))
+	peer := PeerConfig(tc)
+	if m, ok := LookupMethod(peer.Method); ok && m.Name == MethodQUICDatagram {
+		peer.StreamTLS = true
+	}
+	var data any = peer
+	if peer.requiresTransportSetupV1() {
+		// Older importers reject this envelope before they can ignore the wire options.
+		data = struct {
+			TransportV1 TunnelConfig `json:"transport_v1"`
+		}{peer}
+	} else if peer.StreamTLS {
+		// Older versions reject the envelope instead of importing an unprotected tunnel.
+		data = struct {
+			StreamV1 TunnelConfig `json:"stream_v1"`
+		}{peer}
+	}
+	raw, err := json.Marshal(data)
 	if err != nil {
 		return "", err
 	}
@@ -373,9 +461,37 @@ func DecodeSetupLink(link string) (TunnelConfig, error) {
 	if err != nil {
 		return TunnelConfig{}, fmt.Errorf("corrupt setup link: %w", err)
 	}
-	var tc TunnelConfig
-	if err := json.Unmarshal(raw, &tc); err != nil {
+	var payload struct {
+		TunnelConfig
+		StreamV1    *TunnelConfig `json:"stream_v1"`
+		TransportV1 *TunnelConfig `json:"transport_v1"`
+	}
+	if err := json.Unmarshal(raw, &payload); err != nil {
 		return TunnelConfig{}, fmt.Errorf("corrupt setup link: %w", err)
+	}
+	tc := payload.TunnelConfig
+	switch {
+	case payload.TransportV1 != nil:
+		if payload.StreamV1 != nil || tc.Name != "" || tc.Method != "" || tc.Token != "" || !payload.TransportV1.requiresTransportSetupV1() {
+			return TunnelConfig{}, errors.New("invalid transport setup link")
+		}
+		tc = *payload.TransportV1
+		if m, _ := LookupMethod(tc.Method); m.Name == MethodQUICDatagram && !tc.StreamTLS {
+			return TunnelConfig{}, errors.New("QUIC DATAGRAM setup link requires pinned TLS")
+		}
+	case payload.StreamV1 != nil:
+		if !payload.StreamV1.StreamTLS || tc.Name != "" || tc.Method != "" || tc.Token != "" {
+			return TunnelConfig{}, errors.New("invalid protected stream setup link")
+		}
+		tc = *payload.StreamV1
+	default:
+		m, _ := LookupMethod(tc.Method)
+		if tc.StreamTLS || m.Name == MethodQUICDatagram {
+			return TunnelConfig{}, errors.New("protected stream setup link is missing its version envelope")
+		}
+	}
+	if tc.requiresTransportSetupV1() && payload.TransportV1 == nil {
+		return TunnelConfig{}, errors.New("setup link is missing its transport version envelope")
 	}
 	if tc.Name == "" || tc.Method == "" || tc.Token == "" {
 		return TunnelConfig{}, errors.New("setup link missing required fields")

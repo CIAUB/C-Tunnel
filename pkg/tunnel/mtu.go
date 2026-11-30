@@ -92,6 +92,10 @@ func DefaultMTUForConfig(tc catalog.TunnelConfig, m catalog.MethodSpec, pathMTU 
 	if lanes <= 0 {
 		lanes = 1
 	}
+	fecMode, _ := catalog.NormalizeFECMode(tc.FECMode)
+	if fecMode == catalog.FECAdaptive && tc.SupportsAdaptiveFEC() {
+		m.Overhead += 8 // Largest adaptive FEC header relative to the fixed format.
+	}
 	return RecommendedMTU(m, pathMTU, tc.Port, pad, lanes, tc.Reverse, tc.Carrier)
 }
 

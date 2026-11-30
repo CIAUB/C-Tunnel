@@ -544,15 +544,16 @@ func (s *Server) handleLogout(w http.ResponseWriter, r *http.Request) {
 
 type tunnelView struct {
 	catalog.TunnelConfig
-	Family      string           `json:"family"`
-	Legacy      bool             `json:"legacy,omitempty"`
-	LiveProfile string           `json:"live_profile,omitempty"`
-	Status      tunnel.Status    `json:"status"`
-	Quota       tunnel.QuotaInfo `json:"quota"`
-	State       string           `json:"state"`
-	SetupLink   string           `json:"setup_link"`
-	SetupCmd    string           `json:"setup_cmd"`
-	MikroTik    string           `json:"mikrotik"`
+	Family              string           `json:"family"`
+	Legacy              bool             `json:"legacy,omitempty"`
+	LiveProfile         string           `json:"live_profile,omitempty"`
+	Status              tunnel.Status    `json:"status"`
+	Quota               tunnel.QuotaInfo `json:"quota"`
+	State               string           `json:"state"`
+	PendingPeerIdentity bool             `json:"pending_peer_identity,omitempty"`
+	SetupLink           string           `json:"setup_link"`
+	SetupCmd            string           `json:"setup_cmd"`
+	MikroTik            string           `json:"mikrotik"`
 }
 
 func state(s tunnel.Status) string {
@@ -581,7 +582,8 @@ func (s *Server) handleOverview(w http.ResponseWriter, r *http.Request) {
 		status := statuses[i]
 		views = append(views, tunnelView{
 			TunnelConfig: t, Family: string(m.Family), Legacy: m.Legacy, LiveProfile: tunnel.LiveProfile(t), Status: status, Quota: tunnel.QuotaStatus(t), State: state(status),
-			SetupLink: link, SetupCmd: catalog.OneLineInstallCommand(link), MikroTik: tunnel.MikroTik(t),
+			PendingPeerIdentity: t.StreamTLS && !tunnel.IsPassivePeer(t) && t.StreamPin == "",
+			SetupLink:           link, SetupCmd: catalog.OneLineInstallCommand(link), MikroTik: tunnel.MikroTik(t),
 		})
 	}
 	totalRx, totalTx := tunnel.TotalTrafficAll(st)
@@ -639,11 +641,19 @@ func (s *Server) handleCreate(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handleUpdate(w http.ResponseWriter, r *http.Request) {
 	name := r.PathValue("name")
-	var tc catalog.TunnelConfig
-	if err := decodeJSON(r, &tc); err != nil {
+	var req struct {
+		catalog.TunnelConfig
+		StreamTLS        *bool   `json:"stream_tls"`
+		QUICObfuscate    *bool   `json:"quic_obfuscate"`
+		QUICCongestion   *string `json:"quic_congestion"`
+		FECMode          *string `json:"fec_mode"`
+		FakeTCPHandshake *bool   `json:"faketcp_handshake"`
+	}
+	if err := decodeJSON(r, &req); err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid tunnel payload"})
 		return
 	}
+	tc := req.TunnelConfig
 	tc.Name = name
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -657,7 +667,59 @@ func (s *Server) handleUpdate(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusNotFound, map[string]string{"error": "tunnel not found"})
 		return
 	}
-	if m, ok := catalog.LookupMethod(tc.Method); ok {
+	m, knownMethod := catalog.LookupMethod(tc.Method)
+	if req.FECMode != nil {
+		tc.FECMode = *req.FECMode
+	} else if old.Method == m.Name && tc.SupportsAdaptiveFEC() {
+		tc.FECMode = old.FECMode
+	}
+	if req.FakeTCPHandshake != nil {
+		tc.FakeTCPHandshake = *req.FakeTCPHandshake
+	} else if old.Method == m.Name && m.Name == "faketcp" {
+		tc.FakeTCPHandshake = old.FakeTCPHandshake
+	}
+	if tc.FakeTCPRSTGuard == nil && old.Method == m.Name && m.Name == "faketcp" {
+		tc.FakeTCPRSTGuard = old.FakeTCPRSTGuard
+	}
+	if req.StreamTLS == nil {
+		// Older panels omit the opt-in and its settings when replacing a tunnel.
+		tc.StreamTLS = old.StreamTLS
+		if m.Name != catalog.MethodQUICDatagram {
+			tc.StreamPadding, tc.StreamJitterMS, tc.StreamEdge = old.StreamPadding, old.StreamJitterMS, old.StreamEdge
+		}
+	} else {
+		tc.StreamTLS = *req.StreamTLS
+	}
+	// Editing never replaces the paired listener's fingerprint. Import the listener's
+	// setup link to pair again, or let Save prepare a local listener identity.
+	tc.StreamPin = ""
+	if knownMethod {
+		if m.Name == catalog.MethodQUICDatagram {
+			tc.StreamTLS = true
+			if req.QUICObfuscate != nil {
+				tc.QUICObfuscate = *req.QUICObfuscate
+			} else if old.Method == m.Name {
+				tc.QUICObfuscate = old.QUICObfuscate
+			}
+			if req.QUICCongestion != nil {
+				tc.QUICCongestion = *req.QUICCongestion
+			} else if old.Method == m.Name {
+				tc.QUICCongestion = old.QUICCongestion
+			}
+		} else if req.StreamTLS == nil && m.Name != "wss" && m.Name != "wssmux" {
+			tc.StreamEdge = ""
+		}
+		if tc.StreamTLS && old.StreamTLS && !tunnel.IsPassivePeer(old) {
+			// For a supported protected stream, Reverse and role determine the
+			// listener. L4 defaults to Reverse unless explicitly marked DirectL4.
+			reverse := tc.Reverse
+			if m.L4() {
+				reverse = !tc.DirectL4
+			}
+			if reverse != (tc.Role == "iran") {
+				tc.StreamPin = old.StreamPin
+			}
+		}
 		if m.Legacy && m.Name != old.Method {
 			writeError(w, http.StatusBadRequest, fmt.Errorf("method %q is deprecated and cannot be selected for new tunnels", m.Name))
 			return
@@ -802,9 +864,17 @@ func (s *Server) applyAndRespond(w http.ResponseWriter, tc catalog.TunnelConfig)
 func (s *Server) startTunnel(tc catalog.TunnelConfig) map[string]any {
 	link, _ := catalog.EncodeSetupLink(tc)
 	resp := map[string]any{"ok": true, "name": tc.Name, "setup_link": link, "setup_cmd": catalog.OneLineInstallCommand(link), "token": tc.Token, "mikrotik": tunnel.MikroTik(tc)}
+	if tc.StreamTLS && tunnel.IsPassivePeer(tc) {
+		resp["stream_listener"] = true
+	}
 	if err := tunnel.Apply(tc); err != nil {
 		resp["ok"] = false
-		resp["error"] = "saved, but starting failed: " + err.Error()
+		if errors.Is(err, tunnel.ErrStreamPeerIdentityRequired) {
+			resp["pending_peer_identity"] = true
+			resp["error"] = err.Error()
+		} else {
+			resp["error"] = "saved, but starting failed: " + err.Error()
+		}
 	}
 	return resp
 }

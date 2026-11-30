@@ -3,6 +3,7 @@ package cli
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net"
 	"net/http"
@@ -19,6 +20,7 @@ import (
 	"ctunnel/pkg/localproxy"
 	"ctunnel/pkg/schedule"
 	"ctunnel/pkg/speedtest"
+	"ctunnel/pkg/streamtls"
 	"ctunnel/pkg/tunnel"
 	"ctunnel/pkg/version"
 	"ctunnel/pkg/webpanel"
@@ -97,12 +99,13 @@ type methodFamily struct {
 
 var methodMenu = []methodFamily{
 	{catalog.FamilyReverseL4, "Layer 4",
-		"high-speed Direct port forwarding: tcp, tcpmux, pck, ws, wsmux, wss, wssmux, udp, udpmux (Iran dials Kharej)",
-		"Anti-DPI Reverse port forwarding: tcp, tcpmux, pck, ws, wsmux, wss, wssmux, udp, udpmux (no tunnel IP)",
+		"Direct TCP and UDP port forwarding (Iran dials Kharej)",
+		"Reverse TCP and UDP port forwarding (Kharej dials Iran)",
 		[]methodGroup{
 			{"TCP", "tcp, tcpmux, pck", []string{"tcp", "tcpmux", "pck"}},
 			{"WS / WSS", "ws, wsmux, wss, wssmux: WebSocket, with TLS in wss", []string{"ws", "wsmux", "wss", "wssmux"}},
 			{"UDP (KCP)", "udp, udpmux: KCP over UDP, AES; good on lossy links", []string{"udp", "udpmux"}},
+			{"QUIC", "TCP streams and UDP datagrams with pinned TLS 1.3", []string{catalog.MethodQUICDatagram}},
 		}},
 	{catalog.FamilyGaming, "Gaming",
 		"dedicated low-ping Direct gaming tunnels: game-udp, game-fec, game-dup, game-dtls (anti-DPI DTLS 1.3), game-kcp (L4)",
@@ -113,7 +116,7 @@ var methodMenu = []methodFamily{
 			{"Gaming L4 Port-Forward", "game-kcp: NoDelay KCP + fast UDP forwarding without TUN", []string{"game-kcp"}},
 		}},
 	{catalog.FamilyStealth, "Stealth",
-		"encrypted anti-DPI L3 tunnels: stealth-tcp (TLS-shaped TCP), stealth-ws (WebSocket), faketcp, icmp",
+		"encrypted anti-DPI L3 tunnels: stealth-tcp (multi-stream TCP), stealth-ws (WebSocket), faketcp, icmp",
 		"Reverse anti-DPI L3 tunnels (Kharej dials Iran): stealth-tcp, stealth-ws, faketcp, icmp",
 		[]methodGroup{
 			{"Stealth Stream (TCP / WS)", "stealth-tcp (TLS 1.3 records, multi-stream BBR) · stealth-ws (encrypted WebSocket)", []string{"stealth-tcp", "stealth-ws"}},
@@ -121,7 +124,7 @@ var methodMenu = []methodFamily{
 		}},
 	{catalog.FamilyKernelL3, "L3 kernel",
 		"xgre, xgre-ip, 6to4, ipip, gre (ECO raw kernel or TURBO/HYPER BBR carrier), ip6gre (IPv6)",
-		"frp+ multi-stream TLS-shaped TCP carrier: xgre, xgre-ip, 6to4, ipip, gre",
+		"frp+ multi-stream TCP carrier: xgre, xgre-ip, 6to4, ipip, gre",
 		[]methodGroup{
 			{"GRE / xGRE", "xgre, xgre-ip, gre", []string{"xgre", "xgre-ip", "gre"}},
 			{"IPIP / 6to4", "ipip, 6to4", []string{"ipip", "6to4"}},
@@ -163,7 +166,7 @@ func methodOpt(m catalog.MethodSpec, reverse bool) MenuOpt {
 		return MenuOpt{Title: m.Name, Desc: desc}
 	}
 	if m.SupportsFRP {
-		return MenuOpt{Title: "frp+" + m.Name, Desc: "Multi-stream TLS-shaped TCP carrier + " + m.Title}
+		return MenuOpt{Title: "frp+" + m.Name, Desc: "Multi-stream TCP carrier + " + m.Title}
 	}
 	return MenuOpt{Title: "rev+" + m.Name, Desc: "Reverse " + desc}
 }
@@ -402,7 +405,7 @@ func setupWizard(role string) {
 		tc.Port = askInt("Tunnel port (the same as on the Iran server)", probe.Port)
 	case m.L4():
 		proto := "TCP"
-		if m.Name == "udp" || m.Name == "udpmux" || m.Name == "game-kcp" {
+		if m.Name == "udp" || m.Name == "udpmux" || m.Name == "game-kcp" || m.Name == catalog.MethodQUICDatagram {
 			proto = "UDP"
 		}
 		if tc.DirectL4 {
@@ -454,6 +457,10 @@ func setupWizard(role string) {
 			tc.Port = askInt("BBR TCP Carrier port ("+catalog.ProfileLabel(tc.Profile)+" mode)", carrierProbe.Port)
 		}
 	}
+	if tc.SupportsStreamTLS() {
+		askStreamTLS(&tc)
+	}
+	askTransportOptions(&tc)
 	if !noIface {
 		pctx, pcancel := context.WithTimeout(context.Background(), 2*time.Second)
 		pathMTU, src := tunnel.ProbePathMTU(pctx, tc.LocalIP, tc.RemoteIP)
@@ -477,12 +484,58 @@ func setupWizard(role string) {
 		return
 	}
 	applyAndReport(tc)
-	// Kharej built by hand joins an Iran end that already exists; the link
-	// is for building the other end, so only Iran prints it.
-	if role == "iran" {
+	// A protected setup may need the listener's return link from either role.
+	if role == "iran" || tc.StreamTLS {
 		showLink(tc)
 	}
 	Pause()
+}
+
+func askStreamTLS(tc *catalog.TunnelConfig) {
+	if tc.Method == catalog.MethodQUICDatagram {
+		tc.StreamTLS = true
+		Subtle("QUIC uses TLS 1.3 with the listener fingerprint from its setup link.")
+		tc.QUICObfuscate = Confirm("Reduce fixed QUIC packet signatures (match on both peers)", tc.QUICObfuscate)
+		if Confirm("Use BBR congestion control", tc.QUICCongestion == "bbr") {
+			tc.QUICCongestion = "bbr"
+		} else {
+			tc.QUICCongestion = "reno"
+		}
+		return
+	}
+	tc.StreamTLS = Confirm("Stream encryption (end to end)", tc.StreamTLS)
+	if !tc.StreamTLS {
+		return
+	}
+	var sizeLabel string
+	switch tc.Method {
+	case "ws", "wsmux", "wss", "wssmux", "stealth-ws":
+		Subtle("WebSocket payloads use authenticated encryption after the HTTP Upgrade.")
+		sizeLabel = "Maximum encrypted padding in bytes"
+	default:
+		Subtle("TCP uses TLS 1.3 with bounded early writes. A value of 0 disables early chunking.")
+		sizeLabel = "Early TCP chunk variation"
+	}
+	tc.StreamPadding = askInt(fmt.Sprintf("%s (0-%d)", sizeLabel, streamtls.MaxPadding), tc.StreamPadding)
+	tc.StreamJitterMS = askInt(fmt.Sprintf("Optional handshake jitter in ms (0-%d)", streamtls.MaxJitter/time.Millisecond), tc.StreamJitterMS)
+	if tc.Method == "wss" || tc.Method == "wssmux" {
+		tc.StreamEdge = Ask("WSS reverse proxy DNS host[:port] (blank = direct WSS)", tc.StreamEdge)
+	}
+}
+
+func askTransportOptions(tc *catalog.TunnelConfig) {
+	if tc.SupportsAdaptiveFEC() {
+		if Confirm("Use adaptive forward error correction (match on both peers)", tc.FECMode == catalog.FECAdaptive) {
+			tc.FECMode = catalog.FECAdaptive
+		} else {
+			tc.FECMode = ""
+		}
+	}
+	if tc.Method == "faketcp" {
+		tc.FakeTCPHandshake = Confirm("Use the FakeTCP handshake (match on both peers)", tc.FakeTCPHandshake)
+		guard := Confirm("Enable the FakeTCP RST guard", tc.FakeTCPRSTGuard == nil || *tc.FakeTCPRSTGuard)
+		tc.FakeTCPRSTGuard = &guard
+	}
 }
 
 func askFloat(prompt string, def float64) float64 {
@@ -649,6 +702,8 @@ func setupKharejLink(raw string) {
 	if reassignedIndex {
 		Warn(fmt.Sprintf("Index was changed to %d on this server — update the other server to index %d (Manage -> Edit -> Subnet Index) or apply this link there:", tc.Index, tc.Index))
 		showLink(tc)
+	} else if tc.StreamTLS && tunnel.IsPassivePeer(tc) {
+		showLink(tc)
 	}
 	Pause()
 }
@@ -722,6 +777,10 @@ func PrintTunnelConnected(tc catalog.TunnelConfig) {
 
 func applyAndReport(tc catalog.TunnelConfig) {
 	if err := tunnel.Apply(tc); err != nil {
+		if errors.Is(err, tunnel.ErrStreamPeerIdentityRequired) {
+			Warn("Saved. " + err.Error())
+			return
+		}
 		Err("Saved, but starting failed: " + err.Error())
 		Subtle("Details: journalctl -u " + tunnel.Unit(tc) + " -n 30")
 		return
@@ -946,7 +1005,7 @@ func selectTestMethods() ([]string, bool) {
 	selected := map[string]bool{}
 	var all []catalog.MethodSpec
 	for _, m := range catalog.Methods {
-		if !m.Legacy && !m.IPv6Underlay {
+		if !m.Legacy && !m.IPv6Underlay && m.Name != catalog.MethodQUICDatagram {
 			all = append(all, m)
 		}
 	}

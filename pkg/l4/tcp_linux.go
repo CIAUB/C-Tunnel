@@ -22,7 +22,7 @@ var carrierKeepAlive = net.KeepAliveConfig{
 // half-open connections fail in ~20s instead of Linux's ~15-minute retransmit
 // default, and without relying solely on passive FIN/RST delivery.
 func tuneCarrierTCP(c net.Conn) {
-	tc, ok := c.(*net.TCPConn)
+	tc, ok := carrierSocket(c).(*net.TCPConn)
 	if !ok {
 		return
 	}
@@ -39,7 +39,7 @@ func tuneCarrierTCP(c net.Conn) {
 // applyBusyPoll enables low-latency kernel NAPI busy polling (50µs) on HYPER
 // sockets; ignored silently when unsupported or unprivileged.
 func applyBusyPoll(c net.Conn) {
-	tc, ok := c.(*net.TCPConn)
+	tc, ok := carrierSocket(c).(*net.TCPConn)
 	if !ok {
 		return
 	}

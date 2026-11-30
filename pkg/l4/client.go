@@ -15,8 +15,6 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/xtaci/smux"
-
 	"ctunnel/pkg/hostip"
 )
 
@@ -144,12 +142,12 @@ func dialAndHandshake(ctx context.Context, cfg *Config, guard *PeerGuard, runID 
 		if prof.busyPoll {
 			applyBusyPoll(conn)
 		}
-		return conn, nil
+		return cfg.wrapStreamTLS(ctx, conn, false)
 	}
 
 	var zero [runIDLen]byte
 	// Prefer legacy immediately only if we already fell back in this run and peer isn't strict/pinned.
-	if guard != nil && !guard.Strict() {
+	if !cfg.StreamTLS && guard != nil && !guard.Strict() {
 		if fb := guard.fallback.Load(); fb == 1 || fb == 2 {
 			conn, err := open()
 			if err != nil {
@@ -175,7 +173,14 @@ func dialAndHandshake(ctx context.Context, cfg *Config, guard *PeerGuard, runID 
 	if guard != nil {
 		key = guard.key
 	}
+	if cfg.StreamTLS {
+		stop := context.AfterFunc(ctx, func() { _ = carrierSocket(conn).Close() })
+		defer stop()
+	}
 	auth, err := clientHandshakeV3(conn, key, cfg.Transport, runID)
+	if err == nil && cfg.StreamTLS {
+		err = ctx.Err()
+	}
 	if err == nil {
 		if guard != nil {
 			guard.Proved()
@@ -186,7 +191,7 @@ func dialAndHandshake(ctx context.Context, cfg *Config, guard *PeerGuard, runID 
 
 	// Graceful upgrade fallback to CT4\x02 / CT4\x01 only when peer is not strict/pinned
 	// and closed during the v3 handshake (typical of an older server).
-	if (guard == nil || !guard.Strict()) && ctx.Err() == nil && isExpectedPeerClose(err) {
+	if !cfg.StreamTLS && !guard.Strict() && ctx.Err() == nil && isExpectedPeerClose(err) {
 		c2, err2 := open()
 		if err2 != nil {
 			return nil, nil, err2
@@ -223,11 +228,7 @@ func dialAndHandshake(ctx context.Context, cfg *Config, guard *PeerGuard, runID 
 }
 
 func (c *client) admitDirect(ctx context.Context, conn net.Conn, ip string) {
-	tuneCarrierTCP(conn)
-	if c.cfg.tuning().busyPoll {
-		applyBusyPoll(conn)
-	}
-	_, auth, err := serverHandshakeAuth(conn, c.cfg.Token, c.cfg.Transport, c.guard)
+	conn, _, auth, err := c.cfg.acceptCarrier(ctx, conn, c.guard)
 	if err != nil {
 		if !isExpectedPeerClose(err) && ctx.Err() == nil {
 			c.logErr("direct handshake from %s: %v", ip, err)
@@ -262,7 +263,7 @@ func (c *client) admitDirect(ctx context.Context, conn net.Conn, ip string) {
 		c.st.Links.Add(-1)
 		return
 	}
-	sess, err := smux.Server(conn, smuxConfigFor(c.cfg.Profile))
+	sess, err := newCarrierMux(conn, false, c.cfg.Profile)
 	if err != nil {
 		conn.Close()
 		return
@@ -270,11 +271,10 @@ func (c *client) admitDirect(ctx context.Context, conn net.Conn, ip string) {
 	c.st.Links.Add(1)
 	stop := context.AfterFunc(ctx, func() { sess.Close() })
 	for {
-		ss, err := sess.AcceptStream()
+		stream, err := sess.AcceptStream()
 		if err != nil {
 			break
 		}
-		stream := muxStream{ss}
 		go func() {
 			_ = stream.SetReadDeadline(time.Now().Add(handshakeTimeout))
 			kind, port, err := readHeaderAuth(stream, auth)
@@ -379,7 +379,7 @@ func (c *client) muxWorker(ctx context.Context) {
 		if !ok {
 			continue
 		}
-		sess, err := smux.Client(conn, smuxConfigFor(c.cfg.Profile))
+		sess, err := newCarrierMux(conn, true, c.cfg.Profile)
 		if err != nil {
 			conn.Close()
 			c.fail(ctx, "session", err)
@@ -388,11 +388,10 @@ func (c *client) muxWorker(ctx context.Context) {
 		c.st.Links.Add(1)
 		stop := context.AfterFunc(ctx, func() { sess.Close() })
 		for {
-			ss, err := sess.AcceptStream()
+			stream, err := sess.AcceptStream()
 			if err != nil {
 				break
 			}
-			stream := muxStream{ss}
 			go func() {
 				_ = stream.SetReadDeadline(time.Now().Add(handshakeTimeout))
 				kind, port, err := readHeaderAuth(stream, auth)
@@ -459,6 +458,12 @@ func (c *client) dialBackendUDP(port int) (net.Conn, error) {
 	for _, addr := range c.backendTargets(port) {
 		conn, err := net.Dial("udp", addr)
 		if err == nil {
+			if c.cfg.Transport == "udpmux" {
+				if udp, ok := conn.(*net.UDPConn); ok {
+					// Leave headroom for bursts of replies from the backend.
+					_ = udp.SetReadBuffer(256 << 10)
+				}
+			}
 			return conn, nil
 		}
 		lastErr = err
@@ -487,7 +492,8 @@ func (c *client) serve(st net.Conn, kind byte, port int) {
 			st.Close()
 			return
 		}
-		pipe(st, local, &c.st.Down, &c.st.Up, c.limDown, c.limUp)
+		st = c.cfg.frameMuxTCP(st, kind)
+		pipe(st, local, &c.st.Down, &c.st.Up, c.limDown, c.limUp, c.cfg.StreamTLS)
 	case kindUDP:
 		local, err := c.dialBackendUDP(port)
 		if err != nil {
@@ -495,6 +501,13 @@ func (c *client) serve(st net.Conn, kind byte, port int) {
 			st.Close()
 			return
 		}
+		datagrams, err := quicDatagramFlow(st, false)
+		if err != nil {
+			_ = local.Close()
+			_ = st.Close()
+			return
+		}
+		st = datagrams
 		q := newDatagramBatch(c.cfg.tuning().udpQueue)
 		go func() {
 			var out []byte

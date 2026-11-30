@@ -26,6 +26,6 @@ type PcapCarrier struct {
 // PckOverhead is what the pck framing costs inside the path MTU.
 func PckOverhead() int { return pckOverhead }
 
-func newPckConn(bool, uint16, PcapCarrier) (net.PacketConn, error) {
+func newPckConn(bool, uint16, PcapCarrier, Options) (net.PacketConn, error) {
 	return nil, fmt.Errorf("the pck transport needs a packet socket, which only Linux provides")
 }

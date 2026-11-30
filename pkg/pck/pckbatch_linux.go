@@ -41,9 +41,6 @@ type pckRecvBatch struct {
 // froms[i] describing it. It blocks until at least one segment is this
 // tunnel's, and never waits for a second.
 func (c *pckConn) ReadBatch(bufs [][]byte, sizes []int, froms []net.Addr) (int, error) {
-	if c.rxConn == nil {
-		return 0, errPckNoBatch
-	}
 	// The package has a two-argument min of its own, which hides the builtin.
 	n := len(bufs)
 	if len(sizes) < n {
@@ -159,6 +156,14 @@ type pckSendBatch struct {
 func (c *pckConn) WriteBatch(bufs [][]byte, to net.Addr) (int, error) {
 	if c.closed.Load() {
 		return 0, net.ErrClosed
+	}
+	if c.options.Handshake {
+		for i, p := range bufs {
+			if _, err := c.WriteTo(p, to); err != nil {
+				return i, err
+			}
+		}
+		return len(bufs), nil
 	}
 	if c.txConn == nil || c.txAddr == nil {
 		return 0, errPckNoBatch

@@ -13,7 +13,7 @@ import (
 // RST, or (for TCP sockets) has left TCP_ESTABLISHED or stalled retransmitting
 // unacknowledged control bytes on a silently dropped path.
 func socketClosed(c net.Conn) bool {
-	sc, ok := c.(syscall.Conn)
+	sc, ok := carrierSocket(c).(syscall.Conn)
 	if !ok {
 		return false
 	}

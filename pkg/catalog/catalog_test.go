@@ -1,6 +1,8 @@
 package catalog
 
 import (
+	"encoding/base64"
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
@@ -44,9 +46,31 @@ func TestSetupLinkRoundTrip(t *testing.T) {
 	}
 }
 
-func TestLookupAll51Methods(t *testing.T) {
-	if len(Methods) != 51 {
-		t.Fatalf("expected 51 methods, got %d", len(Methods))
+func TestQUICSetupLinkRequiresProtectedEnvelope(t *testing.T) {
+	tc := TunnelConfig{Name: "ir-quic", Method: MethodQUICDatagram, Role: "iran", Token: GenerateToken()}
+	flat, err := json.Marshal(tc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := DecodeSetupLink("ctunnel://" + base64.RawURLEncoding.EncodeToString(flat)); err == nil {
+		t.Fatal("accepted a QUIC link without its protected envelope")
+	}
+	link, err := EncodeSetupLink(tc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	peer, err := DecodeSetupLink(link)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !peer.StreamTLS {
+		t.Fatal("QUIC setup link must enable pinned TLS")
+	}
+}
+
+func TestLookupAllMethods(t *testing.T) {
+	if len(Methods) != 52 {
+		t.Fatalf("expected 52 methods, got %d", len(Methods))
 	}
 	ids := map[int]string{}
 	active, legacy, frp := 0, 0, 0
@@ -64,8 +88,8 @@ func TestLookupAll51Methods(t *testing.T) {
 			frp++
 		}
 	}
-	if active != 28 || legacy != 23 {
-		t.Fatalf("active=%d legacy=%d, want 28 active and 23 legacy", active, legacy)
+	if active != 29 || legacy != 23 {
+		t.Fatalf("active=%d legacy=%d, want 29 active and 23 legacy", active, legacy)
 	}
 	if frp != 5 {
 		t.Fatalf("SupportsFRP count = %d, want 5 (xgre, xgre-ip, 6to4, ipip, gre)", frp)

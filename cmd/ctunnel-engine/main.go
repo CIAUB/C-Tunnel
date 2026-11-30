@@ -8,29 +8,44 @@ import (
 	"fmt"
 	"log"
 	"os"
+	"path/filepath"
+	"runtime"
 	"strconv"
+	"time"
 
 	"ctunnel/pkg/catalog"
 	"ctunnel/pkg/dpi"
+	"ctunnel/pkg/l4"
+	"ctunnel/pkg/streamtls"
 	"ctunnel/pkg/tunnel"
 	"ctunnel/pkg/version"
-	"runtime"
 )
 
 type config struct {
-	kind, role, dev   string
-	name              string
-	localIP, remoteIP string
-	port              int
-	secret            string
-	tunnelID          uint16
-	padding           uint8
-	rateMbps          int
-	profile           string
-	reverse           bool
-	carrier           bool
-	noInterface       bool
-	forwards, sni     string // layer-4 transports, zero-interface mode, and stealth-ws
+	kind, role, dev        string
+	name                   string
+	localIP, remoteIP      string
+	port                   int
+	secret                 string
+	tunnelID               uint16
+	padding                uint8
+	rateMbps               int
+	profile                string
+	reverse                bool
+	carrier                bool
+	noInterface            bool
+	forwards, sni          string // layer-4 transports, zero-interface mode, and stealth-ws
+	streamTLS              bool
+	streamPin              string
+	streamIdentityPath     string
+	streamPadding          int
+	streamJitter           time.Duration
+	streamEdge             string
+	quicObfuscate          bool
+	quicCongestion         string
+	fecMode                string
+	fakeTCPHandshake       bool
+	fakeTCPDisableRSTGuard bool
 }
 
 func isStreamStealth(kind string) bool {
@@ -57,6 +72,9 @@ func main() {
 	cfgPath := flag.String("config", "", "tunnel env file, e.g. /etc/ctunnel/tunnels/t1.env")
 	selfTest := flag.Bool("selftest", false, "run the framing / crypto self-test and exit")
 	showVersion := flag.Bool("version", false, "print version and exit")
+	fecMode := flag.String("fec-mode", "", "override FEC_MODE (fixed or adaptive)")
+	fakeTCPHandshake := flag.Bool("faketcp-handshake", false, "override FAKETCP_HANDSHAKE")
+	fakeTCPRSTGuard := flag.Bool("faketcp-rst-guard", true, "override FAKETCP_RST_GUARD")
 	flag.Parse()
 
 	switch {
@@ -73,7 +91,18 @@ func main() {
 		log.Fatal("usage: ctunnel-engine -config /etc/ctunnel/tunnels/<name>.env")
 	}
 
-	cfg, err := loadConfig(*cfgPath)
+	overrides := make(map[string]string)
+	flag.Visit(func(f *flag.Flag) {
+		switch f.Name {
+		case "fec-mode":
+			overrides["FEC_MODE"] = *fecMode
+		case "faketcp-handshake":
+			overrides["FAKETCP_HANDSHAKE"] = strconv.FormatBool(*fakeTCPHandshake)
+		case "faketcp-rst-guard":
+			overrides["FAKETCP_RST_GUARD"] = strconv.FormatBool(*fakeTCPRSTGuard)
+		}
+	})
+	cfg, err := loadConfigWithOverrides(*cfgPath, overrides)
 	if err != nil {
 		log.Fatal(err)
 	}
@@ -95,9 +124,16 @@ func main() {
 }
 
 func loadConfig(path string) (config, error) {
+	return loadConfigWithOverrides(path, nil)
+}
+
+func loadConfigWithOverrides(path string, overrides map[string]string) (config, error) {
 	env, err := tunnel.ParseEnv(path)
 	if err != nil {
 		return config{}, err
+	}
+	for k, v := range overrides {
+		env[k] = v
 	}
 	rev := env["REVERSE"] == "1" || env["REVERSE"] == "true"
 	car := env["CARRIER"] == "1" || env["CARRIER"] == "true"
@@ -149,6 +185,99 @@ func loadConfig(path string) (config, error) {
 	}
 	if cfg.name == "" {
 		cfg.name = cfg.dev
+	}
+	var valid bool
+	cfg.fecMode, valid = catalog.NormalizeFECMode(env["FEC_MODE"])
+	if !valid {
+		return config{}, fmt.Errorf("%s: invalid FEC_MODE (use fixed or adaptive)", path)
+	}
+	mode := catalog.TunnelConfig{Method: cfg.kind, NoInterface: cfg.noInterface}
+	if cfg.fecMode == catalog.FECAdaptive && !mode.SupportsAdaptiveFEC() {
+		return config{}, fmt.Errorf("%s: adaptive FEC is unsupported for %s in this mode", path, cfg.kind)
+	}
+	for _, setting := range []struct {
+		key   string
+		value *bool
+	}{
+		{"FAKETCP_HANDSHAKE", &cfg.fakeTCPHandshake},
+		{"FAKETCP_RST_GUARD", &cfg.fakeTCPDisableRSTGuard},
+	} {
+		raw := env[setting.key]
+		if raw == "" {
+			continue
+		}
+		if cfg.kind != "faketcp" {
+			return config{}, fmt.Errorf("%s: %s requires faketcp", path, setting.key)
+		}
+		value, err := strconv.ParseBool(raw)
+		if err != nil {
+			return config{}, fmt.Errorf("%s: invalid %s", path, setting.key)
+		}
+		if setting.key == "FAKETCP_RST_GUARD" {
+			value = !value
+		}
+		*setting.value = value
+	}
+	streamTLSSetting := env["STREAM_TLS"]
+	if cfg.kind == catalog.MethodQUICDatagram {
+		if streamTLSSetting == "0" || streamTLSSetting == "false" {
+			return config{}, fmt.Errorf("%s: %s requires pinned TLS 1.3", path, cfg.kind)
+		}
+		if streamTLSSetting == "" {
+			streamTLSSetting = "1"
+		}
+		var ok bool
+		cfg.quicCongestion, ok = catalog.NormalizeQUICCongestion(env["QUIC_CONGESTION"])
+		if !ok {
+			return config{}, fmt.Errorf("%s: invalid QUIC_CONGESTION (use reno or bbr)", path)
+		}
+		switch env["QUIC_OBFUSCATE"] {
+		case "", "0", "false":
+		case "1", "true":
+			cfg.quicObfuscate = true
+		default:
+			return config{}, fmt.Errorf("%s: invalid QUIC_OBFUSCATE", path)
+		}
+	}
+	switch streamTLSSetting {
+	case "", "0", "false":
+	case "1", "true":
+		cfg.streamTLS = true
+		mode := catalog.TunnelConfig{Method: cfg.kind, Reverse: cfg.reverse, Carrier: cfg.carrier}
+		if !mode.SupportsStreamTLS() {
+			return config{}, fmt.Errorf("%s: STREAM_TLS is unsupported for %s", path, cfg.kind)
+		}
+		cfg.streamPin = env["STREAM_PIN"]
+		if !cfg.isPassive() && !streamtls.ValidPin(cfg.streamPin) {
+			return config{}, tunnel.ErrStreamPeerIdentityRequired
+		}
+		storeDir := filepath.Dir(path)
+		if filepath.Base(storeDir) == "tunnels" {
+			storeDir = filepath.Dir(storeDir)
+		}
+		cfg.streamIdentityPath = streamtls.IdentityPath(storeDir)
+		if raw := env["STREAM_PADDING"]; raw != "" {
+			cfg.streamPadding, err = strconv.Atoi(raw)
+			if err != nil || cfg.streamPadding < 0 || cfg.streamPadding > streamtls.MaxPadding {
+				return config{}, fmt.Errorf("%s: invalid STREAM_PADDING", path)
+			}
+		}
+		if raw := env["STREAM_JITTER_MS"]; raw != "" {
+			ms, err := strconv.Atoi(raw)
+			if err != nil || ms < 0 || ms > int(streamtls.MaxJitter/time.Millisecond) {
+				return config{}, fmt.Errorf("%s: invalid STREAM_JITTER_MS", path)
+			}
+			cfg.streamJitter = time.Duration(ms) * time.Millisecond
+		}
+		cfg.streamEdge = env["STREAM_EDGE"]
+		if cfg.streamEdge != "" && ((cfg.kind != "wss" && cfg.kind != "wssmux") || !l4.ValidStreamEdge(cfg.streamEdge)) {
+			return config{}, fmt.Errorf("%s: invalid STREAM_EDGE for %s", path, cfg.kind)
+		}
+		if cfg.kind == catalog.MethodQUICDatagram && (cfg.streamPadding != 0 || cfg.streamJitter != 0) {
+			return config{}, fmt.Errorf("%s: %s does not support STREAM_PADDING or STREAM_JITTER_MS", path, cfg.kind)
+		}
+	default:
+		return config{}, fmt.Errorf("%s: invalid STREAM_TLS", path)
 	}
 	return cfg, nil
 }

@@ -303,7 +303,7 @@ In REVERSE mode the kharej server dials in and the iran server only listens, so 
 |---|---|---|
 | UDP-Crypt (`rev+dtls-1.3`, `rev+quic-v1`…) | kharej sends UDP to iran, same packets as DIRECT | lossy or high-latency links |
 | WireGuard (`rev+wireguard`) | kharej is the WireGuard client | MikroTik and standard clients |
-| Kernel L3/L2 (`frp+gre`, `frp+vxlan`…) | inside 8 parallel TCP streams that look like TLS records | clean links where only TCP gets through |
+| Kernel L3/L2 (`frp+gre`, `frp+vxlan`…) | parallel TCP streams with optional TLS stream encryption | clean links where only TCP gets through |
 | Layer 4 (`tcp`, `tcpmux`, `pck`, `ws`, `wsmux`, `wss`, `wssmux`, `udp`, `udpmux`) | native L4 port forwarding: each user connection or UDP flow has its own stream, no tunnel IP | TCP services (VLESS, Trojan…) without TCP-in-TCP, links that pass only WebSocket or TLS, and lossy links (`udp`, `udpmux`) |
 | Dedicated Gaming (`game-udp`, `game-fec`, `game-dup`, `game-kcp`) | ultra-low-overhead UDP with DSCP EF, 0-RTT XOR-FEC, dual-send small packets, or 5ms KCP L4 | competitive online gaming (lowest ping vs. packet-loss resilience, Direct & Reverse) |
 
@@ -317,8 +317,8 @@ Four layer-3 tunnels encrypted with AES-256-GCM (a key per direction, random pad
 |---|---|---|
 | `faketcp` | TLS records inside TCP segments built by hand and read through a packet socket (`pck` carrier). Middleboxes see one TCP connection with consistent sequence numbers; nothing is retransmitted inside it, so there is no TCP-in-TCP and the tunnel runs at UDP speed | UDP is blocked or shaped and TCP is not |
 | `icmp` | ICMP echo: requests one way, replies the other, with an identifier from the secret. The answering server's kernel would reply to each request itself; an iptables rule drops those replies and keeps the tunnel's own | only ping gets through |
-| `stealth-tcp` | Multi-stream AES-256-GCM TCP carrier framed as TLS 1.3 application-data records (`0x17 0x03 0x03`) with 5-tuple flow pinning and BBR pacing | TCP passes and you want a clean multi-stream encrypted L3 TUN |
-| `stealth-ws` | Multi-stream AES-256-GCM WebSocket carrier with a secret SHA-256 URL path (`404` on unauthorized probes) and optional custom `Host` / SNI | HTTP/WebSocket traffic passes best across DPI |
+| `stealth-tcp` | Multi-stream AES-256-GCM TCP carrier with 5-tuple flow pinning and BBR pacing. The default wire format uses TLS-style record headers. Stream encryption uses TLS 1.3 | TCP passes and you want a clean multi-stream encrypted L3 TUN |
+| `stealth-ws` | Multi-stream AES-256-GCM WebSocket carrier with a secret SHA-256 URL path (`404` on unauthorized probes) and optional custom `Host` / SNI | HTTP/WebSocket is available on the path |
 
 `faketcp` and `icmp` need root and iptables, as `pck` does. `icmp` has no port. The connection test pings the Iran server with tunnel-sized echo requests for `icmp`, and gives `faketcp` the result of the `pck` carrier it rides on.
 
@@ -344,7 +344,21 @@ The Reverse-L4 engine listens on the tunnel port and on every forwarded port (TC
 | `udp` | one KCP session over UDP per user connection, from a pool of 16; AES-encrypted. KCP resends lost packets itself, so a lossy link costs less than with TCP |
 | `udpmux` | smux streams over 2 KCP sessions over UDP; AES-encrypted |
 
-Both servers prove they know the tunnel secret when each connection opens. Past that, `tcp` and `ws` carry the users' bytes unchanged; use `wss`, `wssmux`, `pck`, `udp` or `udpmux` when the link between the servers must be encrypted. `udp` and `udpmux` need the tunnel port open for UDP on the Iran server. The WebSocket methods take an optional Host / SNI. On the Kharej server a tunnel can be added from the setup link or by hand with the Iran server's IP, the method, the tunnel port and the secret.
+Both servers prove they know the tunnel secret when each connection opens. With stream encryption off, `tcp`, `tcpmux`, `ws`, and `wsmux` carry user data in plaintext. `udp` and `udpmux` need the tunnel port open for UDP on the Iran server. The WebSocket methods take an optional Host / SNI.
+
+#### End-to-end stream encryption
+
+Enable **Stream encryption** in the CLI or panel for TCP, WS, WSS, their mux variants, or a TCP/WS TUN carrier. It is off by default. Enable it on both peers. Start on the listener when possible (Iran in reverse mode, Kharej in direct mode) and import its setup link on the dialer. If you create the dialer first, it waits for the listener’s return link. Exchange setup links over a trusted channel. They contain the tunnel token and the public listener fingerprint.
+
+C-Tunnel stores the listener’s private identity in `/etc/ctunnel/transport-identity.pem`. Back up that file privately to keep the same fingerprint when moving the listener. If the identity changes, import the new listener link on the dialer.
+
+Protected TCP uses TLS 1.3 and can split a bounded set of early writes into smaller chunks. **Early TCP chunk variation** uses the existing `stream_padding` setting to vary chunk sizes without adding padding bytes. A value of `0` disables early chunking. The TLS protocol and protected framing stay compatible with earlier TLS-enabled builds.
+
+Protected WS and WSS complete the usual HTTP Upgrade, then exchange ephemeral X25519 public keys. The C-Tunnel listener proves its pinned identity before the dialer proves knowledge of the tunnel token. Application records use ChaCha20-Poly1305. **Encrypted padding** optionally adds up to the configured number of padding bytes inside these frames. Both peers must upgrade together for protected WS/WSS. Connections with stream encryption disabled continue to use the previous wire format.
+
+For WSS through a terminating reverse proxy, set **WSS reverse proxy** to its DNS name and optional TCP port (default `443`). Configure the proxy to serve WSS with a trusted certificate and forward the WebSocket Upgrade at `/stream` to the listener over WS. The WebSocket protection authenticates the C-Tunnel listener through its public fingerprint, even when the proxy terminates outer TLS. Direct WSS also verifies the listener’s TLS certificate against the fingerprint.
+
+**Optional handshake jitter** defaults to `0` ms and can add latency when enabled. Packet timing, volume, and outer protocol metadata can still be observed.
 
 Between two network namespaces on 2 CPUs (iperf3, one TCP flow through a forwarded port): `tcp` about 12.7 Gbps, `ws` 10.8, `tcpmux` 7.6, `wsmux` 6.9, `wss` 6.6, `wssmux` 4.4 and `pck` 0.8 Gbps.
 
@@ -417,7 +431,7 @@ Over a simulated long path (500 Mbit/s, 100 ms round trip, 0.3% loss each way; i
 |---|---|
 | `faketcp` | TLS records in hand-built TCP segments (no TCP state, no retransmission) |
 | `icmp` | ICMP echo requests and replies |
-| `stealth-tcp` | Multi-stream TLS 1.3-shaped encrypted TCP over TUN |
+| `stealth-tcp` | Multi-stream encrypted TCP over TUN with optional TLS 1.3 |
 | `stealth-ws` | Multi-stream encrypted WebSocket with secret path &amp; optional Host/SNI |
 
 </details>

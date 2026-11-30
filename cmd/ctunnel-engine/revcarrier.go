@@ -6,6 +6,7 @@ import (
 	crand "crypto/rand"
 	"crypto/sha256"
 	"crypto/subtle"
+	"crypto/tls"
 	"encoding/binary"
 	"encoding/hex"
 	"errors"
@@ -23,6 +24,8 @@ import (
 
 	"ctunnel/pkg/catalog"
 	"ctunnel/pkg/crypto"
+	"ctunnel/pkg/l4"
+	"ctunnel/pkg/streamtls"
 	"ctunnel/pkg/tcpmss"
 )
 
@@ -62,6 +65,9 @@ func stealthWSPath(secret string) string {
 // has its own queue and writer goroutine, so one slow stream never stalls the others.
 type revCarrier struct {
 	cfg      config
+	tls      *tls.Config
+	tlsOpts  streamtls.Options
+	pending  func(net.Conn) func()
 	tx, rx   *crypto.FastAEAD
 	dev      io.ReadWriteCloser
 	l2       bool // carrier device is a TAP (EoIP/EtherIP): frames start with Ethernet
@@ -88,6 +94,11 @@ type revStream struct {
 }
 
 var revPktPool = sync.Pool{New: func() any { b := make([]byte, maxPacket); return &b }}
+
+const (
+	revSecureWSBufferSize = 17 << 10
+	revSecureWSProtocol   = "tun-stealth-ws-v1"
+)
 
 func runReverseCarrier(cfg config) error {
 	r, err := newRevCarrier(cfg)
@@ -155,19 +166,36 @@ func isUDPCrypt(kind string) bool {
 }
 
 func newRevCarrier(cfg config) (*revCarrier, error) {
-	peerRole := catalog.PeerRole(cfg.role)
-	tx, err := crypto.NewFastAEAD(cfg.secret, "rev|"+cfg.role+">"+peerRole)
-	if err != nil {
-		return nil, err
-	}
-	rx, err := crypto.NewFastAEAD(cfg.secret, "rev|"+peerRole+">"+cfg.role)
-	if err != nil {
-		return nil, err
+	var tlsCfg *tls.Config
+	var tlsOpts streamtls.Options
+	var pending func(net.Conn) func()
+	var tx, rx *crypto.FastAEAD
+	var err error
+	if cfg.streamTLS {
+		tlsOpts = streamtls.Options{Padding: cfg.streamPadding, Jitter: cfg.streamJitter}
+		if err := tlsOpts.Validate(); err != nil {
+			return nil, err
+		}
+		if cfg.isPassive() {
+			tlsCfg, err = streamtls.ServerConfig(cfg.streamIdentityPath)
+		} else {
+			tlsCfg, err = streamtls.ClientConfig(cfg.streamPin)
+		}
+		if err != nil {
+			return nil, err
+		}
+		pending = l4.NewPendingHandshakeLimit()
+		cfg.padding = 0 // streamtls supplies padding for this carrier
+	} else {
+		tx, rx, err = revCiphers(cfg, "rev|")
+		if err != nil {
+			return nil, err
+		}
 	}
 	streams, bufSize, queueLen, busyPoll := carrierProfileTuning(cfg.profile)
 	ctx, cancel := context.WithCancel(context.Background())
 	return &revCarrier{
-		cfg: cfg, tx: tx, rx: rx,
+		cfg: cfg, tls: tlsCfg, tlsOpts: tlsOpts, pending: pending, tx: tx, rx: rx,
 		streams: streams, bufSize: bufSize, queueLen: queueLen, busyPoll: busyPoll,
 		ctx: ctx, cancel: cancel, fatal: make(chan error, 1),
 	}, nil
@@ -194,38 +222,98 @@ func tuneTCP(c net.Conn, busyPoll bool) {
 	}
 }
 
-// streamCiphers returns the keys for one stream. Each stream needs its own replay
-// window: TCP keeps a stream in order, but streams run at different speeds, and a
-// stream stalled by a retransmit would fall behind a shared window and lose its whole
-// backlog. A replayed connection is still refused, because its handshake is checked
-// against the carrier-wide window. An empty ID is an older peer: shared keys.
-func (r *revCarrier) streamCiphers(id []byte) (tx, rx *crypto.FastAEAD, err error) {
-	if len(id) == 0 {
-		return r.tx, r.rx, nil
+func (r *revCarrier) secureStream(c net.Conn, server bool) (net.Conn, error) {
+	if r.tls == nil {
+		return c, nil
 	}
-	peerRole := catalog.PeerRole(r.cfg.role)
-	label := "rev-stream|" + hex.EncodeToString(id) + "|"
-	if tx, err = crypto.NewFastAEAD(r.cfg.secret, label+r.cfg.role+">"+peerRole); err != nil {
+	tuneTCP(c, r.busyPoll)
+	if r.cfg.kind == "stealth-ws" {
+		token := crypto.DeriveSubkey(r.cfg.secret, "rev-websocket-transport")
+		defer clear(token[:])
+		return streamtls.WrapWebSocket(r.ctx, c, r.tls, server, string(token[:]), revSecureWSProtocol, r.tlsOpts)
+	}
+	return streamtls.Wrap(r.ctx, c, r.tls, server, r.tlsOpts)
+}
+
+func (r *revCarrier) wsPath() string {
+	if r.tls != nil {
+		return "/ws"
+	}
+	return stealthWSPath(r.cfg.secret)
+}
+
+func revCiphers(cfg config, label string) (tx, rx *crypto.FastAEAD, err error) {
+	peerRole := catalog.PeerRole(cfg.role)
+	if tx, err = crypto.NewFastAEAD(cfg.secret, label+cfg.role+">"+peerRole); err != nil {
 		return nil, nil, err
 	}
-	if rx, err = crypto.NewFastAEAD(r.cfg.secret, label+peerRole+">"+r.cfg.role); err != nil {
+	if rx, err = crypto.NewFastAEAD(cfg.secret, label+peerRole+">"+cfg.role); err != nil {
 		return nil, nil, err
 	}
 	return tx, rx, nil
 }
 
-// openStream sends the dialer's handshake on c and returns the stream's keys.
+func (r *revCarrier) handshakeCiphers(c net.Conn) (tx, rx *crypto.FastAEAD, err error) {
+	if r.tls == nil {
+		return r.tx, r.rx, nil
+	}
+	// The session binding keeps token proofs and nonce sequences independent
+	// of other streams, even across a peer restart or clock change.
+	binding, err := streamtls.ExportKeyingMaterial(c, "EXPORTER-ctunnel-tun-token-v1", []byte(r.cfg.kind), 32)
+	if err != nil {
+		return nil, nil, err
+	}
+	return revCiphers(r.cfg, "rev-tls-handshake|"+hex.EncodeToString(binding)+"|")
+}
+
+// Each stream needs an independent replay window because streams run at
+// different speeds. An empty ID preserves compatibility with older peers.
+func (r *revCarrier) streamCiphers(id []byte) (tx, rx *crypto.FastAEAD, err error) {
+	if len(id) == 0 {
+		return r.tx, r.rx, nil
+	}
+	label := "rev-stream|"
+	if r.tls != nil {
+		label = "rev-tls-stream|"
+	}
+	return revCiphers(r.cfg, label+hex.EncodeToString(id)+"|")
+}
+
+// openStream returns the dialer's stream keys after its token handshake.
 func (r *revCarrier) openStream(c net.Conn) (tx, rx *crypto.FastAEAD, err error) {
+	tokenTx, tokenRx, err := r.handshakeCiphers(c)
+	if err != nil {
+		return nil, nil, err
+	}
 	id := make([]byte, revStreamIDLen)
 	if _, err = crand.Read(id); err != nil {
 		return nil, nil, err
 	}
-	_ = c.SetWriteDeadline(time.Now().Add(5 * time.Second))
-	if err = writeFrame(c, r.tx.Seal(nil, id, r.cfg.padding), make([]byte, 5+revStreamIDLen+512)); err != nil {
+	deadline := time.Now().Add(5 * time.Second)
+	if r.tls != nil {
+		stopClose := context.AfterFunc(r.ctx, func() { _ = c.Close() })
+		defer stopClose()
+		_ = c.SetReadDeadline(deadline)
+		defer c.SetReadDeadline(time.Time{})
+	}
+	_ = c.SetWriteDeadline(deadline)
+	if err = writeFrame(c, tokenTx.Seal(nil, id, r.cfg.padding), make([]byte, 5+revStreamIDLen+512)); err != nil {
 		return nil, nil, err
 	}
 	_ = c.SetWriteDeadline(time.Time{})
-	return r.streamCiphers(id)
+	tx, rx, err = r.streamCiphers(id)
+	if err != nil || r.tls == nil {
+		return tx, rx, err
+	}
+	frame, err := readFrame(c, make([]byte, 5), make([]byte, revStreamIDLen+tokenRx.Overhead()))
+	if err != nil {
+		return nil, nil, err
+	}
+	ack, err := tokenRx.Open(nil, frame)
+	if err != nil || subtle.ConstantTimeCompare(id, ack) != 1 {
+		return nil, nil, errors.New("stream token confirmation failed")
+	}
+	return tx, rx, nil
 }
 
 func (r *revCarrier) addConn(c net.Conn, tx *crypto.FastAEAD) *revStream {
@@ -410,12 +498,31 @@ func (r *revCarrier) deviceToStreams() error {
 	}
 }
 
-// serveConn carries one stream. A nil tx/rx means c was accepted by iran and must
-// open with the dialer's handshake, which sets the stream's keys.
+// An accepted stream starts without keys and must authenticate before admission.
 func (r *revCarrier) serveConn(c net.Conn, tx, rx *crypto.FastAEAD) {
+	accepted := tx == nil || rx == nil
+	var releasePending func()
+	if r.tls == nil {
+		tuneTCP(c, r.busyPoll)
+	} else if accepted {
+		releasePending = r.pending(c)
+		if releasePending == nil {
+			_ = c.Close()
+			return
+		}
+		defer func() {
+			if releasePending != nil {
+				releasePending()
+			}
+		}()
+		var err error
+		c, err = r.secureStream(c, true)
+		if err != nil {
+			return
+		}
+	}
 	stopClose := context.AfterFunc(r.ctx, func() { _ = c.Close() })
 	defer stopClose()
-	tuneTCP(c, r.busyPoll)
 	bufSize := r.bufSize
 	if bufSize <= 0 {
 		bufSize = 256 << 10
@@ -425,22 +532,40 @@ func (r *revCarrier) serveConn(c net.Conn, tx, rx *crypto.FastAEAD) {
 	body := make([]byte, maxPacket+256)
 	plainBuf := make([]byte, maxPacket)
 
-	if tx == nil || rx == nil {
+	if accepted {
+		tokenTx, tokenRx, err := r.handshakeCiphers(c)
+		if err != nil {
+			_ = c.Close()
+			return
+		}
 		_ = c.SetReadDeadline(time.Now().Add(10 * time.Second))
 		ct, err := readFrame(br, hdr, body)
 		if err != nil {
 			_ = c.Close()
 			return
 		}
-		id, err := r.rx.Open(plainBuf[:0], ct)
-		if err != nil || (len(id) != 0 && len(id) != revStreamIDLen) {
-			_ = c.Close() // not our peer: drop silently, like a closed port
+		id, err := tokenRx.Open(plainBuf[:0], ct)
+		legacy := r.tls == nil && len(id) == 0
+		if err != nil || (!legacy && len(id) != revStreamIDLen) {
+			_ = c.Close()
 			return
 		}
 		if tx, rx, err = r.streamCiphers(id); err != nil {
 			_ = c.Close()
 			return
 		}
+		if r.tls != nil {
+			_ = c.SetWriteDeadline(time.Now().Add(5 * time.Second))
+			if err := writeFrame(c, tokenTx.Seal(nil, id, 0), make([]byte, 5+revStreamIDLen+tokenTx.Overhead())); err != nil {
+				_ = c.Close()
+				return
+			}
+			_ = c.SetWriteDeadline(time.Time{})
+		}
+	}
+	if releasePending != nil {
+		releasePending()
+		releasePending = nil
 	}
 	st := r.addConn(c, tx)
 	defer r.removeConn(st)
@@ -479,14 +604,21 @@ func (r *revCarrier) serveIran() error {
 	return r.serveListener(ln, 2*revMaxConns)
 }
 
+func (r *revCarrier) wsBufferSize() int {
+	if r.cfg.streamTLS {
+		return revSecureWSBufferSize
+	}
+	if r.bufSize <= 0 {
+		return 256 << 10
+	}
+	return r.bufSize
+}
+
 func (r *revCarrier) serveWSListener(ln net.Listener, limit int) error {
 	defer ln.Close()
-	path := stealthWSPath(r.cfg.secret)
+	path := r.wsPath()
 	slots := make(chan struct{}, limit)
-	bufSize := r.bufSize
-	if bufSize <= 0 {
-		bufSize = 256 << 10
-	}
+	bufSize := r.wsBufferSize()
 	up := websocket.Upgrader{
 		ReadBufferSize:  bufSize,
 		WriteBufferSize: bufSize,
@@ -509,13 +641,16 @@ func (r *revCarrier) serveWSListener(ln net.Listener, limit int) error {
 		if err != nil {
 			return
 		}
-		r.serveConn(newStealthWSConn(ws), nil, nil)
+		r.serveConn(r.newWSConn(ws), nil, nil)
 	})
 	srv := &http.Server{
 		Handler:           mux,
 		ReadHeaderTimeout: 10 * time.Second,
 		IdleTimeout:       60 * time.Second,
 		MaxHeaderBytes:    8 << 10,
+	}
+	if r.cfg.streamTLS {
+		l4.SetWebSocketAdmission(srv, nil)
 	}
 	stopClose := context.AfterFunc(r.ctx, func() { _ = srv.Close() })
 	defer stopClose()
@@ -532,10 +667,7 @@ func (r *revCarrier) dialStream(target string) (net.Conn, error) {
 		if host == "" {
 			host = r.cfg.remoteIP
 		}
-		bufSize := r.bufSize
-		if bufSize <= 0 {
-			bufSize = 256 << 10
-		}
+		bufSize := r.wsBufferSize()
 		d := websocket.Dialer{
 			HandshakeTimeout: 10 * time.Second,
 			ReadBufferSize:   bufSize,
@@ -545,18 +677,26 @@ func (r *revCarrier) dialStream(target string) (net.Conn, error) {
 				return nd.DialContext(ctx, network, target)
 			},
 		}
-		u := "ws://" + net.JoinHostPort(host, strconv.Itoa(r.cfg.port)) + stealthWSPath(r.cfg.secret)
-		ws, resp, err := d.DialContext(r.ctx, u, nil)
+		u := "ws://" + net.JoinHostPort(host, strconv.Itoa(r.cfg.port)) + r.wsPath()
+		var headers http.Header
+		if r.cfg.streamTLS {
+			headers = http.Header{"User-Agent": {""}}
+		}
+		ws, resp, err := d.DialContext(r.ctx, u, headers)
 		if resp != nil && resp.Body != nil {
 			_ = resp.Body.Close()
 		}
 		if err != nil {
 			return nil, err
 		}
-		return newStealthWSConn(ws), nil
+		return r.secureStream(r.newWSConn(ws), false)
 	}
 	nd := net.Dialer{Timeout: 5 * time.Second, Control: tcpmss.Control}
-	return nd.DialContext(r.ctx, "tcp", target)
+	c, err := nd.DialContext(r.ctx, "tcp", target)
+	if err != nil {
+		return nil, err
+	}
+	return r.secureStream(c, false)
 }
 
 // stealthWSConn adapts a gorilla/websocket connection to net.Conn for revCarrier.
@@ -567,8 +707,12 @@ type stealthWSConn struct {
 	closeOnce sync.Once
 }
 
-func newStealthWSConn(c *websocket.Conn) *stealthWSConn {
-	c.SetReadLimit(1 << 20)
+func (r *revCarrier) newWSConn(c *websocket.Conn) *stealthWSConn {
+	if r.cfg.streamTLS {
+		c.SetReadLimit(64 << 10)
+	} else {
+		c.SetReadLimit(1 << 20)
+	}
 	return &stealthWSConn{c: c}
 }
 
@@ -614,9 +758,7 @@ func (w *stealthWSConn) Write(p []byte) (int, error) {
 func (w *stealthWSConn) Close() error {
 	var err error
 	w.closeOnce.Do(func() {
-		w.wmu.Lock()
 		_ = w.c.WriteControl(websocket.CloseMessage, websocket.FormatCloseMessage(websocket.CloseNormalClosure, ""), time.Now().Add(100*time.Millisecond))
-		w.wmu.Unlock()
 		err = w.c.Close()
 	})
 	return err
@@ -626,10 +768,14 @@ func (w *stealthWSConn) LocalAddr() net.Addr  { return w.c.LocalAddr() }
 func (w *stealthWSConn) RemoteAddr() net.Addr { return w.c.RemoteAddr() }
 func (w *stealthWSConn) SetDeadline(t time.Time) error {
 	_ = w.c.SetReadDeadline(t)
+	return w.SetWriteDeadline(t)
+}
+func (w *stealthWSConn) SetReadDeadline(t time.Time) error { return w.c.SetReadDeadline(t) }
+func (w *stealthWSConn) SetWriteDeadline(t time.Time) error {
+	w.wmu.Lock()
+	defer w.wmu.Unlock()
 	return w.c.SetWriteDeadline(t)
 }
-func (w *stealthWSConn) SetReadDeadline(t time.Time) error  { return w.c.SetReadDeadline(t) }
-func (w *stealthWSConn) SetWriteDeadline(t time.Time) error { return w.c.SetWriteDeadline(t) }
 
 func (r *revCarrier) serveListener(ln net.Listener, limit int) error {
 	defer ln.Close()

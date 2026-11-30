@@ -254,7 +254,7 @@ func TestPipeHalfCloseSetsPeerDeadline(t *testing.T) {
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		pipe(sa, sb, &ab, &ba, nil, nil)
+		pipe(sa, sb, &ab, &ba, nil, nil, false)
 	}()
 
 	// Half-close aClient so aPipe->bPipe hits EOF and sends FIN to bServer,

@@ -998,6 +998,49 @@ details[open] summary{margin-bottom:12px}
       <div id="l4port-wrap"><label for="f-l4port" id="f-l4port-l">Tunnel port (TCP)</label><input id="f-l4port" type="number" min="1" max="65535" placeholder="3080 + index"></div>
       <div id="sni-wrap"><label for="f-sni">Host / SNI (optional)</label><input id="f-sni" class="num" maxlength="253" placeholder="peer IP"></div>
     </div>
+    <div id="stream-wrap" class="stack" hidden>
+      <div>
+        <label class="switch" for="f-stream-tls"><input id="f-stream-tls" type="checkbox" aria-describedby="stream-help" disabled> Stream encryption</label>
+        <p class="hint" id="stream-help">TCP uses TLS 1.3 and can split early writes into bounded chunks. The setup link identifies the listener.</p>
+      </div>
+      <div id="stream-options" class="stack" hidden>
+        <div class="grid2">
+          <div><label for="f-stream-padding" id="f-stream-padding-l">Early TCP chunk variation (0–256)</label><input id="f-stream-padding" type="number" min="0" max="256" placeholder="0" disabled></div>
+          <div><label for="f-stream-jitter">Optional handshake jitter (0–25 ms)</label><input id="f-stream-jitter" type="number" min="0" max="25" placeholder="0" disabled></div>
+        </div>
+        <div id="stream-edge-wrap" hidden>
+          <label for="f-stream-edge">WSS reverse proxy (optional)</label><input id="f-stream-edge" class="num" maxlength="259" placeholder="edge.example.com:443" autocomplete="off" aria-describedby="stream-edge-help" disabled>
+          <p class="hint" id="stream-edge-help">Public DNS hostname and optional port of the WSS reverse proxy.</p>
+        </div>
+      </div>
+    </div>
+    <div id="quic-wrap" class="stack" hidden>
+      <p class="hint">TLS 1.3 is required. Use the listener’s setup link to verify its certificate fingerprint.</p>
+      <div class="grid2">
+        <div><label for="f-quic-congestion">QUIC congestion control</label><select id="f-quic-congestion" disabled><option value="reno">Reno</option><option value="bbr">BBR</option></select></div>
+        <div>
+          <label class="switch" for="f-quic-obfuscate"><input id="f-quic-obfuscate" type="checkbox" aria-describedby="quic-obs-help" disabled> QUIC packet obfuscation</label>
+          <p class="hint" id="quic-obs-help">Reduces fixed packet signatures. Enable on both peers. Effectiveness against DPI has not been verified.</p>
+        </div>
+      </div>
+    </div>
+    <div id="fec-wrap" hidden>
+      <label for="f-fec-mode">Forward error correction</label>
+      <select id="f-fec-mode" aria-describedby="fec-help" disabled>
+        <option value="fixed">Fixed (2+1)</option><option value="adaptive">Adaptive</option>
+      </select>
+      <p class="hint" id="fec-help">Use the same mode on both peers.</p>
+    </div>
+    <div id="faketcp-wrap" class="stack" hidden>
+      <div>
+        <label class="switch" for="f-faketcp-handshake"><input id="f-faketcp-handshake" type="checkbox" aria-describedby="faketcp-handshake-help" disabled> FakeTCP handshake</label>
+        <p class="hint" id="faketcp-handshake-help">Enable the handshake on both peers.</p>
+      </div>
+      <div>
+        <label class="switch" for="f-faketcp-rst-guard"><input id="f-faketcp-rst-guard" type="checkbox" aria-describedby="faketcp-rst-guard-help" checked disabled> FakeTCP RST guard</label>
+        <p class="hint" id="faketcp-rst-guard-help">Suppresses TCP resets sent by the local kernel for this tunnel.</p>
+      </div>
+    </div>
     <div id="token-slot"></div>
     <div id="backup-wrap"><label for="f-backup">Backup method (failover)</label><select id="f-backup"><option value="">None</option></select>
       <p class="hint">If the method stops carrying traffic, both servers switch to this one within about a minute and try the first again every hour. Set it on both servers, or create the other end from the setup link.</p></div>
@@ -1084,9 +1127,9 @@ details[open] summary{margin-bottom:12px}
 
 <dialog id="dlg-link" class="wide" aria-labelledby="d-title">
   <div class="dbody">
-    <div class="dhead"><div><h3 id="d-title"></h3><p>Run the one-line command on the peer server to install C-Tunnel from GitHub and connect automatically, or paste the raw link into an existing setup.</p></div><button class="btn icon sm" type="button" data-close aria-label="Close"><svg aria-hidden="true"><use href="#i-x"/></svg></button></div>
+    <div class="dhead"><div><h3 id="d-title"></h3><p id="d-link-help"></p></div><button class="btn icon sm" type="button" data-close aria-label="Close"><svg aria-hidden="true"><use href="#i-x"/></svg></button></div>
     <div id="d-cmd-wrap" class="stack"><div class="hint">One-line install &amp; connect (fresh or existing peer server)</div><pre id="d-cmd" class="out"></pre></div>
-    <div class="stack"><div class="hint">Raw setup link (if C-Tunnel is already installed — <code>sudo ctunnel</code> → Setup Kharej)</div><pre id="d-link" class="out"></pre></div>
+    <div class="stack"><div class="hint">Raw setup link (panel → Add from link or <code>sudo ctunnel</code> → Setup Kharej)</div><pre id="d-link" class="out"></pre></div>
     <div class="stack"><div class="hint">Secret token — a server without it cannot join</div><pre id="d-token" class="out"></pre></div>
     <div id="d-mt-wrap" class="stack"><div class="hint">MikroTik peer (RouterOS 7)</div><pre id="d-mt" class="out"></pre></div>
     <div class="dfoot"><button class="btn ghost" type="button" data-close>Close</button><button id="d-copy" class="btn ghost" type="button">Copy link</button><button id="d-copy-cmd" class="btn primary" type="button">Copy install command</button></div>
@@ -1515,10 +1558,12 @@ function renderAlerts(tunnels) {
   };
   const qStopped = tunnels.filter(t => t.quota && t.quota.stopped).length;
   const failed = tunnels.filter(t => tunnelState(t).cls === "bad").length;
-  const noLink = tunnels.filter(t => t.state === "no link").length;
+  const pending = tunnels.filter(t => t.pending_peer_identity).length;
+  const noLink = tunnels.filter(t => t.state === "no link" && !t.pending_peer_identity).length;
   const stopped = tunnels.filter(t => tunnelState(t).cls === "off" && !(t.quota && t.quota.stopped)).length;
   if (qStopped) add("bad", qStopped + (qStopped === 1 ? " tunnel stopped by traffic quota" : " tunnels stopped by traffic quota"), "#/tunnels");
   if (failed) add("bad", failed + (failed === 1 ? " tunnel has failed" : " tunnels have failed"), "#/tunnels");
+  if (pending) add("warn", pending + (pending === 1 ? " tunnel waiting for listener link" : " tunnels waiting for listener links"), "#/tunnels");
   if (noLink) add("warn", noLink + (noLink === 1 ? " tunnel runs without a link" : " tunnels run without a link"), "#/tunnels");
   if (stopped) add("", stopped + " stopped", "#/tunnels");
   if (!tunnels.length) add("", "No tunnels yet — add one", "#/add");
@@ -1528,6 +1573,7 @@ function renderAlerts(tunnels) {
 
 /* ---------- tunnel cards ---------- */
 function tunnelState(t) {
+  if (t.pending_peer_identity) return { cls: "warn", label: "Waiting for listener link" };
   switch (t.state) {
     case "up": return { cls: "up", label: "Connected" };
     case "no link": return { cls: "warn", label: "No link" };
@@ -1711,9 +1757,10 @@ function tunnelCard(t) {
   const band = el("div", "band");
   c.toggle = smallButton("Stop", "i-stop", e => toggleTunnel(e.currentTarget, c.t));
   c.peerBtn = smallButton("Peer IP", "i-swap", () => navigate("#/t/" + encodeURIComponent(c.t.name) + "/peer"), "compact");
+  c.restart = smallButton("Restart", "i-refresh", e => run(e.currentTarget, () => api(tunnelURL(c.t.name, "restart"), { method: "POST", timeout: 120000 }), "Restarted " + c.t.name), "compact");
   band.append(
     c.toggle,
-    smallButton("Restart", "i-refresh", e => run(e.currentTarget, () => api(tunnelURL(c.t.name, "restart"), { method: "POST", timeout: 120000 }), "Restarted " + c.t.name), "compact"),
+    c.restart,
     smallButton("Logs", "i-log", () => navigate("#/t/" + encodeURIComponent(c.t.name) + "/logs")),
     smallButton("Link", "i-link", () => navigate("#/t/" + encodeURIComponent(c.t.name) + "/link"), "compact"),
     c.peerBtn,
@@ -1772,7 +1819,7 @@ function updateTunnel(c, t) {
       if (q.stopped) { c.qPill.textContent = "Quota stopped"; c.qPill.className = "q-pill bad"; }
       else if (q.overridden) { c.qPill.textContent = "Override active"; c.qPill.className = "q-pill warn"; }
       else { c.qPill.textContent = "Active"; c.qPill.className = "q-pill ok"; }
-      c.qOverride.hidden = !(q.stopped || (q.exhausted && !q.overridden));
+      c.qOverride.hidden = !!t.pending_peer_identity || !(q.stopped || (q.exhausted && !q.overridden));
     } else {
       c.qPill.textContent = "Rate limit";
       c.qPill.className = "q-pill";
@@ -1790,6 +1837,7 @@ function updateTunnel(c, t) {
   const rttMax = Math.max(50, ...rttH);
   c.rttLine.setAttribute("d", rttH.some(v => v > 0) ? chartPath(rttH, rttMax, 300, 80) : "");
   const off = st.cls === "off";
+  c.toggle.hidden = c.restart.hidden = !!t.pending_peer_identity;
   c.toggle.replaceChildren(icon(off ? "i-play" : "i-stop"), el("span", "lbl", off ? (q.stopped ? "Override" : "Start") : "Stop"));
   c.toggle.title = off ? (q.stopped ? "Manual start (quota override)" : "Start") : "Stop";
   c.del.setAttribute("aria-label", "Delete " + t.name);
@@ -1968,7 +2016,7 @@ function route() {
     const t = allTunnels.find(x => x.name === parts[1]);
     if (!t) { toast("Tunnel " + parts[1] + " not found"); history.replaceState(null, "", "#/tunnels"); return; }
     if (parts[2] === "logs") openLogs(t);
-    else if (parts[2] === "link") showLink(t.name, t.setup_link, t.mikrotik, t.token, true, t.setup_cmd);
+    else if (parts[2] === "link") showLink(t, true);
     else if (parts[2] === "peer") openPeer(t);
     else if (parts[2] === "edit") openCreate(t);
     return;
@@ -2018,13 +2066,31 @@ function num(id) { const v = $(id).value.trim(); return v === "" ? 0 : Number(v)
 let protoFamFilter = "all", protoSearchQuery = "", tunnelProfile = "auto", editingLegacyMethod = "";
 const V2_METHOD_SET = new Set(["tcp", "tcpmux", "pck", "ws", "wsmux", "wss", "wssmux", "udp", "udpmux", "faketcp", "icmp", "stealth-tcp", "stealth-ws", "xgre", "xgre-ip", "game-udp", "game-fec", "game-dup", "game-kcp", "game-dtls"]);
 
-function activeMethods() { return methods.filter(m => !m.Legacy); }
+function testableMethods() { return methods.filter(m => !m.Legacy && !m.IPv6Underlay && m.Name !== "quic-datagram"); }
 function supportsFRP(m) {
   if (!m) return false;
   if (typeof m.SupportsFRP === "boolean") return m.SupportsFRP;
   return (m.Family === "L3-Direct" || m.Family === "L2-Direct") && !m.IPv6Underlay;
 }
 function isStreamStealth(name) { return name === "stealth-tcp" || name === "stealth-ws"; }
+function supportsStreamTLS(m, reverse, carrier) {
+  return !!m && (["tcp", "tcpmux", "ws", "wsmux", "wss", "wssmux"].includes(m.Name) || isStreamStealth(m.Name) || (supportsFRP(m) && (reverse || carrier)));
+}
+function syncStreamFields(m, reverse, carrier) {
+  const quic = m && m.Name === "quic-datagram";
+  $("quic-wrap").hidden = $("f-quic-congestion").disabled = $("f-quic-obfuscate").disabled = !quic;
+  const tls = $("f-stream-tls");
+  tls.disabled = $("stream-wrap").hidden = !supportsStreamTLS(m, reverse, carrier);
+  const enabled = !tls.disabled && tls.checked;
+  $("stream-options").hidden = $("f-stream-padding").disabled = $("f-stream-jitter").disabled = !enabled;
+  const wss = m && (m.Name === "wss" || m.Name === "wssmux");
+  const websocket = wss || (m && ["ws", "wsmux", "stealth-ws"].includes(m.Name));
+  $("stream-help").textContent = websocket
+    ? "The setup link identifies the listener. WebSocket payloads use authenticated encryption after the HTTP Upgrade."
+    : "TCP uses TLS 1.3 and can split early writes into bounded chunks. The setup link identifies the listener.";
+  $("f-stream-padding-l").textContent = websocket ? "Encrypted padding (0–256 bytes)" : "Early TCP chunk variation (0–256)";
+  $("stream-edge-wrap").hidden = $("f-stream-edge").disabled = !enabled || !wss;
+}
 function isCryptMethod(m) {
   return !!(m && (m.Family === "UDP-Crypt" || m.Family === "Stealth" || (m.Family === "Gaming" && m.Name !== "game-kcp")));
 }
@@ -2050,7 +2116,7 @@ function fillMethods(list) {
     }
     if (prev) sel.value = prev;
   }
-  const testable = activeMethods().filter(m => !m.IPv6Underlay);
+  const testable = testableMethods();
   if (!selectedTestMethods.size) {
     for (const m of testable) selectedTestMethods.add(m.Name);
   }
@@ -2077,7 +2143,7 @@ function renderMethodPicker() {
   const grid = $("t-picker-grid");
   if (!grid) return;
   grid.replaceChildren();
-  const testable = activeMethods().filter(m => !m.IPv6Underlay);
+  const testable = testableMethods();
   for (const m of testable) {
     const lbl = el("label", "m-check");
     const cb = el("input");
@@ -2098,7 +2164,7 @@ function renderMethodPicker() {
 }
 function updatePickerCount() {
   const c = $("t-pick-count");
-  const testable = activeMethods().filter(m => !m.IPv6Underlay);
+  const testable = testableMethods();
   if (c) c.textContent = selectedTestMethods.size + " of " + testable.length + " selected";
 }
 function setTestScope(scope) {
@@ -2111,7 +2177,7 @@ document.querySelectorAll("[data-scope]").forEach(b => { b.onclick = () => setTe
 document.querySelectorAll("[data-pick-fam]").forEach(b => {
   b.onclick = () => {
     const fam = b.dataset.pickFam;
-    const testable = activeMethods().filter(m => !m.IPv6Underlay);
+    const testable = testableMethods();
     if (fam === "all") { for (const m of testable) selectedTestMethods.add(m.Name); }
     else if (fam === "none") { selectedTestMethods.clear(); }
     else {
@@ -2128,7 +2194,7 @@ document.querySelectorAll("[data-pick-fam]").forEach(b => {
 const familyLabel = {
   "Gaming": "Gaming — game-udp, game-fec, game-dup, game-dtls (anti-DPI), game-kcp (no-TUN L4)",
   "Stealth": "Stealth — stealth-tcp (TLS-shaped TCP), stealth-ws (WebSocket), faketcp, icmp",
-  "Reverse-L4": "Layer 4 — port forwarding (tcp, tcpmux, pck, ws, wsmux, wss, wssmux, udp, udpmux)",
+  "Reverse-L4": "Layer 4 — port forwarding (tcp, tcpmux, pck, ws, wsmux, wss, wssmux, udp, udpmux, quic-datagram)",
   "L3-Direct": "L3 Kernel — xgre, xgre-ip, 6to4, ipip, gre, ip6gre",
   "L2-Direct": "L2 Kernel (MikroTik) — eoip, vxlan",
   "UDP-Crypt": "UDP-Crypt — wg-stealth, rudp-fec",
@@ -2297,18 +2363,29 @@ function syncForm() {
     const first = Array.from($("f-method").options).find(o => !o.disabled);
     if (first) { $("f-method").value = first.value; return syncForm(); }
   }
-  for (const o of $("f-backup").options) {
-    const mm = methods.find(x => x.Name === o.value);
-    o.hidden = o.disabled = !!o.value && (o.value === $("f-method").value || !!(mm && mm.Legacy) || (rev && !!(mm && (mm.IPv6Underlay || (!isL4(mm.Name) && !isCryptMethod(mm) && !supportsFRP(mm))))) || isL4(o.value) !== l4);
-  }
-  if ($("f-backup").selectedOptions[0] && $("f-backup").selectedOptions[0].disabled) $("f-backup").value = "";
-  $("bport-wrap").hidden = !$("f-backup").value;
   const m = methods.find(x => x.Name === $("f-method").value);
   const method = $("f-method").value;
+  const quic = method === "quic-datagram";
   const canNoIface = supportsNoInterface(method);
   if ($("noiface-wrap")) $("noiface-wrap").hidden = !canNoIface;
   const noIface = l4 || (canNoIface && $("f-noiface") && $("f-noiface").checked);
   const carrierOn = !rev && !noIface && m && supportsFRP(m) && (tunnelProfile === "turbo" || tunnelProfile === "hyper");
+  syncStreamFields(m, rev, carrierOn);
+  const fecAvailable = quic || (!noIface && ["game-fec", "rudp-fec"].includes(method));
+  $("fec-wrap").hidden = $("f-fec-mode").disabled = !fecAvailable;
+  $("f-fec-mode").options[0].textContent = quic ? "Off" : "Fixed (2+1)";
+  $("fec-help").textContent = quic ? "Use the same mode on both peers." :
+    "Use the same mode on both peers. Adaptive mode needs 8 more bytes of MTU headroom.";
+  $("faketcp-wrap").hidden = $("f-faketcp-handshake").disabled = $("f-faketcp-rst-guard").disabled = method !== "faketcp";
+  for (const o of $("f-backup").options) {
+    const mm = methods.find(x => x.Name === o.value);
+    const incompatibleTLS = (quic && !supportsStreamTLS(mm, rev, carrierOn)) ||
+      (o.value === "quic-datagram" && ($("f-stream-tls").disabled || !$("f-stream-tls").checked));
+    o.hidden = o.disabled = !!o.value && (o.value === method || !!(mm && mm.Legacy) || incompatibleTLS ||
+      (rev && !!(mm && (mm.IPv6Underlay || (!isL4(mm.Name) && !isCryptMethod(mm) && !supportsFRP(mm))))) || isL4(o.value) !== l4);
+  }
+  if ($("f-backup").selectedOptions[0] && $("f-backup").selectedOptions[0].disabled) $("f-backup").value = "";
+  $("bport-wrap").hidden = !$("f-backup").value;
   const iran = $("f-role").value === "iran", revIran = rev && iran;
   const passiveKharej = !rev && !iran && (noIface || carrierOn || isStreamStealth(method));
   $("f-remote").required = !(revIran || passiveKharej);
@@ -2324,11 +2401,12 @@ function syncForm() {
   $("f-l4port").placeholder = iran ? "3080 + index" : "the Iran tunnel port";
   $("port-wrap").hidden = l4 || method === "icmp";
   $("f-port-l").textContent = method === "faketcp" ? "Port (TCP look)" : isStreamStealth(method) ? "Stealth TCP/WS Port" : carrierOn ? "BBR Carrier TCP Port (" + tunnelProfile.toUpperCase() + ")" : "Port (UDP or Reverse TCP)";
-  $("f-l4port-l").textContent = method === "udp" || method === "udpmux" || method === "game-kcp" ? "Tunnel port (UDP)" : "Tunnel port (TCP)";
+  $("f-l4port-l").textContent = quic || method === "udp" || method === "udpmux" || method === "game-kcp" ? "Tunnel port (UDP)" : "Tunnel port (TCP)";
   $("tunip-wrap").hidden = noIface;
-  $("mtu-wrap").hidden = noIface;
+  $("f-mtu").disabled = $("mtu-wrap").hidden = noIface;
   if (!noIface && m) {
-    const est = calcRecommendedMTU(m, 1500, num("f-port"), num("f-padding"), num("f-lanes") || 1, rev, carrierOn);
+    const fecMode = $("f-fec-mode").disabled ? "fixed" : $("f-fec-mode").value;
+    const est = calcRecommendedMTU(m, 1500, num("f-port"), num("f-padding"), num("f-lanes") || 1, rev, carrierOn, fecMode);
     $("f-mtu").placeholder = est > 0 ? ("Auto (" + est + ")") : "Auto";
   }
   $("fwd-hint").textContent = noIface ? "TCP and UDP. listen=target: users connect to the first port here and reach the second on the Kharej server's 127.0.0.1 (no TUN interface)." : "listen=target. Leave empty to forward nothing.";
@@ -2343,7 +2421,7 @@ function syncForm() {
 function supportsNoInterface(name) {
   return ["stealth-tcp", "stealth-ws", "game-dtls", "game-udp", "game-fec", "game-dup", "wg-stealth", "rudp-fec"].includes(name);
 }
-function calcRecommendedMTU(m, pathMTU, port, padding, lanes, rev, carrier) {
+function calcRecommendedMTU(m, pathMTU, port, padding, lanes, rev, carrier, fecMode = "fixed") {
   if (!m || isL4(m.Name)) return 0;
   const base = pathMTU > 0 ? pathMTU : 1500;
   const floor = (m.IPv6Underlay || m.Name.startsWith("6to4") || m.Name === "sit") ? 1280 : 576;
@@ -2356,12 +2434,15 @@ function calcRecommendedMTU(m, pathMTU, port, padding, lanes, rev, carrier) {
     mtu = base - tcpIPHdr - streamOH - pad;
   } else {
     let oh = m.Overhead || 0;
+    if (fecMode === "adaptive" && ["game-fec", "rudp-fec"].includes(m.Name)) oh += 8;
     if (port > 0 && m.SupportsFOU && !rev && !carrier) oh += 8;
     if (m.Name === "gre" && lanes > 1) oh += 4;
     mtu = base - oh - pad;
   }
   return Math.max(floor, Math.min(9000, mtu));
 }
+$("f-stream-tls").onchange = syncForm;
+$("f-fec-mode").onchange = syncForm;
 $("f-role").onchange = syncForm;
 $("f-method").onchange = syncForm;
 $("f-reverse").onchange = syncForm;
@@ -2386,6 +2467,7 @@ if ($("b-detect-mtu")) $("b-detect-mtu").onclick = async () => {
     port: String(num("f-port") || 0),
     padding: String(num("f-padding") || 0),
     lanes: String(num("f-lanes") || 1),
+    fec_mode: $("f-fec-mode").disabled ? "fixed" : $("f-fec-mode").value,
     probe: "1"
   });
   btn.disabled = true;
@@ -2426,6 +2508,15 @@ function openCreate(t) {
     $("f-local").value = t.local_ip || ""; $("f-name").value = t.name;
     $("f-index").value = t.index || ""; $("f-port").value = t.port || ""; $("f-token").value = t.token || "";
     $("f-l4port").value = t.port || ""; $("f-sni").value = t.sni || "";
+    $("f-stream-tls").checked = !!t.stream_tls;
+    $("f-stream-padding").value = t.stream_padding || "";
+    $("f-stream-jitter").value = t.stream_jitter_ms || "";
+    $("f-stream-edge").value = t.stream_edge || "";
+    $("f-quic-obfuscate").checked = !!t.quic_obfuscate;
+    $("f-quic-congestion").value = t.quic_congestion || "reno";
+    $("f-fec-mode").value = t.fec_mode || "fixed";
+    $("f-faketcp-handshake").checked = !!t.faketcp_handshake;
+    $("f-faketcp-rst-guard").checked = t.faketcp_rst_guard !== false;
     $("f-mtu").value = t.mtu || ""; $("f-rate").value = t.rate_mbps || ""; $("f-quota").value = t.quota_gb || ""; $("f-padding").value = t.padding || "";
     setLimitMode(t.quota_gb > 0 && t.rate_mbps > 0 ? "both" : t.quota_gb > 0 ? "quota" : t.rate_mbps > 0 ? "rate" : "none");
     $("f-lanes").value = t.lanes || ""; $("f-tid").value = t.tunnel_id || "";
@@ -2517,16 +2608,23 @@ function buildInstallCmd(link, setupCmd) {
   }
   return "";
 }
-function showLink(name, link, mikrotik, token, routed, setupCmd) {
-  const cmd = buildInstallCmd(link, setupCmd);
-  $("d-title").textContent = "Setup link for " + name;
+function showLink(t, routed = false) {
+  const cmd = buildInstallCmd(t.setup_link, t.setup_cmd);
+  const waiting = t.pending_peer_identity;
+  const listener = t.stream_listener || (t.stream_tls && isPassivePeer(t));
+  $("d-title").textContent = waiting ? "Waiting for listener setup link" : "Setup link for " + t.name;
+  $("d-link-help").textContent = waiting
+    ? "Import this setup link on the listener. Then import the setup link it gives you back here to verify its fingerprint and start " + t.name + "."
+    : listener
+      ? "Import this setup link on the dialing server. It carries this listener’s certificate fingerprint."
+      : "Run the one-line command on the peer server to install C-Tunnel from GitHub and connect automatically, or paste the raw link into an existing setup.";
   $("d-cmd").textContent = cmd;
   $("d-cmd-wrap").hidden = !cmd;
   $("d-copy-cmd").hidden = !cmd;
-  $("d-token").textContent = token || "";
-  $("d-link").textContent = link || "";
-  $("d-mt").textContent = mikrotik || "";
-  $("d-mt-wrap").hidden = !mikrotik;
+  $("d-token").textContent = t.token || "";
+  $("d-link").textContent = t.setup_link || "";
+  $("d-mt").textContent = t.mikrotik || "";
+  $("d-mt-wrap").hidden = !t.mikrotik;
   if (routed) openRouteDialog("dlg-link"); else $("dlg-link").showModal();
 }
 $("d-copy-cmd").onclick = async () => {
@@ -2552,13 +2650,14 @@ async function saveTunnel(form, submitter, body, endpoint, dialog, errorID) {
     } else {
       result = await api(endpoint, { method: editing ? "PUT" : "POST", timeout: 120000, body: JSON.stringify(body) });
       if (result.name) form.saved = result;
-      if (result.ok === false) throw new Error(result.error);
+      if (result.ok === false && !result.pending_peer_identity) throw new Error(result.error);
     }
     await refresh();
     $(dialog).close(); form.reset(); form.saved = null; form.edit = null;
     $("f-name").disabled = false;
-    syncForm(); toast(editing ? "Tunnel saved and restarted" : "Tunnel created and started", true);
-    if (result.setup_link) showLink(result.name, result.setup_link, result.mikrotik, result.token, false, result.setup_cmd);
+    syncForm();
+    toast(result.pending_peer_identity ? "Tunnel saved. Waiting for the listener setup link." : editing ? "Tunnel saved and restarted" : "Tunnel created and started", true);
+    if (result.setup_link) showLink(result);
   } catch (err) { formError(errorID, err.message); toast(err.message); await refresh(); }
   finally {
     form.busy = false; submitter.disabled = false; submitter.removeAttribute("aria-busy");
@@ -2570,6 +2669,7 @@ $("create-form").addEventListener("submit", async e => {
   const iran = $("f-role").value === "iran";
   const a = $("f-tun-iran").value.trim(), b = $("f-tun-kharej").value.trim();
   const method = $("f-method").value;
+  const quic = method === "quic-datagram";
   const m = methods.find(x => x.Name === method);
   const rev = $("f-reverse").value === "1", l4 = isL4(method);
   const noIface = supportsNoInterface(method) && !!($("f-noiface") && $("f-noiface").checked);
@@ -2582,14 +2682,28 @@ $("create-form").addEventListener("submit", async e => {
     profile: tunnelProfile,
     token: $("f-token").value.trim(), remote_ip: $("f-remote").value.trim(), local_ip: $("f-local").value.trim(), name: $("f-name").value.trim(),
     tun_local4: iran ? a : b, tun_remote4: iran ? b : a,
-    index: num("f-index"), port: l4 ? num("f-l4port") : num("f-port"), mtu: num("f-mtu"),
+    index: num("f-index"), port: l4 ? num("f-l4port") : num("f-port"), mtu: (l4 || noIface) ? 0 : num("f-mtu"),
     rate_mbps: (limitMode === "rate" || limitMode === "both") ? num("f-rate") : 0,
     quota_gb: (limitMode === "quota" || limitMode === "both") ? (parseFloat($("f-quota").value) || 0) : 0,
     lanes: num("f-lanes"), tunnel_id: num("f-tid"), padding: num("f-padding"),
     sni: (l4 || method === "stealth-ws") ? $("f-sni").value.trim() : "",
     ports: iran ? $("f-ports").value.split(/[\s,]+/).filter(Boolean) : [],
-    backup_method: $("f-backup").value, backup_port: $("f-backup").value ? num("f-bport") : 0
+    backup_method: $("f-backup").value, backup_port: $("f-backup").value ? num("f-bport") : 0,
+    stream_tls: quic || (!$("f-stream-tls").disabled && $("f-stream-tls").checked)
   };
+  if (!$("f-fec-mode").disabled) body.fec_mode = $("f-fec-mode").value;
+  if (method === "faketcp") {
+    body.faketcp_handshake = $("f-faketcp-handshake").checked;
+    body.faketcp_rst_guard = $("f-faketcp-rst-guard").checked;
+  }
+  if (quic) {
+    body.quic_obfuscate = $("f-quic-obfuscate").checked;
+    body.quic_congestion = $("f-quic-congestion").value;
+  } else if (body.stream_tls) {
+    body.stream_padding = num("f-stream-padding");
+    body.stream_jitter_ms = num("f-stream-jitter");
+    if (!$("f-stream-edge").disabled) body.stream_edge = $("f-stream-edge").value.trim();
+  }
   if (!iran && !body.token) { formError("create-error", "Enter the Iran tunnel secret, or add the tunnel from its setup link."); $("f-token").focus(); return; }
   const form = e.currentTarget;
   await saveTunnel(form, e.submitter || form.querySelector('[type="submit"]'), body, form.edit ? tunnelURL(form.edit) : "/api/tunnels", "dlg-new", "create-error");
@@ -3709,7 +3823,7 @@ async function deployBest(mode) {
   const r = await run(btn, () => api("/api/deploy-best", { method: "POST", timeout: 120000, body: JSON.stringify({ test_id: id, token: $("t-secret").value.trim() }) }), "Tunnel deployed");
   if (r && r.name) {
     btn.textContent = r.ok ? "Deployed" : "Saved — restart it from its card";
-    if (r.ok) showLink(r.name, r.setup_link, r.mikrotik, r.token, false, r.setup_cmd);
+    if (r.ok) showLink(r);
   }
 }
 $("t-mode-iran").onclick = () => setTestMode("iran");

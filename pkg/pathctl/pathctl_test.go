@@ -67,6 +67,32 @@ func TestBatchingHysteresis(t *testing.T) {
 	}
 }
 
+func TestReceiveBatchingRequiresSustainedLoad(t *testing.T) {
+	var load receiveBatching
+	var received uint64
+	for _, tt := range []struct {
+		name    string
+		bytes   uint64
+		elapsed time.Duration
+		batch   bool
+	}{
+		{"sparse traffic", 1200, 25 * time.Millisecond, false},
+		{"single burst", 40_000, 25 * time.Millisecond, false},
+		{"idle after burst", 0, 25 * time.Millisecond, false},
+		{"first sustained sample", 40_000, 25 * time.Millisecond, false},
+		{"delayed sample below threshold", 40_000, 50 * time.Millisecond, false},
+		{"first full-rate sample", 40_000, 25 * time.Millisecond, false},
+		{"second full-rate sample", 40_000, 25 * time.Millisecond, true},
+		{"within hysteresis band", 20_000, 25 * time.Millisecond, true},
+		{"return to sparse traffic", 1200, 25 * time.Millisecond, false},
+	} {
+		received += tt.bytes
+		if got := load.update(received, tt.elapsed); got != tt.batch {
+			t.Fatalf("%s: batching = %v, want %v", tt.name, got, tt.batch)
+		}
+	}
+}
+
 type fakeSession struct {
 	srtt       int32
 	snd, rcv   int

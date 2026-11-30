@@ -140,9 +140,9 @@ func (f *FastAEAD) nonce(seq uint64) [12]byte {
 }
 
 type scratch struct {
-	plain  [9216]byte
-	nonce  [12]byte
-	seqHdr [SeqHeaderLen]byte
+	plain [9216]byte
+	nonce [12]byte
+	aad   [64]byte
 }
 
 // scratchPool keeps Seal allocation-free: buffers handed to cipher.AEAD escape to the heap.
@@ -151,6 +151,11 @@ var scratchPool = sync.Pool{New: func() any { return new(scratch) }}
 // Seal appends [8B obfuscated seq][AES-GCM(padLen | padding | payload)] to dst.
 // It does not allocate when dst has enough capacity and the packet fits in 9 KiB.
 func (f *FastAEAD) Seal(dst, payload []byte, maxPad uint8) []byte {
+	return f.SealWithAAD(dst, payload, maxPad, nil)
+}
+
+// SealWithAAD also authenticates the caller's protocol metadata.
+func (f *FastAEAD) SealWithAAD(dst, payload []byte, maxPad uint8, metadata []byte) []byte {
 	seq := f.txSeq.Add(1)
 	sc := scratchPool.Get().(*scratch)
 	defer scratchPool.Put(sc)
@@ -183,14 +188,20 @@ func (f *FastAEAD) Seal(dst, payload []byte, maxPad uint8) []byte {
 	}
 	copy(plain[1+padLen:], payload)
 
-	binary.BigEndian.PutUint64(sc.seqHdr[:], seq^binary.BigEndian.Uint64(f.nonceXor[:8]))
-	dst = append(dst, sc.seqHdr[:]...)
-	return f.aead.Seal(dst, sc.nonce[:], plain, sc.seqHdr[:])
+	seqHdr := sc.aad[:SeqHeaderLen]
+	binary.BigEndian.PutUint64(seqHdr, seq^binary.BigEndian.Uint64(f.nonceXor[:8]))
+	dst = append(dst, seqHdr...)
+	return f.aead.Seal(dst, sc.nonce[:], plain, append(seqHdr, metadata...))
 }
 
 // Open authenticates and decrypts a packet produced by Seal, rejects replays and strips padding.
 // A zero-length result is a keepalive.
 func (f *FastAEAD) Open(dst, packet []byte) ([]byte, error) {
+	return f.OpenWithAAD(dst, packet, nil)
+}
+
+// OpenWithAAD verifies metadata before committing the packet sequence.
+func (f *FastAEAD) OpenWithAAD(dst, packet, metadata []byte) ([]byte, error) {
 	if len(packet) < SeqHeaderLen+f.aead.Overhead()+1 {
 		return nil, ErrShortPacket
 	}
@@ -203,7 +214,12 @@ func (f *FastAEAD) Open(dst, packet []byte) ([]byte, error) {
 	}
 	sc := scratchPool.Get().(*scratch)
 	sc.nonce = f.nonce(seq)
-	plain, err := f.aead.Open(dst[:0], sc.nonce[:], packet[SeqHeaderLen:], seqHdr)
+	aad := seqHdr
+	if len(metadata) > 0 {
+		aad = append(sc.aad[:0], seqHdr...)
+		aad = append(aad, metadata...)
+	}
+	plain, err := f.aead.Open(dst[:0], sc.nonce[:], packet[SeqHeaderLen:], aad)
 	scratchPool.Put(sc)
 	if err != nil {
 		return nil, ErrAuthFailed

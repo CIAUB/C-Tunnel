@@ -78,7 +78,7 @@ uses_fou() {
 is_l4() {
     [[ "${NO_INTERFACE:-0}" == "1" ]] && return 0
     case "${KIND}" in
-        tcp|tcpmux|pck|ws|wsmux|wss|wssmux|udp|udpmux|game-kcp) return 0 ;;
+        tcp|tcpmux|pck|ws|wsmux|wss|wssmux|udp|udpmux|game-kcp|quic-datagram) return 0 ;;
     esac
     return 1
 }

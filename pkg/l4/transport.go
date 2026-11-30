@@ -13,8 +13,10 @@ import (
 	"math/big"
 	"net"
 	"net/http"
+	"net/url"
 	"strconv"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/gorilla/websocket"
@@ -42,9 +44,17 @@ func listen(cfg *Config) (listener, error) {
 		return listenPCK(cfg)
 	case "udp", "udpmux", "game-kcp":
 		return listenKCP(cfg, addr)
+	case "quic-datagram":
+		return listenQUIC(cfg, addr)
 	case "stealth-tcp":
+		if cfg.StreamTLS {
+			return tcpmss.Listen(addr)
+		}
 		return listenStealthTCP(cfg, addr)
 	case "stealth-ws":
+		if cfg.StreamTLS {
+			return listenWS(cfg, addr)
+		}
 		return listenStealthWS(cfg, addr)
 	default:
 		if isDPIUDPTransport(cfg.Transport) {
@@ -58,17 +68,24 @@ func dial(ctx context.Context, cfg *Config) (net.Conn, error) {
 	addr := net.JoinHostPort(cfg.RemoteIP, strconv.Itoa(cfg.Port))
 	switch cfg.Transport {
 	case "tcp", "tcpmux":
-		d := net.Dialer{Timeout: 10 * time.Second, KeepAlive: 15 * time.Second, Control: tcpmss.Control}
-		return d.DialContext(ctx, "tcp", addr)
+		return dialCarrierTCP(ctx, "tcp", addr)
 	case "ws", "wsmux", "wss", "wssmux":
 		return dialWS(ctx, cfg, addr)
 	case "pck":
 		return dialPCK(cfg)
 	case "udp", "udpmux", "game-kcp":
 		return dialKCP(cfg, addr)
+	case "quic-datagram":
+		return dialQUIC(ctx, cfg, addr)
 	case "stealth-tcp":
+		if cfg.StreamTLS {
+			return dialCarrierTCP(ctx, "tcp", addr)
+		}
 		return dialStealthTCP(ctx, cfg, addr)
 	case "stealth-ws":
+		if cfg.StreamTLS {
+			return dialWS(ctx, cfg, addr)
+		}
 		return dialStealthWS(ctx, cfg, addr)
 	default:
 		if isDPIUDPTransport(cfg.Transport) {
@@ -78,14 +95,23 @@ func dial(ctx context.Context, cfg *Config) (net.Conn, error) {
 	return nil, errUnknownTransport(cfg.Transport)
 }
 
+func dialCarrierTCP(ctx context.Context, network, addr string) (net.Conn, error) {
+	d := net.Dialer{Timeout: handshakeTimeout, KeepAlive: 15 * time.Second, Control: tcpmss.Control}
+	return d.DialContext(ctx, network, addr)
+}
+
 func tlsTransport(t string) bool { return t == "wss" || t == "wssmux" }
 
+// The protected WebSocket buffer fits one complete encrypted record.
+const secureWSBufferSize = 17 << 10
+
 type wsListener struct {
-	ln    net.Listener
-	srv   *http.Server
-	conns chan net.Conn
-	done  chan struct{}
-	once  sync.Once
+	ln      net.Listener
+	srv     *http.Server
+	conns   chan net.Conn
+	done    chan struct{}
+	once    sync.Once
+	queueMu sync.Mutex
 }
 
 func listenWS(cfg *Config, addr string) (listener, error) {
@@ -93,18 +119,28 @@ func listenWS(cfg *Config, addr string) (listener, error) {
 	if err != nil {
 		return nil, err
 	}
-	if tlsTransport(cfg.Transport) {
-		cert, err := selfSignedCert(cfg.SNI)
-		if err != nil {
-			ln.Close()
-			return nil, err
+	if tlsTransport(cfg.Transport) && cfg.StreamEdge == "" {
+		var outer *tls.Config
+		if cfg.StreamTLS {
+			outer = cfg.streamConfig.Clone()
+			outer.NextProtos = []string{"http/1.1"}
+		} else {
+			cert, err := selfSignedCert(cfg.SNI)
+			if err != nil {
+				ln.Close()
+				return nil, err
+			}
+			outer = &tls.Config{Certificates: []tls.Certificate{cert}, MinVersion: tls.VersionTLS12}
 		}
-		ln = tls.NewListener(ln, &tls.Config{Certificates: []tls.Certificate{cert}, MinVersion: tls.VersionTLS12})
+		ln = tls.NewListener(ln, outer)
 	}
 	w := &wsListener{ln: ln, conns: make(chan net.Conn, 64), done: make(chan struct{})}
 	wsBuf := cfg.tuning().wsBuf
+	if cfg.StreamTLS {
+		wsBuf = secureWSBufferSize
+	}
 	up := websocket.Upgrader{ReadBufferSize: wsBuf, WriteBufferSize: wsBuf, CheckOrigin: func(*http.Request) bool { return true }}
-	path := wsPath(cfg.Token)
+	path := cfg.websocketPath()
 	mux := http.NewServeMux()
 	mux.HandleFunc("/", func(rw http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != path || !websocket.IsWebSocketUpgrade(r) {
@@ -115,15 +151,87 @@ func listenWS(cfg *Config, addr string) (listener, error) {
 		if err != nil {
 			return
 		}
+		if cfg.StreamTLS {
+			// Encrypted records carry up to 16 KiB plus framing. The
+			// higher limit also bounds coalesced WebSocket messages.
+			c.SetReadLimit(64 << 10)
+			w.queueSecure(newWSConn(c))
+			return
+		}
 		select {
 		case w.conns <- newWSConn(c):
 		case <-w.done:
 			c.Close()
 		}
 	})
-	w.srv = &http.Server{Handler: mux, ReadHeaderTimeout: 10 * time.Second, IdleTimeout: 60 * time.Second}
+	w.srv = &http.Server{Handler: mux, ReadHeaderTimeout: handshakeTimeout, IdleTimeout: 60 * time.Second}
+	if cfg.StreamTLS {
+		SetWebSocketAdmission(w.srv, func(c net.Conn) {
+			tuneCarrierTCP(c)
+			if cfg.tuning().busyPoll {
+				applyBusyPoll(c)
+			}
+		})
+	}
 	go func() { _ = w.srv.Serve(ln) }()
 	return w, nil
+}
+
+// SetWebSocketAdmission bounds connections during the outer TLS handshake and
+// HTTP upgrade. After hijacking, the caller owns admission for the WebSocket.
+// Install it on the HTTP server before serving connections.
+func SetWebSocketAdmission(srv *http.Server, tune func(net.Conn)) {
+	srv.SetKeepAlivesEnabled(false)
+	take := NewPendingHandshakeLimit()
+	var admitted sync.Map
+	srv.ConnContext = func(ctx context.Context, c net.Conn) context.Context {
+		release := take(c)
+		if release == nil {
+			_ = carrierSocket(c).Close()
+		} else {
+			admitted.Store(c, release)
+			if tune != nil {
+				tune(c)
+			}
+		}
+		return ctx
+	}
+	srv.ConnState = func(c net.Conn, state http.ConnState) {
+		if state == http.StateHijacked || state == http.StateClosed {
+			if release, ok := admitted.LoadAndDelete(c); ok {
+				release.(func())()
+			}
+		}
+	}
+}
+
+// NewPendingHandshakeLimit bounds simultaneous unauthenticated peers globally
+// and per source. A successful reservation returns its release function.
+func NewPendingHandshakeLimit() func(net.Conn) func() {
+	var pending admission
+	return func(c net.Conn) func() {
+		ip := sourceIP(c)
+		if !pending.take(ip) {
+			return nil
+		}
+		return func() { pending.release(ip) }
+	}
+}
+
+func (w *wsListener) queueSecure(c net.Conn) {
+	w.queueMu.Lock()
+	defer w.queueMu.Unlock()
+	select {
+	case <-w.done:
+		_ = carrierSocket(c).Close()
+		return
+	default:
+	}
+	select {
+	case w.conns <- c:
+	default:
+		_ = carrierSocket(c).Close()
+	}
 }
 
 func (w *wsListener) Accept() (net.Conn, error) {
@@ -136,8 +244,22 @@ func (w *wsListener) Accept() (net.Conn, error) {
 }
 
 func (w *wsListener) Close() error {
-	w.once.Do(func() { close(w.done) })
-	return w.srv.Close()
+	w.once.Do(func() {
+		w.queueMu.Lock()
+		defer w.queueMu.Unlock()
+		close(w.done)
+		for {
+			select {
+			case c := <-w.conns:
+				_ = carrierSocket(c).Close()
+			default:
+				return
+			}
+		}
+	})
+	err := w.srv.Close()
+	_ = w.ln.Close()
+	return err
 }
 
 func dialWS(ctx context.Context, cfg *Config, addr string) (net.Conn, error) {
@@ -146,29 +268,69 @@ func dialWS(ctx context.Context, cfg *Config, addr string) (net.Conn, error) {
 		host = cfg.RemoteIP
 	}
 	scheme := "ws"
-	wsBuf := cfg.tuning().wsBuf
+	profile := cfg.tuning()
+	wsBuf := profile.wsBuf
+	if cfg.StreamTLS {
+		wsBuf = secureWSBufferSize
+	}
+	var stopCancel func() bool
 	d := websocket.Dialer{
-		HandshakeTimeout: 10 * time.Second,
+		HandshakeTimeout: handshakeTimeout,
 		ReadBufferSize:   wsBuf,
 		WriteBufferSize:  wsBuf,
-		NetDialContext: func(ctx context.Context, network, _ string) (net.Conn, error) {
-			nd := net.Dialer{Timeout: 10 * time.Second, KeepAlive: 15 * time.Second, Control: tcpmss.Control}
-			return nd.DialContext(ctx, network, addr)
+		NetDialContext: func(dialCtx context.Context, network, endpoint string) (net.Conn, error) {
+			target := addr
+			if cfg.StreamEdge != "" {
+				target = endpoint
+			}
+			c, err := dialCarrierTCP(dialCtx, network, target)
+			if err == nil && cfg.StreamTLS {
+				// The dialer's HTTP upgrade uses the socket deadline. Close
+				// it promptly when the caller cancels before that deadline.
+				stopCancel = context.AfterFunc(ctx, func() { _ = c.Close() })
+				tuneCarrierTCP(c)
+				if profile.busyPoll {
+					applyBusyPoll(c)
+				}
+			}
+			return c, err
 		},
 	}
 	if tlsTransport(cfg.Transport) {
 		scheme = "wss"
-		d.TLSClientConfig = &tls.Config{ServerName: host, InsecureSkipVerify: true, MinVersion: tls.VersionTLS12}
+		switch {
+		case cfg.StreamEdge != "":
+			d.TLSClientConfig = &tls.Config{MinVersion: tls.VersionTLS12, NextProtos: []string{"http/1.1"}}
+		case cfg.StreamTLS:
+			d.TLSClientConfig = cfg.streamConfig.Clone()
+			d.TLSClientConfig.NextProtos = []string{"http/1.1"}
+		default:
+			d.TLSClientConfig = &tls.Config{ServerName: host, InsecureSkipVerify: true, MinVersion: tls.VersionTLS12}
+		}
 	}
-	if _, port, _ := net.SplitHostPort(addr); port != "" && host != "" {
+	if cfg.StreamEdge != "" {
+		host = cfg.StreamEdge
+	} else if _, port, _ := net.SplitHostPort(addr); port != "" && host != "" {
 		host = net.JoinHostPort(host, port)
 	}
-	c, resp, err := d.DialContext(ctx, scheme+"://"+host+wsPath(cfg.Token), nil)
+	endpoint := scheme + "://" + host + cfg.websocketPath()
+	var headers http.Header
+	if cfg.StreamTLS {
+		endpoint = (&url.URL{Scheme: scheme, Host: host, Path: cfg.websocketPath()}).String()
+		headers = http.Header{"User-Agent": {""}}
+	}
+	c, resp, err := d.DialContext(ctx, endpoint, headers)
+	if stopCancel != nil {
+		stopCancel()
+	}
 	if resp != nil && resp.Body != nil {
 		resp.Body.Close()
 	}
 	if err != nil {
 		return nil, err
+	}
+	if cfg.StreamTLS {
+		c.SetReadLimit(64 << 10)
 	}
 	return newWSConn(c), nil
 }
@@ -211,7 +373,8 @@ const (
 	kcpPCKWindow     = 8192
 )
 
-func tuneKCP(s *kcp.UDPSession, mtu, window, interval int) {
+func tuneKCP(s *kcp.UDPSession, mtu, window, interval int, immediateACKs bool) {
+	s.SetACKNoDelay(immediateACKs)
 	if window <= 0 {
 		window = kcpDefaultWindow
 	}
@@ -223,7 +386,6 @@ func tuneKCP(s *kcp.UDPSession, mtu, window, interval int) {
 	s.SetMtu(mtu)
 	s.SetStreamMode(true)
 	s.SetWriteDelay(false)
-	s.SetACKNoDelay(false)
 }
 
 func tuneKCPGaming(s *kcp.UDPSession, mtu, window, interval int) {
@@ -248,18 +410,19 @@ type pckMetrics interface {
 	QueueSent() uint64
 }
 
-func startSessionPathCtl(s *kcp.UDPSession, pc net.PacketConn, ceiling int, active func() bool) func() {
+func startSessionPathCtl(s *kcp.UDPSession, pc net.PacketConn, ceiling int, active func() bool, receivedBytes func() uint64) func() {
 	done := make(chan struct{})
 	var pm pckMetrics
 	if pc != nil {
 		pm, _ = pc.(pckMetrics)
 	}
 	ctl := pathctl.New(pathctl.Config{
-		Ceiling:      ceiling,
-		Rcv:          ceiling,
-		Tick:         10 * time.Millisecond,
-		WantBatching: true,
-		Active:       active,
+		Ceiling:       ceiling,
+		Rcv:           ceiling,
+		Tick:          10 * time.Millisecond,
+		WantBatching:  receivedBytes == nil,
+		ReceivedBytes: receivedBytes,
+		Active:        active,
 		Sessions: func() ([]pathctl.Session, uint64, uint64) {
 			var drops, sent uint64
 			if pm != nil {
@@ -307,6 +470,25 @@ func (m *managedKCPConn) Close() error {
 	return m.Conn.Close()
 }
 
+type udpMuxKCPConn struct {
+	managedKCPConn
+	receivedBytes atomic.Uint64
+}
+
+func newUDPMuxKCPConn(s *kcp.UDPSession, window int) *udpMuxKCPConn {
+	c := &udpMuxKCPConn{managedKCPConn: managedKCPConn{Conn: s}}
+	c.stop = startSessionPathCtl(s, nil, window, nil, c.receivedBytes.Load)
+	return c
+}
+
+func (c *udpMuxKCPConn) Read(p []byte) (int, error) {
+	n, err := c.Conn.Read(p)
+	if n > 0 {
+		c.receivedBytes.Add(uint64(n))
+	}
+	return n, err
+}
+
 type kcpListener struct {
 	ln       *kcp.Listener
 	conn     net.PacketConn
@@ -314,6 +496,7 @@ type kcpListener struct {
 	window   int
 	interval int
 	frame    bool
+	udpMux   bool
 	gaming   bool
 	once     sync.Once
 }
@@ -371,7 +554,7 @@ func listenKCP(cfg *Config, addr string) (listener, error) {
 	if cfg.Transport == "udp" {
 		win = min(win, kcpPooledWindow)
 	}
-	return &kcpListener{ln: ln, mtu: kcpUDPMTU, window: win, interval: prof.kcpInterval, frame: cfg.Transport == "udp"}, nil
+	return &kcpListener{ln: ln, mtu: kcpUDPMTU, window: win, interval: prof.kcpInterval, frame: cfg.Transport == "udp", udpMux: cfg.Transport == "udpmux"}, nil
 }
 
 func (k *kcpListener) Accept() (net.Conn, error) {
@@ -383,13 +566,16 @@ func (k *kcpListener) Accept() (net.Conn, error) {
 		tuneKCPGaming(s, k.mtu, k.window, k.interval)
 		return &managedKCPConn{Conn: s}, nil
 	}
-	tuneKCP(s, k.mtu, k.window, k.interval)
+	tuneKCP(s, k.mtu, k.window, k.interval, k.udpMux)
 	if k.frame {
 		kc := newKCPConn(s)
-		stop := startSessionPathCtl(s, k.conn, k.window, kc.txActive)
+		stop := startSessionPathCtl(s, k.conn, k.window, kc.txActive, nil)
 		return &managedKCPConn{Conn: kc, stop: stop}, nil
 	}
-	stop := startSessionPathCtl(s, k.conn, k.window, nil)
+	if k.udpMux {
+		return newUDPMuxKCPConn(s, k.window), nil
+	}
+	stop := startSessionPathCtl(s, k.conn, k.window, nil, nil)
 	return &managedKCPConn{Conn: s, stop: stop}, nil
 }
 
@@ -425,8 +611,8 @@ func dialPCK(cfg *Config) (net.Conn, error) {
 		return nil, err
 	}
 	prof := cfg.tuning()
-	tuneKCP(s, pck.KCPMTU(pc, pck.DefaultKCPMTU), prof.kcpPCKWindow, prof.kcpInterval)
-	stop := startSessionPathCtl(s, pc, prof.kcpPCKWindow, nil)
+	tuneKCP(s, pck.KCPMTU(pc, pck.DefaultKCPMTU), prof.kcpPCKWindow, prof.kcpInterval, false)
+	stop := startSessionPathCtl(s, pc, prof.kcpPCKWindow, nil, nil)
 	return &managedKCPConn{Conn: s, stop: stop}, nil
 }
 
@@ -471,12 +657,16 @@ func dialKCP(cfg *Config, addr string) (net.Conn, error) {
 	if cfg.Transport == "udp" {
 		win = min(win, kcpPooledWindow)
 	}
-	tuneKCP(s, kcpUDPMTU, win, prof.kcpInterval)
+	udpMux := cfg.Transport == "udpmux"
+	tuneKCP(s, kcpUDPMTU, win, prof.kcpInterval, udpMux)
 	if cfg.Transport == "udp" {
 		kc := newKCPConn(s)
-		stop := startSessionPathCtl(s, nil, win, kc.txActive)
+		stop := startSessionPathCtl(s, nil, win, kc.txActive, nil)
 		return &managedKCPConn{Conn: kc, stop: stop}, nil
 	}
-	stop := startSessionPathCtl(s, nil, win, nil)
+	if udpMux {
+		return newUDPMuxKCPConn(s, win), nil
+	}
+	stop := startSessionPathCtl(s, nil, win, nil, nil)
 	return &managedKCPConn{Conn: s, stop: stop}, nil
 }

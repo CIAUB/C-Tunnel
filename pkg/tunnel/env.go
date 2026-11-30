@@ -63,10 +63,36 @@ func Env(tc catalog.TunnelConfig) string {
 	}
 	put("PROFILE", LiveProfile(tc))
 	put("FORWARDS", strings.Join(tc.Ports, " "))
+	if tc.FECMode != "" {
+		put("FEC_MODE", tc.FECMode)
+	}
 	if tc.SNI != "" {
 		put("SNI", tc.SNI)
 	}
+	if tc.StreamTLS {
+		put("STREAM_TLS", 1)
+		put("STREAM_PIN", tc.StreamPin)
+		put("STREAM_PADDING", tc.StreamPadding)
+		put("STREAM_JITTER_MS", tc.StreamJitterMS)
+		put("STREAM_EDGE", tc.StreamEdge)
+	}
 	switch tc.Method {
+	case catalog.MethodQUICDatagram:
+		if tc.QUICObfuscate {
+			put("QUIC_OBFUSCATE", 1)
+		}
+		put("QUIC_CONGESTION", tc.QUICCongestion)
+	case "faketcp":
+		if tc.FakeTCPHandshake {
+			put("FAKETCP_HANDSHAKE", 1)
+		}
+		if tc.FakeTCPRSTGuard != nil {
+			if *tc.FakeTCPRSTGuard {
+				put("FAKETCP_RST_GUARD", 1)
+			} else {
+				put("FAKETCP_RST_GUARD", 0)
+			}
+		}
 	case "wireguard":
 		priv, _ := WireGuardKeys(tc.Token, tc.Role)
 		_, peerPub := WireGuardKeys(tc.Token, catalog.PeerRole(tc.Role))

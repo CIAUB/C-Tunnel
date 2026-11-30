@@ -215,7 +215,7 @@ func clientHandshakeV3(c net.Conn, key [32]byte, transport string, runID [runIDL
 	return newSessionAuth(key, transport, cnonce, snonce, runID[:]), nil
 }
 
-func serverHandshakeAuth(c net.Conn, token, transport string, guard *PeerGuard) ([runIDLen]byte, *sessionAuth, error) {
+func serverHandshakeAuth(c net.Conn, token, transport string, guard *PeerGuard, strict bool) ([runIDLen]byte, *sessionAuth, error) {
 	var runID [runIDLen]byte
 	_ = c.SetDeadline(time.Now().Add(handshakeTimeout))
 	defer c.SetDeadline(time.Time{})
@@ -266,7 +266,7 @@ func serverHandshakeAuth(c net.Conn, token, transport string, guard *PeerGuard) 
 		return runID, newSessionAuth(key, transport, cnonce, snonce, runID[:]), nil
 	}
 
-	if guard != nil && guard.Strict() {
+	if strict || guard.Strict() {
 		return runID, nil, ErrDowngradeRefused
 	}
 

@@ -11,6 +11,7 @@ import (
 	"crypto/hmac"
 	"crypto/rand"
 	"crypto/sha256"
+	"crypto/tls"
 	"encoding/binary"
 	"encoding/hex"
 	"errors"
@@ -26,17 +27,18 @@ import (
 	"github.com/xtaci/smux"
 
 	"ctunnel/pkg/catalog"
+	"ctunnel/pkg/crypto"
 )
 
 // Transports lists the transport names in the order the panel offers them.
-var Transports = []string{"tcp", "tcpmux", "pck", "ws", "wsmux", "wss", "wssmux", "udp", "udpmux", "game-kcp"}
+var Transports = []string{"tcp", "tcpmux", "pck", "ws", "wsmux", "wss", "wssmux", "udp", "udpmux", "game-kcp", catalog.MethodQUICDatagram}
 
 // Mux reports whether transport multiplexes streams over a few connections.
 func Mux(transport string) bool {
 	if m, ok := catalog.LookupMethod(transport); ok && m.SupportsNoInterface() {
 		return true
 	}
-	return transport == "tcpmux" || transport == "wsmux" || transport == "wssmux" || transport == "pck" || transport == "udpmux" || transport == "game-kcp"
+	return transport == "tcpmux" || transport == "wsmux" || transport == "wssmux" || transport == "pck" || transport == "udpmux" || transport == "game-kcp" || transport == catalog.MethodQUICDatagram
 }
 
 func validTransport(t string) bool {
@@ -95,6 +97,21 @@ type Config struct {
 	PeerPinPath string
 	// StrictAuth refuses legacy unsealed handshakes from the start.
 	StrictAuth bool
+	// StreamTLS secures native TCP and WebSocket carriers before peer authentication.
+	StreamTLS bool
+	// The dialer pins the listener's TLS identity. The listener loads it from disk.
+	StreamPin          string
+	StreamIdentityPath string
+	// StreamPadding and StreamJitter configure encrypted record padding and timing.
+	StreamPadding int
+	StreamJitter  time.Duration
+	// StreamEdge sets the public TLS hostname and optional port for a WSS reverse proxy.
+	StreamEdge     string
+	QUICObfuscate  bool
+	QUICCongestion string
+	FECMode        string
+	streamConfig   *tls.Config
+	dpiTX          *crypto.FastAEAD
 	// RateMbps caps per-direction throughput on this L4 tunnel (0 = unlimited).
 	RateMbps int
 	// Padding sets max random padding bytes for Stealth/Gaming/UDP-Crypt transports.
@@ -173,11 +190,14 @@ func (c *Config) check() error {
 	if c.Port < 1 || c.Port > 65535 {
 		return errors.New("port must be 1-65535")
 	}
-	if c.isDialer() && net.ParseIP(c.RemoteIP) == nil {
+	if c.isDialer() && c.StreamEdge == "" && net.ParseIP(c.RemoteIP) == nil {
 		return errors.New("the peer server's IP is required")
 	}
 	if len(c.Token) < 16 {
 		return errors.New("token too short")
+	}
+	if err := c.prepareStreamTLS(); err != nil {
+		return err
 	}
 	if p, ok := catalog.NormalizeProfile(c.Profile); ok {
 		c.Profile = p
@@ -193,6 +213,16 @@ func (c *Config) check() error {
 		if c.Transport == "pck" || c.Transport == "udpmux" || isDPIUDPTransport(c.Transport) {
 			c.Conns = prof.pckConns
 		}
+	}
+	if c.Conns > 1 && c.isDialer() && isDPIUDPTransport(c.Transport) && !hasDPIKCPFEC(c.Transport) {
+		// Concurrent sockets send to one listener replay window.
+		// FEC still needs separate listener groups per peer before enabling this.
+		txDir, _ := directionalAEADLabels(c.Transport, c.Role)
+		tx, err := crypto.NewFastAEAD(c.Token, txDir)
+		if err != nil {
+			return err
+		}
+		c.dpiTX = tx
 	}
 	if c.Logf == nil {
 		c.Logf = func(string, ...any) {}
@@ -379,23 +409,43 @@ const (
 
 var copyBufs = sync.Pool{New: func() any { b := make([]byte, 64<<10); return &b }}
 
-func pipe(a, b net.Conn, ab, ba *atomic.Int64, limAB, limBA *rateLimiter) {
+func pipe(a, b net.Conn, ab, ba *atomic.Int64, limAB, limBA *rateLimiter, protected bool) {
+	var abort sync.Once
+	transfer := func(dst, src net.Conn, count *atomic.Int64, limit *rateLimiter) {
+		err := copyCounted(dst, src, count, limit, protected)
+		if err == nil || !protected {
+			err = closeWrite(dst)
+		}
+		if err != nil && protected {
+			abort.Do(func() {
+				// Reset the application-side TCP connection before closing
+				// the carrier so truncation cannot look like orderly EOF.
+				for _, conn := range []net.Conn{a, b} {
+					if tcp, ok := conn.(*net.TCPConn); ok {
+						_ = tcp.SetLinger(0)
+						_ = tcp.Close()
+					}
+				}
+				_ = carrierSocket(a).Close()
+				_ = carrierSocket(b).Close()
+			})
+			return
+		}
+		_ = dst.SetReadDeadline(time.Now().Add(halfCloseIdle))
+	}
+
 	done := make(chan struct{})
 	go func() {
-		copyCounted(b, a, ab, limAB)
-		closeWrite(b)
-		_ = b.SetReadDeadline(time.Now().Add(halfCloseIdle))
-		close(done)
+		defer close(done)
+		transfer(b, a, ab, limAB)
 	}()
-	copyCounted(a, b, ba, limBA)
-	closeWrite(a)
-	_ = a.SetReadDeadline(time.Now().Add(halfCloseIdle))
+	transfer(a, b, ba, limBA)
 	<-done
 	_ = a.Close()
 	_ = b.Close()
 }
 
-func copyCounted(dst net.Conn, src net.Conn, n *atomic.Int64, lim *rateLimiter) {
+func copyCounted(dst net.Conn, src net.Conn, n *atomic.Int64, lim *rateLimiter, protected bool) error {
 	bp := copyBufs.Get().(*[]byte)
 	defer copyBufs.Put(bp)
 	chunk := int64(copyChunk)
@@ -409,20 +459,21 @@ func copyCounted(dst net.Conn, src net.Conn, n *atomic.Int64, lim *rateLimiter) 
 		m, err := io.CopyBuffer(dst, lr, *bp)
 		if m > 0 {
 			n.Add(m)
-			lim.Wait(m)
+			if err == nil || !protected {
+				lim.Wait(m)
+			}
 		}
 		if err != nil || m < chunk {
-			return
+			return err
 		}
 	}
 }
 
-func closeWrite(c net.Conn) {
+func closeWrite(c net.Conn) error {
 	if cw, ok := c.(interface{ CloseWrite() error }); ok {
-		_ = cw.CloseWrite()
-		return
+		return cw.CloseWrite()
 	}
-	_ = c.Close()
+	return c.Close()
 }
 
 type muxStream struct{ s *smux.Stream }

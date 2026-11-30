@@ -51,13 +51,28 @@ func BackupConfig(tc catalog.TunnelConfig) (catalog.TunnelConfig, error) {
 	b := tc
 	b.Method, b.Port, b.MTU = tc.BackupMethod, tc.BackupPort, 0
 	b.BackupMethod, b.BackupPort = "", 0
+	if bm, ok := catalog.LookupMethod(b.Method); ok && bm.Name == catalog.MethodQUICDatagram {
+		if !tc.StreamTLS {
+			return tc, fmt.Errorf("QUIC DATAGRAM backup requires a primary method with a pinned TLS identity")
+		}
+		b.StreamPadding, b.StreamJitterMS, b.StreamEdge = 0, 0, ""
+	}
 	if tc.InterfaceLess() {
 		if bm, ok := catalog.LookupMethod(b.Method); ok && bm.SupportsNoInterface() {
 			b.NoInterface = true
 		}
 	}
+	if !b.SupportsAdaptiveFEC() {
+		b.FECMode = ""
+	}
+	if b.Method != "faketcp" {
+		b.FakeTCPHandshake, b.FakeTCPRSTGuard = false, nil
+	}
 	if err := Normalize(&b, nil); err != nil {
 		return tc, fmt.Errorf("backup method %s: %w", tc.BackupMethod, err)
+	}
+	if tc.StreamTLS && IsPassivePeer(tc) != IsPassivePeer(b) {
+		return tc, fmt.Errorf("protected stream backup cannot change which peer listens")
 	}
 	return b, nil
 }

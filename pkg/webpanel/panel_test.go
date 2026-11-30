@@ -277,3 +277,113 @@ func TestImportLink(t *testing.T) {
 		t.Fatalf("imported: %+v", st2.Tunnels[0])
 	}
 }
+
+func TestProtectedStreamPairingAndOlderPanelUpdate(t *testing.T) {
+	oldRun, oldLock := tunnel.Run, tunnel.LockDir
+	tunnel.LockDir = t.TempDir()
+	var restarts []string
+	tunnel.Run = func(name string, args ...string) (string, error) {
+		if name == "systemctl" && len(args) > 0 {
+			switch args[0] {
+			case "restart":
+				restarts = append(restarts, args[1])
+			case "is-active":
+				return "inactive", errors.New("inactive")
+			}
+		}
+		return "", nil
+	}
+	t.Cleanup(func() { tunnel.Run, tunnel.LockDir = oldRun, oldLock })
+
+	dialer := NewServer(t.TempDir(), "")
+	listener := NewServer(t.TempDir(), "")
+	call := func(handler http.HandlerFunc, method, name string, payload map[string]any) map[string]any {
+		t.Helper()
+		var body bytes.Buffer
+		if err := json.NewEncoder(&body).Encode(payload); err != nil {
+			t.Fatal(err)
+		}
+		req := httptest.NewRequest(method, "/", &body)
+		req.SetPathValue("name", name)
+		rec := httptest.NewRecorder()
+		handler(rec, req)
+		var response map[string]any
+		if err := json.Unmarshal(rec.Body.Bytes(), &response); err != nil {
+			t.Fatalf("%s: decode response: %v", method, err)
+		}
+		if rec.Code != http.StatusOK {
+			t.Fatalf("%s: status %d, response %v", method, rec.Code, response)
+		}
+		return response
+	}
+	read := func(s *Server, name string) catalog.TunnelConfig {
+		t.Helper()
+		st, err := catalog.LoadStore(s.storeDir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		tc, ok := st.Find(name)
+		if !ok {
+			t.Fatalf("tunnel %q was not stored", name)
+		}
+		return tc
+	}
+	const name = "ir-pair"
+	payload := map[string]any{
+		"name": name, "role": "iran", "method": "wss", "direct_l4": true,
+		"local_ip": "198.51.100.10", "remote_ip": "203.0.113.9",
+		"stream_tls": true, "stream_padding": 32, "stream_jitter_ms": 12, "stream_edge": "edge.example:443",
+	}
+	first := call(dialer.handleCreate, http.MethodPost, "", payload)
+	if first["ok"] != false || first["pending_peer_identity"] != true || len(restarts) != 0 {
+		t.Fatalf("dialer must wait for a listener: %v, restarts: %v", first, restarts)
+	}
+	if saved := read(dialer, name); !saved.StreamTLS || saved.StreamPin != "" {
+		t.Fatalf("dialer was not saved pending identity: %+v", saved)
+	}
+
+	peer := call(listener.handleImport, http.MethodPost, "", map[string]any{"link": first["setup_link"]})
+	if peer["ok"] != true || peer["stream_listener"] != true || len(restarts) != 1 {
+		t.Fatalf("listener did not start: %v, restarts: %v", peer, restarts)
+	}
+	pin := read(listener, "kh-pair").StreamPin
+	paired := call(dialer.handleImport, http.MethodPost, "", map[string]any{"link": peer["setup_link"]})
+	if paired["ok"] != true || len(restarts) != 2 || pin == "" || read(dialer, name).StreamPin != pin {
+		t.Fatalf("return link did not pair and start the dialer: %v, restarts: %v", paired, restarts)
+	}
+
+	payload["token"] = first["token"]
+	delete(payload, "stream_tls")
+	delete(payload, "stream_padding")
+	delete(payload, "stream_jitter_ms")
+	delete(payload, "stream_edge")
+	if result := call(dialer.handleUpdate, http.MethodPut, name, payload); result["ok"] != true {
+		t.Fatalf("older panel update could not restart the tunnel: %v", result)
+	}
+	if saved := read(dialer, name); !saved.StreamTLS || saved.StreamPin != pin || saved.StreamPadding != 32 || saved.StreamJitterMS != 12 || saved.StreamEdge != "edge.example:443" {
+		t.Fatalf("older panel update changed saved protection: %+v", saved)
+	}
+
+	payload["stream_tls"] = true
+	payload["stream_pin"] = strings.Repeat("a", 64)
+	call(dialer.handleUpdate, http.MethodPut, name, payload)
+	if saved := read(dialer, name); saved.StreamPin != pin {
+		t.Fatal("an edit replaced the paired listener fingerprint")
+	}
+	payload["direct_l4"] = false // L4 defaults to reverse, so Iran now listens.
+	call(dialer.handleUpdate, http.MethodPut, name, payload)
+	if saved := read(dialer, name); saved.StreamPin == "" || saved.StreamPin == pin {
+		t.Fatal("the listener did not get its own identity")
+	}
+	payload["direct_l4"] = true
+	if result := call(dialer.handleUpdate, http.MethodPut, name, payload); result["pending_peer_identity"] != true {
+		t.Fatalf("the dialer reused an identity after switching roles: %v", result)
+	}
+	payload["stream_tls"] = false
+	if result := call(dialer.handleUpdate, http.MethodPut, name, payload); result["ok"] != true {
+		t.Fatalf("explicitly disabling stream encryption failed: %v", result)
+	}
+	if saved := read(dialer, name); saved.StreamTLS || saved.StreamPin != "" || saved.StreamPadding != 0 || saved.StreamJitterMS != 0 || saved.StreamEdge != "" {
+		t.Fatalf("disabling stream encryption left protection fields: %+v", saved)
+	}
+}

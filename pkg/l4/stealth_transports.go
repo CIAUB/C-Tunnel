@@ -35,11 +35,20 @@ func isGamingDPITransport(t string) bool {
 	return false
 }
 
-func directionalAEADs(token, transport, role string) (tx, rx *crypto.FastAEAD, err error) {
+func hasDPIKCPFEC(transport string) bool {
+	return transport == "game-fec" || transport == "rudp-fec"
+}
+
+func directionalAEADLabels(transport, role string) (string, string) {
 	txDir, rxDir := transport+"|l4|iran->kharej", transport+"|l4|kharej->iran"
 	if role == "kharej" {
 		txDir, rxDir = rxDir, txDir
 	}
+	return txDir, rxDir
+}
+
+func directionalAEADs(token, transport, role string) (tx, rx *crypto.FastAEAD, err error) {
+	txDir, rxDir := directionalAEADLabels(transport, role)
 	if tx, err = crypto.NewFastAEAD(token, txDir); err != nil {
 		return nil, nil, err
 	}
@@ -239,16 +248,24 @@ type dpiPacketConn struct {
 
 	rxMu        sync.Mutex
 	rxBuf       []byte
+	rxPlain     []byte
 	fecDec      *dpi.FECDecoder
-	dupRing     [1024]uint32
-	dupIdx      int
-	dupMap      map[uint32]struct{}
 	pendingData []byte
 	pendingAddr net.Addr
 }
 
 func newDPIPacketConn(uc *net.UDPConn, cfg *Config) (*dpiPacketConn, error) {
-	tx, rx, err := directionalAEADs(cfg.Token, cfg.Transport, cfg.Role)
+	const bufSize = 4096
+	txDir, rxDir := directionalAEADLabels(cfg.Transport, cfg.Role)
+	tx := cfg.dpiTX
+	if tx == nil {
+		var err error
+		tx, err = crypto.NewFastAEAD(cfg.Token, txDir)
+		if err != nil {
+			return nil, err
+		}
+	}
+	rx, err := crypto.NewFastAEAD(cfg.Token, rxDir)
 	if err != nil {
 		return nil, err
 	}
@@ -257,7 +274,7 @@ func newDPIPacketConn(uc *net.UDPConn, cfg *Config) (*dpiPacketConn, error) {
 		return nil, err
 	}
 	pad := uint8(min(max(cfg.Padding, 0), 64))
-	isFEC := cfg.Transport == "game-fec" || cfg.Transport == "rudp-fec"
+	isFEC := hasDPIKCPFEC(cfg.Transport)
 	isDUP := cfg.Transport == "game-dup"
 	pc := &dpiPacketConn{
 		UDPConn: uc,
@@ -267,17 +284,15 @@ func newDPIPacketConn(uc *net.UDPConn, cfg *Config) (*dpiPacketConn, error) {
 		padding: pad,
 		isFEC:   isFEC,
 		isDUP:   isDUP,
-		txOut:   make([]byte, 4096),
-		rxBuf:   make([]byte, 4096),
+		txOut:   make([]byte, bufSize),
+		rxBuf:   make([]byte, bufSize),
+		rxPlain: make([]byte, 0, bufSize),
 	}
 	if isFEC {
 		pc.fecEnc = &dpi.FECEncoder{}
 		pc.fecDec = &dpi.FECDecoder{}
-		pc.parityBuf = make([]byte, 4096)
-		pc.parityOut = make([]byte, 4096)
-	}
-	if isDUP {
-		pc.dupMap = make(map[uint32]struct{}, len(pc.dupRing))
+		pc.parityBuf = make([]byte, bufSize)
+		pc.parityOut = make([]byte, bufSize)
 	}
 	return pc, nil
 }
@@ -333,19 +348,6 @@ func (c *dpiPacketConn) WriteTo(p []byte, addr net.Addr) (int, error) {
 	return len(p), nil
 }
 
-func (c *dpiPacketConn) seenDup(seq uint32) bool {
-	if _, ok := c.dupMap[seq]; ok {
-		return true
-	}
-	if old := c.dupRing[c.dupIdx]; old != 0 {
-		delete(c.dupMap, old)
-	}
-	c.dupRing[c.dupIdx] = seq
-	c.dupMap[seq] = struct{}{}
-	c.dupIdx = (c.dupIdx + 1) % len(c.dupRing)
-	return false
-}
-
 func (c *dpiPacketConn) ReadFrom(b []byte) (int, net.Addr, error) {
 	c.rxMu.Lock()
 	defer c.rxMu.Unlock()
@@ -364,55 +366,45 @@ func (c *dpiPacketConn) ReadFrom(b []byte) (int, net.Addr, error) {
 			return 0, nil, err
 		}
 		wire := c.rxBuf[:n]
-		switch {
-		case c.isFEC:
-			group, shard, payload, err := dpi.ParseRUDPHeader(wire)
-			if err != nil {
-				continue
-			}
-			if shard == dpi.ShardParity {
-				rec := c.fecDec.OnParity(group, payload)
-				if len(rec) == 0 {
-					continue
-				}
-				pt, err := c.rx.Open(nil, rec)
-				if err != nil {
-					continue
-				}
-				return copy(b, pt), addr, nil
-			}
-			pt, err := c.rx.Open(nil, payload)
-			if err != nil {
-				continue
-			}
-			if rec := c.fecDec.OnData(group, shard, payload); len(rec) > 0 {
-				if recPT, err := c.rx.Open(nil, rec); err == nil && len(recPT) > 0 {
-					c.pendingData = append(c.pendingData[:0], recPT...)
-					c.pendingAddr = addr
-				}
-			}
-			return copy(b, pt), addr, nil
-		case c.isDUP:
-			seq, payload, err := c.framer.ParseGameDupHeader(wire)
-			if err != nil || c.seenDup(seq) {
-				continue
-			}
-			pt, err := c.rx.Open(nil, payload)
-			if err != nil {
-				continue
-			}
-			return copy(b, pt), addr, nil
-		default:
+		if !c.isFEC {
 			payload, err := c.framer.Unwrap(wire)
 			if err != nil {
 				continue
 			}
-			pt, err := c.rx.Open(nil, payload)
+			// The authenticated sequence also rejects game-dup's second copy.
+			pt, err := c.rx.Open(c.rxPlain, payload)
 			if err != nil {
 				continue
 			}
 			return copy(b, pt), addr, nil
 		}
+		group, shard, payload, err := dpi.ParseRUDPHeader(wire)
+		if err != nil {
+			continue
+		}
+		if shard == dpi.ShardParity {
+			rec := c.fecDec.OnParity(group, payload)
+			if len(rec) == 0 {
+				continue
+			}
+			pt, err := c.rx.Open(c.rxPlain, rec)
+			if err != nil {
+				continue
+			}
+			return copy(b, pt), addr, nil
+		}
+		pt, err := c.rx.Open(c.rxPlain, payload)
+		if err != nil {
+			continue
+		}
+		n = copy(b, pt)
+		if rec := c.fecDec.OnData(group, shard, payload); len(rec) > 0 {
+			if recPT, err := c.rx.Open(c.rxPlain, rec); err == nil && len(recPT) > 0 {
+				c.pendingData = recPT
+				c.pendingAddr = addr
+			}
+		}
+		return n, addr, nil
 	}
 }
 
@@ -501,8 +493,8 @@ func dialDPIKCP(cfg *Config, addr string) (net.Conn, error) {
 		tuneKCPGaming(s, mtu, prof.kcpGameWindow, prof.kcpGameTick)
 		return &managedKCPConn{Conn: s}, nil
 	}
-	tuneKCP(s, mtu, prof.kcpWindow, prof.kcpInterval)
-	stop := startSessionPathCtl(s, pc, prof.kcpWindow, nil)
+	tuneKCP(s, mtu, prof.kcpWindow, prof.kcpInterval, false)
+	stop := startSessionPathCtl(s, pc, prof.kcpWindow, nil, nil)
 	return &managedKCPConn{Conn: s, stop: stop}, nil
 }
 

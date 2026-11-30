@@ -198,9 +198,15 @@ func scopedPckRules(id string, lo, hi uint16, iface, local, peer string, peerPor
 		}
 		if peer != "" {
 			if r[1] == "PREROUTING" {
-				scope = append(scope, "-s", peer, "--sport", portSpec(peerPort, peerPort))
+				scope = append(scope, "-s", peer)
+				if peerPort != 0 {
+					scope = append(scope, "--sport", portSpec(peerPort, peerPort))
+				}
 			} else {
-				scope = append(scope, "-d", peer, "--dport", portSpec(peerPort, peerPort))
+				scope = append(scope, "-d", peer)
+				if peerPort != 0 {
+					scope = append(scope, "--dport", portSpec(peerPort, peerPort))
+				}
 			}
 		}
 		rules[i] = append(append(append([]string{}, r[:4]...), scope...), r[4:]...)

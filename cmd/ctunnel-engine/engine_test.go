@@ -15,6 +15,7 @@ import (
 	"ctunnel/pkg/catalog"
 	"ctunnel/pkg/crypto"
 	"ctunnel/pkg/dpi"
+	"ctunnel/pkg/tunnel"
 )
 
 func TestSelfTestPasses(t *testing.T) {
@@ -60,6 +61,41 @@ func TestLoadConfigReversePassiveIran(t *testing.T) {
 	}
 	if !cfg.reverse || !cfg.isPassive() {
 		t.Fatalf("expected passive reverse config, got %+v", cfg)
+	}
+}
+
+func TestLoadQUICDatagramConfig(t *testing.T) {
+	tc := catalog.TunnelConfig{
+		Name: "ir-quic", Role: "iran", Method: catalog.MethodQUICDatagram, DirectL4: true,
+		LocalIP: "198.51.100.1", RemoteIP: "203.0.113.2", Port: 3081, Token: catalog.GenerateToken(),
+		QUICObfuscate: true, QUICCongestion: "bbr",
+	}
+	writeAndLoad := func() (config, error) {
+		t.Helper()
+		f := filepath.Join(t.TempDir(), "ir-quic.env")
+		if err := os.WriteFile(f, []byte(tunnel.Env(tc)), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		return loadConfig(f)
+	}
+	if _, err := writeAndLoad(); err != tunnel.ErrStreamPeerIdentityRequired {
+		t.Fatalf("load without mandatory listener fingerprint: %v", err)
+	}
+	tc.StreamTLS, tc.StreamPin = true, catalog.GenerateToken()
+	cfg, err := writeAndLoad()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.reverse || !cfg.streamTLS || cfg.streamPin != tc.StreamPin || !cfg.quicObfuscate || cfg.quicCongestion != "bbr" {
+		t.Fatal("engine did not load the direct mode, pinned TLS, and QUIC options")
+	}
+	tc.StreamPadding = 8
+	if _, err := writeAndLoad(); err == nil {
+		t.Fatal("engine accepted TLS record padding for QUIC")
+	}
+	tc.StreamPadding, tc.QUICCongestion = 0, "cubic"
+	if _, err := writeAndLoad(); err == nil {
+		t.Fatal("engine accepted an unsupported QUIC congestion controller")
 	}
 }
 

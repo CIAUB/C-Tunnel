@@ -14,9 +14,12 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"time"
 
 	"ctunnel/pkg/catalog"
 	"ctunnel/pkg/crypto"
+	"ctunnel/pkg/l4"
+	"ctunnel/pkg/streamtls"
 )
 
 const (
@@ -189,6 +192,16 @@ func Normalize(tc *catalog.TunnelConfig, others []catalog.TunnelConfig) error {
 		return fmt.Errorf("unknown method %q", tc.Method)
 	}
 	tc.Method = m.Name
+	if m.Name == catalog.MethodQUICDatagram {
+		tc.StreamTLS = true
+		congestion, ok := catalog.NormalizeQUICCongestion(tc.QUICCongestion)
+		if !ok {
+			return fmt.Errorf("unknown QUIC congestion control %q (use reno or bbr)", tc.QUICCongestion)
+		}
+		tc.QUICCongestion = congestion
+	} else {
+		tc.QUICObfuscate, tc.QUICCongestion = false, ""
+	}
 
 	if tc.Role != "iran" && tc.Role != "kharej" {
 		return fmt.Errorf("role must be iran or kharej")
@@ -216,6 +229,19 @@ func Normalize(tc *catalog.TunnelConfig, others []catalog.TunnelConfig) error {
 	} else {
 		tc.DirectL4 = false
 	}
+	if tc.FECMode != "" {
+		mode, ok := catalog.NormalizeFECMode(tc.FECMode)
+		if !ok {
+			return fmt.Errorf("unknown FEC mode %q (use fixed or adaptive)", tc.FECMode)
+		}
+		if mode == catalog.FECAdaptive && !tc.SupportsAdaptiveFEC() {
+			return fmt.Errorf("adaptive FEC is unsupported for %s in this mode", tc.Method)
+		}
+		tc.FECMode = mode
+	}
+	if tc.Method != "faketcp" && (tc.FakeTCPHandshake || tc.FakeTCPRSTGuard != nil) {
+		return fmt.Errorf("FakeTCP handshake and RST guard settings require faketcp")
+	}
 	noIface := m.L4() || (tc.NoInterface && m.SupportsNoInterface())
 	if strings.TrimSpace(tc.Profile) == "" {
 		tc.Profile = catalog.EffectiveProfile(*tc)
@@ -235,6 +261,9 @@ func Normalize(tc *catalog.TunnelConfig, others []catalog.TunnelConfig) error {
 		tc.Carrier = tc.Profile == catalog.ProfileTurbo || tc.Profile == catalog.ProfileHyper
 	} else if tc.Carrier && (m.Crypt() || m.Name == "wireguard" || m.L4() || m.IPv6Underlay || tc.Profile == catalog.ProfileEco || tc.Profile == catalog.ProfileAuto) {
 		tc.Carrier = false
+	}
+	if err := normalizeStreamTLS(tc); err != nil {
+		return err
 	}
 	if tc.Reverse && m.IPv6Underlay {
 		return fmt.Errorf("%s needs an IPv6 path; REVERSE mode works with the IPv4 methods (gre, ipip, xgre, stealth-tcp...)", m.Name)
@@ -488,9 +517,42 @@ func usesCarrier6(method string) bool {
 
 // MikroTik returns RouterOS commands for a MikroTik peer, or "" if not supported.
 func MikroTik(tc catalog.TunnelConfig) string {
+	if tc.StreamTLS {
+		return ""
+	}
 	peerPriv, _ := WireGuardKeys(tc.Token, catalog.PeerRole(tc.Role))
 	_, localPub := WireGuardKeys(tc.Token, tc.Role)
 	return catalog.MikroTikCommands(tc, peerPriv, localPub)
+}
+
+func normalizeStreamTLS(tc *catalog.TunnelConfig) error {
+	if !tc.StreamTLS {
+		tc.StreamPin, tc.StreamEdge = "", ""
+		tc.StreamPadding, tc.StreamJitterMS = 0, 0
+		return nil
+	}
+	if !tc.SupportsStreamTLS() {
+		return fmt.Errorf("protected stream requires TCP, WS, WSS, or a TUN TCP/WS carrier")
+	}
+	tc.StreamPin = strings.ToLower(strings.TrimSpace(tc.StreamPin))
+	if tc.StreamPin != "" && !streamtls.ValidPin(tc.StreamPin) {
+		return fmt.Errorf("listener fingerprint must be a 64-character SHA-256 hex string")
+	}
+	if tc.Method == catalog.MethodQUICDatagram && (tc.StreamPadding != 0 || tc.StreamJitterMS != 0 || strings.TrimSpace(tc.StreamEdge) != "") {
+		return fmt.Errorf("QUIC DATAGRAM does not support TLS record padding, handshake jitter, or a WSS proxy")
+	}
+	if tc.StreamPadding < 0 || tc.StreamPadding > streamtls.MaxPadding {
+		return fmt.Errorf("protected stream padding must be 0-%d bytes", streamtls.MaxPadding)
+	}
+	maxJitter := int(streamtls.MaxJitter / time.Millisecond)
+	if tc.StreamJitterMS < 0 || tc.StreamJitterMS > maxJitter {
+		return fmt.Errorf("protected stream handshake jitter must be 0-%d ms", maxJitter)
+	}
+	tc.StreamEdge = strings.TrimSpace(tc.StreamEdge)
+	if tc.StreamEdge != "" && ((tc.Method != "wss" && tc.Method != "wssmux") || !l4.ValidStreamEdge(tc.StreamEdge)) {
+		return fmt.Errorf("protected stream edge requires WSS and a DNS host with an optional port")
+	}
+	return nil
 }
 
 func defaultPort(m catalog.MethodSpec, index int) int {

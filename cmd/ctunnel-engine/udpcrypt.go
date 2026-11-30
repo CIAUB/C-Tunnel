@@ -22,16 +22,17 @@ const (
 )
 
 type udpTunnel struct {
-	cfg    config
-	conn   *net.UDPConn // the UDP socket, for the per-packet path and wg-stealth's junk
-	tx, rx *crypto.FastAEAD
-	framer framer
-	peer   atomic.Pointer[net.UDPAddr]
-	peerAP atomic.Pointer[netip.AddrPort]
-	fec    bool
-	gaming bool
-	dup    bool
-	dedup  dupFilter
+	cfg         config
+	conn        *net.UDPConn // the UDP socket, for the per-packet path and wg-stealth's junk
+	tx, rx      *crypto.FastAEAD
+	framer      framer
+	peer        atomic.Pointer[net.UDPAddr]
+	peerAP      atomic.Pointer[netip.AddrPort]
+	fec         bool
+	adaptiveFEC *udpAdaptiveFEC
+	gaming      bool
+	dup         bool
+	dedup       dupFilter
 	// offload is true when the TUN device does TSO/GRO with virtio_net_hdr
 	// (offload.go); only the batched path uses it.
 	offload bool
@@ -82,11 +83,17 @@ func runUDPCrypt(cfg config) error {
 	}
 	peerRole := catalog.PeerRole(cfg.role)
 	var err error
+	txLabel, rxLabel := cfg.role+">"+peerRole, peerRole+">"+cfg.role
+	if t.fec && cfg.fecMode == catalog.FECAdaptive {
+		t.adaptiveFEC = &udpAdaptiveFEC{epoch: uint64(time.Now().UnixNano())}
+		txLabel += "|adaptive-fec-v1"
+		rxLabel += "|adaptive-fec-v1"
+	}
 	// Each direction has its own key, so the two peers never share a nonce space.
-	if t.tx, err = crypto.NewFastAEAD(cfg.secret, cfg.role+">"+peerRole); err != nil {
+	if t.tx, err = crypto.NewFastAEAD(cfg.secret, txLabel); err != nil {
 		return err
 	}
-	if t.rx, err = crypto.NewFastAEAD(cfg.secret, peerRole+">"+cfg.role); err != nil {
+	if t.rx, err = crypto.NewFastAEAD(cfg.secret, rxLabel); err != nil {
 		return err
 	}
 	// The dialer sends first; the listener learns it from what arrives. The
@@ -197,6 +204,9 @@ func (t *udpTunnel) openCarriers(dialer bool) (func(), error) {
 // deviceToNet seals packets read from the TUN device and sends them to the peer.
 // Header room is reserved in front of the ciphertext so nothing is copied or allocated.
 func (t *udpTunnel) deviceToNet(dev *os.File) error {
+	if t.adaptiveFEC != nil {
+		return t.adaptiveDeviceToNet(dev)
+	}
 	hlen := t.framer.HeaderLen()
 	pkt := make([]byte, maxPacket)
 	out := make([]byte, hlen+maxPacket+512)
@@ -392,13 +402,21 @@ func (t *udpTunnel) keepalive() {
 	}
 	for {
 		if peer := t.peer.Load(); peer != nil {
-			ct := t.tx.Seal(out[hlen:hlen], nil, t.cfg.padding)
-			if t.fec {
-				dpi.PutRUDPHeader(out[:8], 0, dpi.ShardData0, len(ct))
+			var wire []byte
+			if a := t.adaptiveFEC; a != nil {
+				var control [adaptiveFECEpochSize]byte
+				putAdaptiveFECEpoch(control[:], a.epoch)
+				wire = t.sealAdaptiveFEC(out, control[:], 0, dpi.ShardData0)
 			} else {
-				t.framer.PutHeader(out[:hlen], len(ct))
+				ct := t.tx.Seal(out[hlen:hlen], nil, t.cfg.padding)
+				if t.fec {
+					dpi.PutRUDPHeader(out[:8], 0, dpi.ShardData0, len(ct))
+				} else {
+					t.framer.PutHeader(out[:hlen], len(ct))
+				}
+				wire = out[:hlen+len(ct)]
 			}
-			if err := c.send([][]byte{out[:hlen+len(ct)]}, addrPort(peer)); errors.Is(err, net.ErrClosed) {
+			if err := c.send([][]byte{wire}, addrPort(peer)); errors.Is(err, net.ErrClosed) {
 				return
 			}
 		}
@@ -410,6 +428,7 @@ func (t *udpTunnel) netToDevice(dev *os.File) error {
 	buf := make([]byte, maxPacket)
 	plainBuf := make([]byte, maxPacket)
 	var dec dpi.FECDecoder
+	write := func(p []byte) { _, _ = dev.Write(p) }
 	for {
 		n, src, err := t.conn.ReadFromUDPAddrPort(buf)
 		if err != nil {
@@ -419,6 +438,10 @@ func (t *udpTunnel) netToDevice(dev *os.File) error {
 			continue
 		}
 		wire := buf[:n]
+		if t.adaptiveFEC != nil {
+			t.receiveAdaptiveFEC(wire, src, plainBuf, write)
+			continue
+		}
 		if !t.fec {
 			if t.dup {
 				if df, ok := t.framer.(*dpi.Framer); ok {
@@ -468,11 +491,15 @@ func (t *udpTunnel) open(ct []byte, src netip.AddrPort, plainBuf []byte) []byte 
 	if err != nil {
 		return nil
 	}
+	t.followPeer(src)
+	return plain
+}
+
+func (t *udpTunnel) followPeer(src netip.AddrPort) {
 	src = netip.AddrPortFrom(src.Addr().Unmap(), src.Port())
 	cur, hasCur := t.loadPeerAP()
 	if src.IsValid() && (!hasCur || cur != src) {
 		log.Printf("peer address active: %s", src)
 		t.storePeer(src)
 	}
-	return plain
 }

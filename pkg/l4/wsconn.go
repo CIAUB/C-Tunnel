@@ -76,18 +76,22 @@ func (w *wsConn) CloseWrite() error {
 }
 
 func (w *wsConn) Close() error {
-	w.wmu.Lock()
 	_ = w.c.WriteControl(websocket.CloseMessage, websocket.FormatCloseMessage(websocket.CloseNormalClosure, ""), time.Now().Add(time.Second))
-	w.wmu.Unlock()
 	return w.c.Close()
 }
+
+func (w *wsConn) UnderlyingConn() net.Conn { return w.c.UnderlyingConn() }
 
 func (w *wsConn) LocalAddr() net.Addr  { return w.c.LocalAddr() }
 func (w *wsConn) RemoteAddr() net.Addr { return w.c.RemoteAddr() }
 
 func (w *wsConn) SetDeadline(t time.Time) error {
 	_ = w.c.SetReadDeadline(t)
+	return w.SetWriteDeadline(t)
+}
+func (w *wsConn) SetReadDeadline(t time.Time) error { return w.c.SetReadDeadline(t) }
+func (w *wsConn) SetWriteDeadline(t time.Time) error {
+	w.wmu.Lock()
+	defer w.wmu.Unlock()
 	return w.c.SetWriteDeadline(t)
 }
-func (w *wsConn) SetReadDeadline(t time.Time) error  { return w.c.SetReadDeadline(t) }
-func (w *wsConn) SetWriteDeadline(t time.Time) error { return w.c.SetWriteDeadline(t) }
