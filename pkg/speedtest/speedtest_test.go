@@ -173,7 +173,9 @@ func TestCarrierMethodPayloads(t *testing.T) {
 			if got := CarrierPayloadRTT(context.Background(), addr, prefix, 2, time.Millisecond); len(got) != 2 {
 				t.Fatalf("echo count %d", len(got))
 			}
-			d, u, err := MeasureCarrierPayload(context.Background(), addr, prefix, 20*time.Millisecond, 100*time.Millisecond)
+			// Match the connection test window so a brief scheduling delay
+			// between receiver ACKs does not consume the entire sample.
+			d, u, err := MeasureCarrierPayload(t.Context(), addr, prefix, 200*time.Millisecond, 800*time.Millisecond)
 			if err != nil || d <= 0 || u <= 0 {
 				t.Fatalf("speed %g/%g: %v", d, u, err)
 			}
