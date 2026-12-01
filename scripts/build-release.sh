@@ -60,7 +60,7 @@ make_offline_bundle() {
     stage="$(mktemp -d)"
     bundle_dir="${stage}/ctunnel-offline"
     mkdir -p "${bundle_dir}"
-    cp dist/ctunnel-kernel.sh dist/*.service dist/install.sh "${bundle_dir}/"
+    cp dist/ctunnel-kernel.sh dist/*.service dist/install.sh LICENSE NOTICE "${bundle_dir}/"
     local a
     for a in "$@"; do
         cp "dist/ctunnel-linux-${a}" "dist/ctunnel-engine-linux-${a}" "${bundle_dir}/"
@@ -79,7 +79,7 @@ Install and immediately connect a tunnel from a setup link:
 The built-in proxy is configured from Manage > Built-in Proxy on the exit server.
 Upgrade both peers before reconnecting a WS/WSS tunnel with Stream encryption enabled.
 EOF
-    (cd "${bundle_dir}" && sha256sum ctunnel-linux-* ctunnel-engine-linux-* ctunnel-kernel.sh ./*.service install.sh OFFLINE.txt | sed 's#  \./#  #' > SHA256SUMS)
+    (cd "${bundle_dir}" && sha256sum ctunnel-linux-* ctunnel-engine-linux-* ctunnel-kernel.sh ./*.service install.sh OFFLINE.txt LICENSE NOTICE | sed 's#  \./#  #' > SHA256SUMS)
     pack_zip "${stage}" "${PWD}/dist/${zip_name}"
     if [[ -n "${tgz_name}" ]]; then
         tar -C "${stage}" -czf "${PWD}/dist/${tgz_name}" ctunnel-offline
