@@ -4,15 +4,15 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="dark light">
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%230a0a0a'/%3E%3Cpath d='M9 23V16a7 7 0 0 1 14 0v7M13 23V16a3 3 0 0 1 6 0v7' fill='none' stroke='%23fafafa' stroke-width='2.4' stroke-linecap='round'/%3E%3C/svg%3E">
+<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20width%3D%2264%22%20height%3D%2264%22%20viewBox%3D%220%200%2064%2064%22%20color%3D%22%23183C39%22%20fill%3D%22currentColor%22%20role%3D%22img%22%20aria-labelledby%3D%22name%22%3E%0A%20%20%3Ctitle%20id%3D%22name%22%3EC-Tunnel%20%C2%B7%20%D8%AA%D8%A7%D8%AE%D9%88%D8%B1%D8%AF%DA%AF%DB%8C%3C%2Ftitle%3E%0A%20%20%3Cstyle%3E%40media%20%28prefers-color-scheme%3A%20dark%29%20%7B%20svg%20%7B%20color%3A%20%23B4EEE0%3B%20%7D%20%7D%3C%2Fstyle%3E%0A%20%20%3Cpath%20d%3D%22M5%2018%2032%203%2058%2017%2043%2025%2032%2019%2019%2026Z%22%2F%3E%0A%20%20%3Cpath%20d%3D%22M5%2023%2019%2031%2019%2038%2032%2045%2047%2037%2060%2045%2032%2061%205%2046Z%22%2F%3E%0A%3C%2Fsvg%3E">
 <title>C-Tunnel</title>
 <style>
 /* Layout, meters, dock and tunnel cards follow BackPack's web panel
    (internal/webui/panel) by Amin Mohammadi (AminMGMT), AGPL-3.0 — see NOTICE. */
-:root{--ac:var(--tx);--ac-tx:var(--bg);--tint:0%;--ok:#22c55e;--wr:#f59e0b;--er:#ef4444;--spring:cubic-bezier(.32,.72,0,1);--r:9px;--r-lg:14px;--sans:-apple-system,BlinkMacSystemFont,"SF Pro Text","Segoe UI",system-ui,sans-serif;--mono:ui-monospace,"SF Mono","Cascadia Mono",Consolas,monospace}
-:root,:root[data-theme=dark]{color-scheme:dark;--bg:#191c1f;--s1:#212529;--s2:#272c30;--s3:#32383d;--ln:#383f44;--ln2:#535d64;--ln3:#86939c;--tx:#f2f5f6;--tx2:#dce3e6;--mu:#b0bbc0;--dim:#9aa7ae;--ok:#65d6ac;--wr:#f0bd70;--er:#ff9c97;--field:#1a1e21;--sunk:rgba(237,245,248,.06);--lift:0 16px 48px rgba(8,12,14,.34);--wash:.04}
-:root[data-theme=light]{color-scheme:light;--bg:#f3f5f5;--s1:#fff;--s2:#f6f8f8;--s3:#e8eeee;--ln:#d4dddc;--ln2:#acb9b9;--ln3:#788787;--tx:#192423;--tx2:#354341;--mu:#536360;--dim:#5d6c69;--ok:#087653;--wr:#855708;--er:#aa3531;--field:#fff;--sunk:rgba(32,56,53,.05);--lift:0 16px 48px rgba(26,42,40,.14);--wash:.035}
-@media(prefers-color-scheme:light){:root[data-theme=auto]{color-scheme:light;--bg:#f3f5f5;--s1:#fff;--s2:#f6f8f8;--s3:#e8eeee;--ln:#d4dddc;--ln2:#acb9b9;--ln3:#788787;--tx:#192423;--tx2:#354341;--mu:#536360;--dim:#5d6c69;--ok:#087653;--wr:#855708;--er:#aa3531;--field:#fff;--sunk:rgba(32,56,53,.05);--lift:0 16px 48px rgba(26,42,40,.14);--wash:.035}}
+:root{--ac:var(--tx);--ac-tx:var(--bg);--tint:0%;--ok:#22c55e;--wr:#f59e0b;--er:#ef4444;--spring:cubic-bezier(.32,.72,0,1);--r:11px;--r-lg:18px;--fa:"Vazirmatn","Geeza Pro","Noto Sans Arabic",Tahoma,sans-serif;--sans:-apple-system,BlinkMacSystemFont,"SF Pro Display","Segoe UI",system-ui,var(--fa);--mono:ui-monospace,"SF Mono","Cascadia Mono",Consolas,monospace}
+:root,:root[data-theme=dark]{color-scheme:dark;--bg:#181a1e;--s1:#23262b;--s2:#2b2e34;--s3:#353941;--ln:#393d45;--ln2:#535963;--ln3:#9097a4;--focus:#87bafa;--rim:rgba(255,255,255,.075);--edge-shadow:rgba(0,0,0,.22);--scrim:rgba(12,14,18,.5);--tx:#f2f5f6;--tx2:#dce3e6;--mu:#b0bbc0;--dim:#9aa7ae;--ok:#65d6ac;--wr:#f0bd70;--er:#ff9c97;--field:#1a1e21;--sunk:rgba(237,245,248,.06);--lift:0 16px 48px rgba(8,12,14,.34);--wash:.04}
+:root[data-theme=light]{color-scheme:light;--bg:#f2f3f6;--s1:#fff;--s2:#f7f8fa;--s3:#e7e9ee;--ln:#d8dbe2;--ln2:#b3b8c1;--ln3:#787e89;--tx:#20232a;--tx2:#374051;--mu:#555e6c;--dim:#606875;--focus:#175fb7;--rim:rgba(255,255,255,.85);--edge-shadow:rgba(31,40,57,.10);--scrim:rgba(43,49,61,.28);--ok:#087653;--wr:#855708;--er:#aa3531;--field:#fff;--sunk:rgba(32,56,53,.05);--lift:0 16px 48px rgba(26,42,40,.14);--wash:.035}
+@media(prefers-color-scheme:light){:root[data-theme=auto]{color-scheme:light;--bg:#f2f3f6;--s1:#fff;--s2:#f7f8fa;--s3:#e7e9ee;--ln:#d8dbe2;--ln2:#b3b8c1;--ln3:#787e89;--tx:#20232a;--tx2:#374051;--mu:#555e6c;--dim:#606875;--focus:#175fb7;--rim:rgba(255,255,255,.85);--edge-shadow:rgba(31,40,57,.10);--scrim:rgba(43,49,61,.28);--ok:#087653;--wr:#855708;--er:#aa3531;--field:#fff;--sunk:rgba(32,56,53,.05);--lift:0 16px 48px rgba(26,42,40,.14);--wash:.035}}
 /* colour themes: an accent on top of the light/dark mode */
 :root[data-accent=ocean]{--ac:#60a5fa;--ac-tx:#06101f;--tint:7%}:root[data-accent=emerald]{--ac:#34d399;--ac-tx:#03140d;--tint:7%}:root[data-accent=violet]{--ac:#a78bfa;--ac-tx:#10082a;--tint:7%}:root[data-accent=amber]{--ac:#fb923c;--ac-tx:#1c0c02;--tint:7%}:root[data-accent=rose]{--ac:#f472b6;--ac-tx:#22061a;--tint:7%}:root[data-accent=red]{--ac:#f87171;--ac-tx:#220404;--tint:7%}
 :root[data-theme=light][data-accent=ocean]{--ac:#2563eb;--ac-tx:#fff;--tint:5%}:root[data-theme=light][data-accent=emerald]{--ac:#047857;--ac-tx:#fff;--tint:5%}:root[data-theme=light][data-accent=violet]{--ac:#7c3aed;--ac-tx:#fff;--tint:5%}:root[data-theme=light][data-accent=amber]{--ac:#c2410c;--ac-tx:#fff;--tint:5%}:root[data-theme=light][data-accent=rose]{--ac:#be185d;--ac-tx:#fff;--tint:5%}:root[data-theme=light][data-accent=red]{--ac:#dc2626;--ac-tx:#fff;--tint:5%}
@@ -21,17 +21,18 @@
 html{-webkit-text-size-adjust:100%}
 body{min-height:100dvh;background:color-mix(in srgb,var(--ac) var(--tint),var(--bg));color:var(--tx);font:14px/1.5 var(--sans);-webkit-font-smoothing:antialiased}
 button,input,select,textarea{font:inherit;color:inherit}
+.icon-library{position:absolute;pointer-events:none}
 svg{fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}
 a{color:inherit}
 code,.mono{font-family:var(--mono)}
 .num{font-variant-numeric:tabular-nums}
 code{font-size:.92em;padding:1px 5px;border-radius:5px;background:var(--sunk)}
 .sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
-:focus-visible{outline:2px solid var(--ac);outline-offset:3px}
+:focus-visible{outline:2px solid var(--focus);outline-offset:3px}
 
-.btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:40px;padding:0 15px;border-radius:12px;border:1px solid var(--ln2);background:var(--s2);font-size:13px;font-weight:600;cursor:pointer;text-decoration:none;white-space:nowrap;transition:background-color .15s,border-color .15s,opacity .15s}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:40px;padding:0 15px;border-radius:12px;border:1px solid var(--ln2);background:var(--s2);font-size:13px;font-weight:600;cursor:pointer;text-decoration:none;white-space:nowrap;transition:background-color .16s ease-out,border-color .16s ease-out,opacity .16s ease-out,transform .12s ease-out}
 .btn:hover{background:var(--s3);border-color:var(--ln3)}
-.btn:active{transform:scale(.975)}
+.btn:active{transform:translateY(1px)}
 .btn:disabled{opacity:.45;cursor:not-allowed;transform:none}
 .btn svg{width:16px;height:16px;flex:none}
 .btn.primary{background:var(--ac);color:var(--ac-tx);border-color:var(--ac)}
@@ -59,14 +60,14 @@ code{font-size:.92em;padding:1px 5px;border-radius:5px;background:var(--sunk)}
 .boot-screen{min-height:100dvh;display:grid;place-content:center;justify-items:center;gap:10px;padding:32px;text-align:center;animation:fade-in .2s ease-out}
 .boot-mark{position:relative;width:54px;height:54px;display:grid;place-items:center;margin-bottom:4px}
 .boot-ring{position:absolute;inset:-4px;border-radius:16px;border:2px solid var(--ac);animation:pulse-ring 1.5s cubic-bezier(.22,1,.36,1) infinite}
-.boot-mark .logo{width:46px;height:46px;border-radius:13px}
+.boot-mark .logo,.boot-mark .logo svg{width:46px;height:46px}
 .boot-screen b{font-size:16px;letter-spacing:-.01em}
 .boot-screen span{font-size:12px;color:var(--mu)}
 .view-in{animation:fade-in .18s var(--spring)}
 
 label{display:block;margin-bottom:6px;font-size:12px;font-weight:600;color:var(--tx2)}
 input,select,textarea{width:100%;min-height:42px;padding:9px 12px;background:var(--field);border:1px solid var(--ln2);border-radius:11px}
-input:focus,select:focus,textarea:focus{outline:2px solid var(--ln3);outline-offset:1px}
+input:focus,select:focus,textarea:focus{outline:2px solid var(--focus);outline-offset:1px}
 input[aria-invalid=true]{border-color:var(--er)}
 textarea{resize:vertical}
 input[type=file]{padding:8px}
@@ -86,17 +87,40 @@ input[type=file]{padding:8px}
 button.chip{cursor:pointer}
 
 .mt6{margin-top:6px}.mt8{margin-top:8px}
-.gate{min-height:100dvh;display:grid;place-items:center;padding:24px}
-.gate form{width:100%;max-width:380px;padding:30px;display:grid;gap:20px;box-shadow:var(--lift)}
-.gate h1{font-size:20px;letter-spacing:-.02em}
-.gate p{color:var(--mu);font-size:13px}
+.gate{
+  min-height:100dvh;display:grid;place-items:center;position:relative;isolation:isolate;overflow:hidden;
+  padding:clamp(16px,5vw,48px);background:radial-gradient(ellipse at 28% 12%,color-mix(in srgb,var(--focus) 11%,var(--bg)),var(--bg) 70%);
+}
+.gate::before{
+  content:"";position:absolute;z-index:-1;pointer-events:none;width:clamp(280px,62vw,930px);aspect-ratio:1.16;
+  inset-inline-start:48%;top:42%;transform:rotate(-22deg);border-radius:50% 50% 4% 4%;
+  border:1px solid color-mix(in srgb,var(--ln3) 25%,transparent);
+  box-shadow:0 0 0 23px var(--sunk),0 0 0 24px color-mix(in srgb,var(--ln3) 15%,transparent);
+}
+.gate form{
+  width:min(100%,420px);padding:clamp(22px,4vw,36px);display:grid;gap:22px;border-radius:24px;
+  box-shadow:inset 0 1px 0 var(--rim),0 2px 5px var(--edge-shadow),0 24px 60px -24px var(--edge-shadow);
+}
+.gate .brand{gap:10px;margin:0}.gate .brand strong{font-size:15px;letter-spacing:-.025em}
+.gate .logo,.gate .logo svg{width:64px;height:64px}
+.gate .version{margin-inline-start:auto;color:var(--mu);font:12px/1.5 var(--mono);border:1px solid var(--ln);border-radius:999px;padding:2px 9px}
+.gate h1{font-size:clamp(27px,3.4vw,33px);line-height:1.17;letter-spacing:-.045em}
+.gate p{color:var(--mu);font-size:13px;line-height:1.55}.gate h1+p{margin-top:8px}
+.gate input,.gate .btn{min-height:46px;border-radius:11px}.gate .btn{width:100%}
+.gate .form-error{color:var(--er);background:color-mix(in srgb,var(--er) 6%,var(--s1))}
+.gate .session-note{display:flex;gap:8px;align-items:center;border-top:1px solid var(--ln);padding-top:15px;font-size:12px}
+.session-note svg{width:15px;height:15px;flex:none;color:var(--tx2)}
+.gate .btn[aria-busy=true]{opacity:1}.gate .btn[aria-busy=true] span{color:var(--ac-tx)}.gate .btn[aria-busy=true]::after{position:static;width:12px;height:12px}
+@media(prefers-reduced-transparency:reduce){.gate::before{display:none}}
 
 .shell{max-width:1100px;margin:auto;padding:0 24px 56px;display:grid;gap:22px}
 .shell>*,.brand>div{min-width:0}
-.top{display:flex;align-items:center;gap:12px;min-height:66px;border-bottom:1px solid var(--ln);position:sticky;top:0;z-index:30;background:color-mix(in srgb,var(--bg) 88%,transparent);-webkit-backdrop-filter:blur(14px);backdrop-filter:blur(14px);margin:0 -24px;padding:10px 24px}
+.top{display:flex;align-items:center;gap:12px;min-height:66px;border-bottom:1px solid var(--ln);position:sticky;top:0;z-index:30;background:var(--bg);margin:0 -24px;padding:10px 24px}
 .brand{display:flex;align-items:center;gap:11px;min-width:0;margin-right:auto}
-.logo{width:34px;height:34px;flex:none;border-radius:10px;background:var(--ac);color:var(--ac-tx);display:grid;place-items:center}
-.logo svg{width:20px;height:20px}
+.logo{width:34px;height:34px;flex:none;display:grid;place-items:center;color:#b4eee0}
+:root[data-theme=light] .logo{color:#183c39}
+@media(prefers-color-scheme:light){:root[data-theme=auto] .logo{color:#183c39}}
+.logo svg{width:32px;height:32px}
 .brand b{display:block;font-size:15px;line-height:1.2;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .brand span{display:block;font-size:12px;color:var(--mu);line-height:1.2}
 .update-pill{white-space:nowrap;min-height:34px;padding:0 12px;border:1px solid color-mix(in srgb,var(--wr) 45%,transparent);background:color-mix(in srgb,var(--wr) 8%,transparent);color:var(--wr);border-radius:999px;font-size:12px;font-weight:600;cursor:pointer}
@@ -111,7 +135,7 @@ button.chip{cursor:pointer}
 .m-head small{font-size:12px;color:var(--mu);font-weight:600}
 .m-head span{font-size:12px;color:var(--mu);margin-left:8px;font-weight:500}
 .bars{display:flex;align-items:flex-end;gap:3px;height:34px;padding-top:8px;border-top:1px dashed var(--ln2)}
-.bars i{flex:1;min-height:2px;height:2px;border-radius:2px;background:var(--dim);opacity:.55;transition:height .4s var(--spring)}
+.bars i{flex:1;height:26px;border-radius:2px;background:var(--dim);opacity:.55;transform-origin:bottom;transition:transform .4s var(--spring)}
 .bars i:last-child{background:var(--ac);opacity:1}
 .m-sub{font-size:12px;color:var(--mu);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 
@@ -136,11 +160,14 @@ button.chip{cursor:pointer}
 .hero-top .chips{display:flex;gap:6px;flex-wrap:wrap;margin-left:auto}
 .chart{width:100%;height:150px;display:block;stroke:none}
 .chart-line{fill:none;stroke-width:1.8;vector-effect:non-scaling-stroke}
-.chart-line.rx{stroke:var(--ac)}.chart-line.tx{stroke:var(--mu)}
-.chart .area.rx{fill:var(--ac);opacity:.1}.chart .area.tx{fill:var(--mu);opacity:.07}
-.legend{display:flex;gap:14px;font-size:12px;color:var(--mu)}
-.legend span::before{content:"";display:inline-block;width:8px;height:8px;border-radius:2px;margin-right:6px;background:var(--ac)}
-.legend span+span::before{background:var(--mu)}
+.hero,.tun{--download:var(--focus);--upload:var(--wr)}
+.chart-line{stroke-linejoin:round;stroke-linecap:round}
+.chart-line.rx{stroke:var(--download)}.chart-line.tx{stroke:var(--upload);stroke-dasharray:5 3}
+#master-rx-gradient stop{stop-color:var(--download)}#master-tx-gradient stop{stop-color:var(--upload)}
+.legend{display:flex;gap:14px;flex-wrap:wrap;font-size:12px;color:var(--mu)}
+.legend span::before{content:"";display:inline-block;width:14px;border-top:2px solid var(--download);margin-inline-end:5px;vertical-align:middle}
+.legend span+span::before{border-color:var(--upload);border-top-style:dashed}
+.hero .chip:first-child .dot{background:var(--download)}.hero .chip:nth-child(2) .dot{background:var(--upload)}
 .duo{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:16px}
 .tiles{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));overflow:hidden}
 .tile{display:flex;align-items:center;gap:14px;padding:20px;min-height:84px;background:none;border:0;border-bottom:1px solid var(--ln);text-align:left;cursor:pointer;min-width:0;transition:background-color .15s}
@@ -163,7 +190,11 @@ button.chip{cursor:pointer}
 .filters button{min-height:34px;padding:0 12px;border:1px solid var(--ln2);border-radius:999px;background:transparent;color:var(--mu);font-size:12px;font-weight:600;cursor:pointer}
 .filters button:hover{color:var(--tx)}
 .filters button[aria-pressed=true]{background:var(--ac);color:var(--ac-tx);border-color:var(--ac)}
-#t-search{max-width:280px;min-height:36px;margin-left:auto;border-radius:999px}
+#t-segments{display:inline-flex;flex-wrap:nowrap;gap:2px;max-width:100%;padding:3px;border:1px solid var(--ln);border-radius:12px;background:var(--sunk)}
+#t-segments button{min-height:32px;padding:0 clamp(5px,1.3vw,14px);border:1px solid transparent;border-radius:8px}
+#t-segments button[aria-pressed=true]{background:var(--s1);color:var(--tx);border-color:var(--ln2);box-shadow:0 1px 2px var(--edge-shadow)}
+#t-extra-filter{width:auto;max-width:100%;min-height:38px;border-radius:11px;background-color:var(--s2);font-size:12px}
+#t-search{max-width:280px;min-height:38px;margin-inline-start:auto;border-radius:999px}
 .tunnels{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,360px),1fr));gap:16px}
 .empty{grid-column:1/-1;padding:56px 24px;text-align:center;color:var(--mu);border:1px dashed var(--ln2);border-radius:var(--r-lg);background:var(--s1)}
 .empty b{display:block;color:var(--tx);font-size:15px;margin-bottom:6px}
@@ -174,13 +205,6 @@ button.chip{cursor:pointer}
 .tun.st-bad{border-color:color-mix(in srgb,var(--er) 30%,transparent)}
 .tun.st-off{opacity:.8}
 .tun .wash{position:absolute;inset:0;pointer-events:none;background:linear-gradient(to left,color-mix(in srgb,var(--mc) calc(var(--wash)*100%),transparent),transparent 70%)}
-.tun .field{position:relative;height:84px;margin:auto -20px -16px;border-top:1px dashed var(--ln)}
-.tun .grid{position:absolute;inset:0;opacity:.12;background-image:radial-gradient(var(--tx) 1px,transparent 1px);background-size:14px 14px;-webkit-mask-image:linear-gradient(to right,transparent,#000 40%);mask-image:linear-gradient(to right,transparent,#000 40%)}
-.tun .spark{position:absolute;inset:6px 0 0;width:100%;height:calc(100% - 6px);stroke:none}
-.tun .spark .line{fill:none;stroke-width:1.8;vector-effect:non-scaling-stroke}
-.tun .spark .down{stroke:var(--mc)}.tun .spark .up{stroke:color-mix(in srgb,var(--mc) 40%,var(--mu));stroke-dasharray:3 3}
-.tun .spark .fill{fill:var(--mc);opacity:.13}
-.rates .dn b{color:var(--tx)}.rates i{display:inline-block;width:14px;height:2px;margin-right:6px;transform:translateY(-4px);background:var(--mc)}.rates .upr i{background:repeating-linear-gradient(90deg,color-mix(in srgb,var(--mc) 40%,var(--mu)) 0 3px,transparent 3px 6px)}
 .tun .inner{position:relative;flex:1;display:flex;flex-direction:column;gap:14px;padding:18px 20px 16px}
 .tun-top{display:flex;align-items:flex-start;gap:10px}
 .tun-top>div{min-width:0;flex:1}
@@ -188,17 +212,34 @@ button.chip{cursor:pointer}
 .tun .meth{font-size:12px;color:var(--mu);overflow-wrap:anywhere}
 .state{display:inline-flex;align-items:center;gap:6px;flex:none;padding:3px 10px;border:1px solid var(--ln2);border-radius:999px;font-size:12px;font-weight:600;color:var(--tx2);background:var(--s1)}
 .state::before{content:"";width:7px;height:7px;border-radius:50%;background:var(--mc)}
-.rates{display:flex;gap:18px;flex-wrap:wrap}
-.rates div{display:flex;align-items:baseline;gap:4px}
+.rates{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
+.rates>div{display:grid;justify-items:start}
+.rates [data-traffic]::before{content:"";display:inline-block;vertical-align:middle;width:14px;margin-inline-end:5px;border-top:2px solid var(--download)}
+.rates [data-traffic="upload"]::before{border-color:var(--upload);border-top-style:dashed}
+.rate-value{display:inline-flex;align-items:baseline;gap:3px;white-space:nowrap}
+.tunnel-traffic{margin:0}
+.tunnel-traffic-peak{display:block;text-align:end;color:var(--mu);font-size:11px;font-variant-numeric:tabular-nums}
+.tunnel-traffic-chart{display:block;width:100%;height:56px;border-bottom:1px solid var(--ln)}
+.tun:focus-within{border-color:color-mix(in srgb,var(--focus) 55%,var(--ln));box-shadow:0 0 0 3px color-mix(in srgb,var(--focus) 14%,transparent)}
+.tun:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
+.tun .kv{grid-template-columns:repeat(2,minmax(0,1fr));gap:0}
+.tun .kv>div{min-width:0;padding:8px 0;border-top:1px solid var(--ln)}
+.tun .kv>div:nth-child(even){border-inline-start:1px solid var(--ln);padding-inline-start:12px}
+.tun .kv>div:nth-child(odd){padding-inline-end:12px}
+.tun .kv .k{margin-bottom:3px;font-size:12px}
+.tun .band{margin-top:auto}
+@container tun (max-width:420px){.tun .band{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:4px}.tun .band .btn{width:100%;padding:0}.tun .band .lbl{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}.tun .band .end{grid-column:7}}
 .rates b{font-size:22px;letter-spacing:-.03em;font-variant-numeric:tabular-nums}
 .rates small{font-size:12px;color:var(--mu)}
+.traffic-totals{display:grid;gap:2px}.traffic-totals>span{display:flex;align-items:baseline;flex-wrap:wrap;column-gap:5px}.traffic-totals small{color:var(--mu);font:12px/1.5 var(--sans)}
+[data-traffic]{white-space:nowrap;unicode-bidi:isolate}
 .kv{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px 16px}
 .kv .k{font-size:11px;color:var(--mu);font-weight:600}
 .kv .v{font:12px/1.5 var(--mono);overflow-wrap:anywhere}
 .band{position:relative;display:flex;align-items:center;gap:6px;flex-wrap:wrap;padding:9px 12px;border-top:1px solid var(--ln);background:color-mix(in srgb,var(--s1) 94%,transparent)}
 .band .end{margin-left:auto}
 .tun{container:tun/inline-size}
-@container tun (max-width:520px){.band .btn.compact .lbl{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}.band .btn.compact{width:34px;padding:0}}
+@container tun (max-width:600px){.band .btn.compact .lbl{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}.band .btn.compact{width:34px;padding:0}}
 @container tun (max-width:330px){.band .btn .lbl{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}.band .btn{width:34px;padding:0}}
 
 .mgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,340px),1fr));gap:16px}
@@ -212,9 +253,9 @@ button.chip{cursor:pointer}
 .mcard .acts{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
 
 .testcard{padding:22px;display:grid;gap:18px}
-.seg{display:inline-flex;padding:3px;border:1px solid var(--ln2);border-radius:13px;background:var(--field)}
-.seg button{min-height:34px;padding:0 14px;border:0;border-radius:10px;background:transparent;color:var(--mu);font-size:12px;font-weight:600;cursor:pointer}
-.seg button[aria-selected=true]{background:var(--ac);color:var(--ac-tx)}
+.seg{display:inline-flex;gap:2px;padding:3px;border:1px solid var(--ln);border-radius:10px;background:var(--s3)}
+.seg button{min-height:34px;padding:0 14px;border:0;border-radius:7px;background:transparent;color:var(--tx2);font-size:12px;font-weight:600;cursor:pointer}
+.seg button[aria-selected=true]{background:var(--s1);color:var(--tx);box-shadow:0 1px 3px var(--edge-shadow),inset 0 1px var(--rim)}
 .test-actions{display:flex;gap:8px;flex-wrap:wrap}
 .test-status{display:grid;gap:14px;padding:16px;border:1px solid var(--ln);border-radius:var(--r);background:var(--s2)}
 .status-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}
@@ -228,16 +269,16 @@ button.chip{cursor:pointer}
 #t-iran-panel{display:grid;gap:16px}
 .table-wrap{overflow:auto;border:1px solid var(--ln);border-radius:var(--r);background:var(--field);max-height:46vh}
 .table-wrap table{width:100%;border-collapse:collapse;font-size:12px;min-width:720px}
-.table-wrap th,.table-wrap td{padding:9px 10px;border-bottom:1px solid var(--ln);text-align:left;white-space:nowrap}
+.table-wrap th,.table-wrap td{padding:9px 10px;border-bottom:1px solid var(--ln);text-align:start;white-space:nowrap}
 .table-wrap th{position:sticky;top:0;background:var(--s2);color:var(--mu);font-size:10px;font-weight:700;text-transform:uppercase;letter-spacing:.08em}
 .table-wrap tr:last-child td{border-bottom:0}
 .badge{display:inline-flex;padding:2px 7px;border:1px solid var(--ln2);border-radius:999px;font:11px/1.5 var(--mono)}
 .badge.ok{color:var(--ok)}.badge.warn{color:var(--wr)}.badge.bad{color:var(--er)}.badge.idle{color:var(--mu)}
-pre.out{background:var(--field);border:1px solid var(--ln);padding:14px;border-radius:var(--r);color:var(--tx2);font:12px/1.7 var(--mono);white-space:pre-wrap;overflow-wrap:anywhere;max-height:40vh;overflow:auto}
+pre.out,button.out{background:var(--field);border:1px solid var(--ln);padding:14px;border-radius:var(--r);color:var(--tx2);font:12px/1.7 var(--mono);white-space:pre-wrap;overflow-wrap:anywhere;max-height:40vh;overflow:auto}
 
 dialog{margin:auto;width:min(580px,calc(100vw - 24px));max-height:calc(100dvh - 32px);overflow:auto;background:var(--s1);color:var(--tx);border:1px solid var(--ln2);border-radius:var(--r-lg);padding:0;box-shadow:var(--lift)}
 dialog.wide{width:min(780px,calc(100vw - 24px))}
-dialog::backdrop{background:rgba(0,0,0,.62);-webkit-backdrop-filter:blur(6px);backdrop-filter:blur(6px)}
+dialog::backdrop{background:var(--scrim)}
 dialog[open]{animation:pop .22s var(--spring)}
 @keyframes pop{from{opacity:0;transform:translateY(8px) scale(.985)}}
 .dbody{padding:22px;display:grid;gap:18px}
@@ -247,7 +288,7 @@ dialog[open]{animation:pop .22s var(--spring)}
 .dhead h3{font-size:18px;letter-spacing:-.02em}
 .dhead p{font-size:12px;color:var(--mu);overflow-wrap:anywhere}
 .dfoot{position:sticky;bottom:0;display:flex;align-items:center;justify-content:flex-end;gap:8px;flex-wrap:wrap;margin:0 -22px -22px;padding:14px 22px;background:var(--s1);border-top:1px solid var(--ln)}
-.dfoot .note{margin-right:auto;font-size:12px;color:var(--mu)}
+.dfoot .note{margin-inline-end:auto;font-size:12px;color:var(--mu)}
 details summary{cursor:pointer;color:var(--mu);font-size:13px;font-weight:600;min-height:32px}
 details[open] summary{margin-bottom:12px}
 .form-error{padding:12px 14px;border:1px solid color-mix(in srgb,var(--er) 50%,transparent);border-radius:12px;color:var(--er);font-size:13px;white-space:pre-wrap}
@@ -256,8 +297,22 @@ details[open] summary{margin-bottom:12px}
 .loghead{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
 .loghead input[type=search]{flex:1;min-width:140px;min-height:36px}
 .loghead select{width:auto;min-height:36px}
-.switch{display:inline-flex;align-items:center;gap:8px;margin:0;font-size:12px;color:var(--tx2);cursor:pointer}
-.switch input{width:16px;min-height:16px;accent-color:var(--ac)}
+.switch{display:inline-flex;align-items:center;gap:9px;min-height:38px;margin:0;font-size:13px;color:var(--tx2);cursor:pointer}
+.switch input[type=checkbox]{
+  appearance:none;display:inline-grid;align-items:center;flex:none;width:33px;height:20px;min-height:20px;
+  margin:0;padding:2px;border:1px solid var(--ln3);border-radius:999px;background:var(--s3);cursor:pointer;
+  transition:background-color .15s ease-out,border-color .15s ease-out;
+}
+.switch input::before{
+  content:"";width:14px;height:14px;border-radius:50%;background:var(--tx2);
+  box-shadow:0 1px 2px var(--edge-shadow);transition:transform .16s ease-out;
+}
+.switch input[type=checkbox]:checked{background:var(--ac);border-color:var(--ac)}
+.switch input:checked::before{background:var(--ac-tx);transform:translateX(13px)}
+.switch input:dir(rtl):checked::before{transform:translateX(-13px)}
+.switch input:disabled{opacity:.5;cursor:not-allowed}
+@media(pointer:coarse){.switch,.seg button{min-height:44px}}
+@media(forced-colors:active){.switch input[type=checkbox]{appearance:auto}.switch input::before{content:none}}
 .tg-events{display:grid;grid-template-columns:1fr;gap:10px;align-items:center}
 .tg-row{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
 .tg-events .tg-time{width:auto;max-width:140px}
@@ -278,7 +333,20 @@ details[open] summary{margin-bottom:12px}
 .hrow .f{grid-column:2;font-size:12px;color:var(--tx2);border-left:2px solid var(--ln3);padding-left:9px;margin-top:4px}
 
 .toast{position:fixed;z-index:100;left:50%;bottom:max(24px,env(safe-area-inset-bottom));transform:translateX(-50%);max-width:min(560px,calc(100vw - 32px));padding:12px 16px;border:1px solid color-mix(in srgb,var(--er) 55%,transparent);border-radius:14px;background:var(--s2);color:var(--tx);box-shadow:var(--lift);font-size:13px}
+@keyframes copied-fade{from{opacity:1}to{opacity:0}}
+@media(prefers-reduced-motion:no-preference){.toast.copied{animation:copied-fade .2s ease-out 2.8s both}}
 .toast.ok{border-color:var(--ln2)}
+.toast{top:auto;right:auto;margin:0;width:max-content;pointer-events:none}
+.toast.copied{border-color:var(--ln2);border-radius:999px;box-shadow:inset 0 1px var(--rim),var(--lift);font-weight:650}
+@supports (backdrop-filter:blur(1px)){@media not (prefers-reduced-transparency:reduce){.toast.copied{background:color-mix(in srgb,var(--s1) 88%,transparent);backdrop-filter:blur(12px)}}}
+.copy-value,.copy-block{font:inherit;color:inherit;text-align:start;cursor:copy}
+.copy-value:not(.port-pill):not(.port-card){background:none;border:0;padding:0;max-width:100%;overflow-wrap:anywhere}
+.copy-value:hover,.copy-block:hover{text-decoration:underline;text-underline-offset:3px}
+.fwd-pills .copy-value{min-height:28px}
+.ip-choice{display:inline-flex;align-items:center;gap:5px}
+button.ip-copy{display:inline-grid;place-items:center;min-width:28px;min-height:28px}
+.ip-copy svg{width:14px;height:14px}
+button.copy-block{display:block;width:100%;direction:ltr;text-align:left}
 .foot-links{display:flex;justify-content:center;gap:10px;align-items:center;color:var(--mu);font-size:12px;flex-wrap:wrap}
 .foot-links a{display:inline-flex;align-items:center;gap:6px;text-decoration:none}
 .foot-links a:hover{color:var(--tx)}
@@ -286,7 +354,6 @@ details[open] summary{margin-bottom:12px}
 /* Overview grid and fixed 252px square Sponsor Space beside the traffic card */
 .ov-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));grid-template-areas:"hero hero" "tiles facts";gap:16px;align-items:stretch}
 .ov-grid>.hero{grid-area:hero;display:flex;flex-direction:column;padding:18px 20px 14px;gap:12px}
-.ov-grid>.hero>.chart{margin-top:auto;height:112px}
 .ov-grid>.ov-sponsor{grid-area:sponsor;display:grid;align-self:start}
 .ov-grid>.ov-sponsor[hidden]{display:none!important}
 .ov-grid>.tiles{grid-area:tiles}
@@ -338,7 +405,7 @@ details[open] summary{margin-bottom:12px}
 .lim-seg button[aria-pressed=true]{background:var(--ac);color:var(--ac-tx);border-color:var(--ac)}
 @media(max-width:640px){.lim-seg{grid-template-columns:repeat(2,minmax(0,1fr))}}
 #t-pick-count{margin-left:auto}
-#t-row-search{max-width:240px;min-height:34px;margin-left:auto;border-radius:999px}
+#t-row-search{max-width:240px;min-height:34px;margin-inline-start:auto;border-radius:999px}
 .totp-sec{border-top:1px dashed var(--ln2);padding-top:10px;display:grid;gap:10px}
 .totp-row{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
 @media(max-width:960px){
@@ -365,14 +432,14 @@ details[open] summary{margin-bottom:12px}
 .tiles .tile{padding:16px;min-height:72px}
 .grid2,.grid3{grid-template-columns:minmax(0,1fr)}
 .status-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
-#t-search{max-width:none;margin-left:0;flex-basis:100%}
+#t-search{max-width:none;margin-inline-start:0;flex-basis:100%}
 .vhead .acts{margin-left:0;width:100%}.vhead .acts .btn{flex:1}
 .kv{max-width:none}
-.dbody{padding:18px}.dfoot{margin:0 -18px -18px;padding:12px 18px}
+.dbody{padding:18px;min-width:0}.dfoot{margin:0 -18px -18px;padding:12px 18px max(12px,env(safe-area-inset-bottom))}
 .testcard{padding:18px}.seg{width:100%}.seg button{flex:1}
 }
 @media(max-width:380px){.tiles{grid-template-columns:minmax(0,1fr)}.tile:nth-child(odd){border-right:0}.tile:nth-last-child(2){border-bottom:1px solid var(--ln)}}
-@media(prefers-reduced-motion:reduce){*,*::after{transition:none!important;animation:none!important}}
+@media(prefers-reduced-motion:reduce){*,*::before,*::after{transition:none!important;animation:none!important}}
 .dial{width:112px;height:112px;flex:none}
 .dial .tick{stroke:var(--ln3);stroke-width:2;stroke-linecap:round}
 .dial .tick.on{stroke:var(--ac);stroke-width:4}
@@ -405,12 +472,11 @@ details[open] summary{margin-bottom:12px}
 .ping-pill.warn{border-color:color-mix(in srgb,var(--wr) 45%,transparent);background:color-mix(in srgb,var(--wr) 9%,var(--s1));color:var(--wr)}.ping-pill.warn .pdot{background:var(--wr)}
 .ping-pill.bad{border-color:color-mix(in srgb,var(--er) 45%,transparent);background:color-mix(in srgb,var(--er) 9%,var(--s1));color:var(--er)}.ping-pill.bad .pdot{background:var(--er)}
 .ping-pill small{color:var(--mu);font-weight:500}
-.tun .spark .rtt{stroke:var(--ok);stroke-width:1.4;opacity:.65}
 .fwd-pills{display:flex;align-items:center;gap:5px;flex-wrap:wrap}
 .port-pill{display:inline-flex;align-items:center;gap:4px;padding:1px 7px;border:1px solid var(--ln2);border-radius:7px;background:var(--s2);font:600 11px/1.5 var(--mono);color:var(--tx2);white-space:nowrap}
-.port-more{cursor:pointer;border-color:color-mix(in srgb,var(--ac) 40%,var(--ln2));background:color-mix(in srgb,var(--ac) 8%,var(--s2));color:var(--tx);transition:background-color .15s,border-color .15s}
+.port-more{min-height:28px;min-width:36px;touch-action:manipulation;cursor:pointer;border-color:color-mix(in srgb,var(--ac) 40%,var(--ln2));background:color-mix(in srgb,var(--ac) 8%,var(--s2));color:var(--tx);transition:background-color .15s,border-color .15s}
 .port-more:hover{background:color-mix(in srgb,var(--ac) 16%,var(--s2));border-color:var(--ac)}
-.ports-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(135px,1fr));gap:8px;max-height:46vh;overflow:auto;padding:4px 2px}
+.ports-grid{overscroll-behavior:contain;display:grid;grid-template-columns:repeat(auto-fill,minmax(135px,1fr));gap:8px;max-height:46vh;overflow:auto;padding:4px 2px}
 .port-card{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px 11px;border:1px solid var(--ln);border-radius:10px;background:var(--s2);font:600 12px/1.4 var(--mono);cursor:pointer;text-align:left;transition:border-color .15s,background-color .15s}
 .port-card:hover{border-color:var(--ac);background:var(--s3)}
 .port-card small{font:500 10px var(--sans);color:var(--mu)}
@@ -454,8 +520,9 @@ details[open] summary{margin-bottom:12px}
 .ct-console{--ct-bg:#fff;--ct-cell:#f9fafb;--ct-track:#f3f4f6;--ct-ln:#e5e7eb;--ct-ink:#111;--ct-mu:#6b7280;--ct-ok:#10b981;--ct-wr:#f59e0b;--ct-er:#ef4444;background:var(--ct-bg);color:var(--ct-ink);border:1px solid var(--ct-ln);border-radius:16px;padding:18px 20px;display:grid;gap:16px}
 :root[data-theme=dark] .ct-console{--ct-bg:var(--s1);--ct-cell:var(--s2);--ct-track:var(--s3);--ct-ln:var(--ln2);--ct-ink:var(--tx);--ct-mu:var(--mu)}
 @media(prefers-color-scheme:dark){:root[data-theme=auto] .ct-console{--ct-bg:var(--s1);--ct-cell:var(--s2);--ct-track:var(--s3);--ct-ln:var(--ln2);--ct-ink:var(--tx);--ct-mu:var(--mu)}}
-.ct-con-head{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
-.ct-con-left{display:flex;align-items:center;gap:9px;flex-wrap:wrap;min-width:0}
+.ct-con-head{display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,1fr);align-items:center;gap:16px}
+.ct-con-left,.ct-con-right{display:grid;align-items:center;min-width:0;gap:8px}
+.ct-con-left{grid-template-columns:8px minmax(0,1fr) 9ch 10ch}
 .ct-dot{width:8px;height:8px;border-radius:50%;flex:none;background:var(--ct-mu)}
 .ct-dot.live{background:var(--ct-ok);animation:ctpulse 1.2s ease-in-out infinite}
 .ct-dot.done{background:var(--ct-ok)}
@@ -465,45 +532,48 @@ details[open] summary{margin-bottom:12px}
 .ct-tag{display:inline-flex;align-items:center;padding:2px 8px;border-radius:6px;border:1px solid var(--ct-ln);background:var(--ct-cell);font:600 11px/1.4 var(--mono);color:var(--ct-ink)}
 .ct-tag.solid{background:var(--ct-ink);color:var(--ct-bg);border-color:var(--ct-ink)}
 .ct-tag.mu{color:var(--ct-mu)}
-.ct-con-right{display:flex;align-items:center;gap:10px;flex-wrap:wrap;font:600 12px/1.3 var(--mono);color:var(--ct-mu)}
+.ct-con-right{grid-template-columns:minmax(0,1fr) 8ch 4ch;text-align:end;font:600 12px/1.3 var(--mono);color:var(--ct-mu)}
 .ct-con-phase{color:var(--ct-ink)}
+.ct-con-method,.ct-con-phase,.ct-tag{display:block;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ct-tag{text-align:center}
+.ct-console,.ct-cards{font-variant-numeric:tabular-nums}
 .ct-slim-track{width:100%;height:3px;border-radius:999px;background:var(--ct-track);overflow:hidden}
 .ct-slim-fill{display:block;height:100%;width:0%;border-radius:999px;background:var(--ct-ink);transition:width .24s var(--spring),background-color .2s}
 .ct-slim-fill.done{background:var(--ct-ok)}
 .ct-body{display:grid;grid-template-columns:236px minmax(0,1fr);gap:14px;align-items:stretch}
 .ct-dial{padding:10px 12px 12px;border:1px solid var(--ct-ln);border-radius:12px;background:var(--ct-cell);display:flex;flex-direction:column;align-items:center;justify-content:center;min-width:0;position:relative}
 .ct-dial-svg{width:100%;max-width:210px;height:auto;display:block;overflow:visible;stroke:none;fill:none}
-.ct-dial-track{fill:none;stroke:var(--ct-ln);stroke-width:15;stroke-linecap:butt}
-.ct-dial-glow{fill:none;stroke-width:28;stroke-linecap:butt;pointer-events:none}
-.ct-dial-arc{fill:none;stroke-width:15;stroke-linecap:butt}
-.ct-dial-lbl{fill:var(--ct-mu);stroke:none;font:600 9.5px/1 var(--mono);text-anchor:middle;dominant-baseline:middle;user-select:none;transition:fill .18s}
-.ct-dial-lbl.lit{fill:var(--ct-ink);font-weight:700}
-.ct-dial-readout{display:grid;justify-items:center;gap:3px;margin-top:-18px;text-align:center;position:relative;z-index:1}
-.ct-dial-readout b{font:600 21px/1.05 var(--mono);letter-spacing:-.04em;color:var(--ct-ink);font-variant-numeric:tabular-nums}
-.ct-dial-unit{display:inline-flex;align-items:center;gap:5px;font:600 11px/1 var(--mono);color:var(--ct-mu)}
+.ct-dial-track,.ct-dial-arc{fill:none;stroke-width:9;stroke-linecap:round}
+.ct-dial-track{opacity:.25}
+.ct-dial-tick{stroke:var(--ct-mu);stroke-width:1;opacity:.6}
+.ct-dial-major{stroke-width:1.6;opacity:1}
+.ct-dial-lbl{fill:var(--ct-ink);stroke:none;font:600 9px/1 var(--mono);text-anchor:middle;dominant-baseline:middle}
+#st-needle{fill:var(--ct-ink);stroke:var(--ct-cell);stroke-width:1.2}
+.ct-dial-readout{width:100%;display:grid;justify-items:center;gap:3px;margin-top:-34px;text-align:center;position:relative;z-index:1}
+.ct-dial-readout b{width:100%;font:600 21px/1.05 var(--mono);letter-spacing:-.04em;color:var(--ct-ink);font-variant-numeric:tabular-nums}
+.ct-dial-unit{display:grid;grid-template-columns:15px minmax(0,1fr);width:136px;max-width:100%;height:16px;white-space:nowrap;text-align:start;align-items:center;gap:5px;font:600 11px/1 var(--mono);color:var(--ct-mu)}
 .ct-dial-ico{width:15px;height:15px;border-radius:50%;border:1.5px solid currentColor;display:inline-flex;align-items:center;justify-content:center;font-size:9px;font-weight:800;line-height:1}
 .ct-dial-ico.dl{color:#0ea5e9}
 .ct-dial-ico.ul{color:#a855f7}
-.ct-dial-stop-0{stop-color:#111827;stop-opacity:0}
-.ct-dial-stop-1{stop-color:#111827;stop-opacity:.92}
-:root[data-theme=dark] .ct-dial-stop-0{stop-color:#f8fafc;stop-opacity:0}
-:root[data-theme=dark] .ct-dial-stop-1{stop-color:#f8fafc;stop-opacity:.92}
-@media(prefers-color-scheme:dark){:root[data-theme=auto] .ct-dial-stop-0{stop-color:#f8fafc;stop-opacity:0}:root[data-theme=auto] .ct-dial-stop-1{stop-color:#f8fafc;stop-opacity:.92}}
 .ct-metrics{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;min-width:0}
-.ct-mcell{padding:13px 14px;border:1px solid var(--ct-ln);border-radius:12px;background:var(--ct-cell);display:grid;gap:8px;align-content:space-between;min-width:0;overflow:hidden}
-.ct-mtop{display:flex;align-items:baseline;justify-content:space-between;gap:4px 8px;flex-wrap:wrap;font:700 10.5px/1.25 var(--mono);letter-spacing:.07em;text-transform:uppercase;color:var(--ct-mu)}
+.ct-mcell{padding:13px 14px;border:1px solid var(--ct-ln);border-radius:12px;background:var(--ct-cell);display:grid;grid-template-rows:34px 46px 34px;align-content:center;gap:7px;min-width:0;overflow:hidden}
+.ct-mtop,.ct-mval{display:grid;align-content:start;gap:3px;min-width:0}
+.ct-mtop{font:700 10.5px/1.25 var(--mono);letter-spacing:.04em;text-transform:uppercase;color:var(--ct-mu)}
+.ct-mtop>span,.ct-mval>small{overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
 .ct-mtop .pk{font-weight:600;color:var(--ct-ink);text-transform:none;letter-spacing:0;font-size:10.5px;white-space:nowrap}
-.ct-mval{display:flex;align-items:baseline;gap:5px;min-width:0;flex-wrap:wrap}
+
 .ct-mval b{font:700 24px/1.05 var(--mono);letter-spacing:-.03em;color:var(--ct-ink);font-variant-numeric:tabular-nums;white-space:nowrap}
 .ct-mval small{font:600 11.5px var(--mono);color:var(--ct-mu);white-space:nowrap}
 .ct-spark{width:100%;height:34px;display:block;overflow:hidden;stroke:none}
-.ct-spark .ln{fill:none;stroke:var(--ct-ink);stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round;vector-effect:non-scaling-stroke}
-.ct-spark .ln.ul{stroke:var(--ct-ok)}
-.ct-spark .ln.rtt{stroke:var(--ct-mu)}
-.ct-spark .ar{fill:var(--ct-ink);opacity:.08}
-.ct-spark .ar.ul{fill:var(--ct-ok);opacity:.11}
-.ct-spark .ar.rtt{fill:var(--ct-mu);opacity:.08}
-.ct-probes{display:grid;grid-template-columns:repeat(10,minmax(0,1fr));gap:4px;align-items:center;height:34px;padding-top:12px}
+.ct-mcell{--ct-line:#1984ce}
+.ct-mcell:nth-child(2){--ct-line:#9460d3}
+.ct-mcell:nth-child(3){--ct-line:#00967c}
+.ct-mcell:nth-child(4){--ct-line:#cb8736}
+.ct-spark .ln{fill:none;stroke:var(--ct-line);stroke-width:1.8;stroke-linecap:round;vector-effect:non-scaling-stroke}
+.ct-spark .ar{fill:var(--ct-line);opacity:.12}
+.ct-probe-chart{position:relative}
+.ct-probe-chart .ct-spark{height:24px}
+.ct-probes{display:grid;grid-auto-columns:minmax(0,1fr);grid-auto-flow:column;gap:2px;align-items:center;height:10px}
 .ct-probes i{display:block;height:6px;border-radius:999px;background:var(--ct-ln);transition:background-color .18s}
 .ct-probes i.ok{background:var(--ct-ok)}
 .ct-probes i.bad{background:var(--ct-er)}
@@ -552,29 +622,89 @@ details[open] summary{margin-bottom:12px}
 @media(max-width:1023px){.ct-cards{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:820px){.ct-body{grid-template-columns:minmax(0,1fr)}.ct-dial{padding:10px 14px 12px}.ct-dial-svg{max-width:196px}}
 @media(max-width:767px){.scope-tabs,.mode-switch{grid-template-columns:minmax(0,1fr)}.proto-search{max-width:none;width:100%;margin-left:0}.ct-console{padding:14px}.ct-mcell{padding:11px 12px}.ct-mval b{font-size:19px}.test-actions{width:100%}.test-actions .btn{flex:1 1 140px;min-height:44px}}
+.ct-dash{min-width:0;container-type:inline-size}
+.ct-dash .table-wrap table{table-layout:fixed;min-width:1220px}
+.ct-dash .table-wrap th:nth-child(2),.ct-dash .table-wrap th:nth-child(6){width:12%}
+.ct-dash .table-wrap th:nth-child(7),.ct-dash .table-wrap th:nth-child(8){width:13%}
+.ct-dash .table-wrap td{height:44px}
+.ct-dash .table-wrap td:nth-child(2),.ct-dash .table-wrap td:nth-child(3){white-space:normal;overflow-wrap:anywhere}
+.ct-console{min-width:0}
+.ct-mcard{min-width:0;grid-template-rows:2.8em 2.7em 3.9em;align-items:start}
+.ct-mcard .k,.ct-mcard .v,.ct-mcard .sub{display:-webkit-box;-webkit-box-orient:vertical;overflow:hidden;-webkit-line-clamp:2}
+.ct-mcard .sub{line-height:1.3;-webkit-line-clamp:3}
+@container(max-width:980px){.ct-metrics{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@container(max-width:740px){.ct-con-head{grid-template-columns:minmax(0,1fr);gap:8px}.ct-con-right{text-align:start}.ct-con-right .num{text-align:end}}
+@container(max-width:540px){.ct-cards{grid-template-columns:repeat(2,minmax(0,1fr))}.ct-con-method{font-size:14px}.ct-con-left{grid-template-columns:8px minmax(0,1fr) 8ch 8ch;gap:5px}}
+@container(max-width:390px){.ct-con-left{grid-template-columns:8px minmax(0,1fr) 9ch;grid-template-rows:22px 22px}.ct-con-method{grid-row:1/3;grid-column:2;white-space:normal;overflow-wrap:anywhere;max-height:2.5em}.ct-dot{grid-row:1/3}.ct-tag{grid-column:3}.ct-con-right{grid-template-columns:minmax(0,1fr) 7ch 4ch;gap:4px}}
+@media(prefers-reduced-motion:reduce){.ct-console *{animation:none!important;transition:none!important}}
+/* Shared materials and controls for the panel shell. */
+:lang(fa),[dir=rtl]{font-family:var(--fa);letter-spacing:normal}
+.sc-cta [dir=auto]:dir(rtl){font-family:var(--fa);letter-spacing:normal}
+.card{box-shadow:0 1px 2px var(--edge-shadow)}
+dialog{box-shadow:inset 0 1px var(--rim),0 6px 16px var(--edge-shadow),var(--lift)}
+.badge{background:color-mix(in srgb,currentColor 7%,var(--s1));border-color:color-mix(in srgb,currentColor 34%,var(--s1));font:600 11px/1.5 var(--sans)}
+.mode-switch,.scope-tabs{gap:3px;padding:4px;border:1px solid var(--ln);border-radius:12px;background:var(--s3)}
+.mode-card,.scope-btn{background:transparent;border:1px solid transparent;border-radius:8px;text-align:start}
+.mode-card[aria-pressed=true],.scope-btn[aria-pressed=true]{background:var(--s1);border-color:var(--ln);box-shadow:0 1px 3px var(--edge-shadow)}
+@media(hover:hover){
+  .dock button:not([aria-selected=true]):hover,.seg button:not([aria-selected=true]):hover,
+  .mode-card:not([aria-pressed=true]):hover,.scope-btn:not([aria-pressed=true]):hover{background:var(--sunk);color:var(--tx)}
+}
+@supports ((backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px))){
+  @media not (prefers-reduced-transparency:reduce){
+    .shell .top,.workspace .rail,dialog[open],.gate form{
+      background:linear-gradient(165deg,var(--rim),transparent 32%) top/100% 3px no-repeat,
+        color-mix(in srgb,var(--s2) 82%,transparent);
+      -webkit-backdrop-filter:blur(16px) saturate(115%);backdrop-filter:blur(16px) saturate(115%);
+    }
+    dialog[open],.gate form{background-color:color-mix(in srgb,var(--s1) 91%,transparent)}
+  }
+}
 /* Persistent section navigation and compact server metrics. */
-.shell{max-width:1440px;padding:0 clamp(16px,3.2vw,52px) 32px;gap:0}
-.top{position:relative;min-height:74px;margin:0;padding:12px 0;background:none;backdrop-filter:none}
+.shell{--gutter:clamp(16px,3.2vw,52px);max-width:1440px;padding:0 var(--gutter) 32px;gap:0}
+.top{position:sticky;top:10px;min-height:62px;margin:12px 0 0;padding:9px clamp(12px,1.8vw,24px);background:var(--s2);
+  border:1px solid var(--ln);border-radius:20px;box-shadow:inset 0 1px 0 var(--rim),0 3px 12px -6px var(--edge-shadow)}
+.cmd-trigger kbd{font:11px/1.4 var(--mono);color:var(--mu);background:var(--sunk);border:1px solid var(--ln);border-radius:5px;padding:1px 4px}
+#cmd-palette{width:min(32rem,calc(100% - 24px));margin:clamp(12px,14dvh,120px) auto auto;padding:0;overflow:hidden}
+.cmd-field{display:flex;align-items:center;gap:12px;padding:12px 14px;border-bottom:1px solid var(--ln)}
+.cmd-field>svg,#cmd-results svg{width:17px;height:17px;flex:none;color:var(--mu)}
+#cmd-search{flex:1;min-width:0;padding:8px 0;border:none;border-radius:0;box-shadow:none;background:transparent;font-size:16px}
+#cmd-search:focus{outline:0}
+.cmd-field:focus-within{border-color:var(--focus)}
+#cmd-results{list-style:none;max-height:min(52dvh,25rem);overflow:auto;overscroll-behavior:contain;margin:0;padding:6px}
+#cmd-results:empty{display:none}
+#cmd-results li{display:flex;align-items:center;gap:10px;min-height:42px;padding:8px 10px;border-radius:9px;cursor:pointer;overflow-wrap:anywhere}
+#cmd-results li[aria-selected=true]{background:var(--s3);color:var(--tx)}
+@media(hover:hover){#cmd-results li:hover{background:var(--sunk)}}
+#cmd-results small{margin-inline-start:auto;color:var(--mu);font-size:11px}
+#cmd-empty{padding:20px;color:var(--mu);text-align:center}
+@media(max-width:760px){.cmd-trigger span,.cmd-trigger kbd{display:none}.top .cmd-trigger{width:40px;padding:0}}
 .top .brand h1{font-size:19px;line-height:1.15;letter-spacing:-.035em}
 .top .host-meta{margin-top:3px;font:12px/1.25 var(--mono);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .top .host-meta span{display:inline;color:inherit;font:inherit}
-.workspace{display:grid;grid-template-columns:180px minmax(0,1fr);gap:clamp(22px,3.4vw,56px);align-items:start;padding:28px 0 48px}
-.rail{position:sticky;top:24px;display:grid;gap:18px;min-width:0}
+.workspace{display:grid;grid-template-columns:clamp(176px,16vw,212px) minmax(0,1fr);gap:clamp(20px,2.4vw,36px);align-items:start;padding:28px 0 48px}
+.rail{position:sticky;top:88px;display:grid;gap:12px;min-width:0;padding:8px;border:1px solid var(--ln);border-radius:var(--r-lg);background:var(--s2);box-shadow:inset 0 1px var(--rim),0 3px 9px -6px var(--edge-shadow)}
 .dock{position:static;display:grid;justify-self:stretch;gap:4px;padding:0;background:none;border:0;box-shadow:none}
 .dock button{min-height:44px;justify-content:flex-start;gap:10px;border-radius:8px}
-.dock button[aria-selected=true]{background:var(--s3);color:var(--tx);box-shadow:inset 3px 0 var(--ac)}
-#sync-status{justify-self:start;margin:0;border-top:1px solid var(--ln);padding:12px 8px 0;width:100%;font-size:12px;font-variant-numeric:tabular-nums}
-#panel-content{min-width:0}
-.skip-link{position:fixed;z-index:80;top:8px;left:8px;transform:translateY(-160%);padding:10px 14px;border:1px solid var(--ln3);border-radius:6px;background:var(--s1)}
+.dock button[aria-selected=true]{background:var(--s1);color:var(--tx);box-shadow:0 1px 3px var(--edge-shadow),inset 0 0 0 1px var(--ln)}
+.dock button[aria-selected=true] svg{color:var(--ac)}
+#sync-status{justify-self:start;margin:0;border-top:1px solid var(--ln);padding:11px 9px 4px;width:100%;font-size:12px;font-variant-numeric:tabular-nums}
+#panel-content{position:relative;min-width:0;scroll-margin-top:84px}
+#panel-content :focus-visible{scroll-margin-top:88px}
+.skip-link{position:fixed;z-index:80;top:8px;inset-inline-start:8px;transform:translateY(-160%);padding:10px 14px;border:1px solid var(--ln3);border-radius:6px;background:var(--s1)}
 .skip-link:not(:focus-visible){clip-path:inset(50%)}
 .skip-link:focus-visible{transform:none}
 .view{gap:20px}
+@supports (content-visibility:hidden){
+  /* Suspend inactive subtrees without tearing down their layout on every switch. */
+  .view[hidden]{display:grid!important;position:absolute;inset:0 0 auto;height:0;overflow:clip;content-visibility:hidden;visibility:hidden}
+}
 .vhead h2{font-size:clamp(25px,2.3vw,34px);letter-spacing:-.045em;line-height:1.14;text-wrap:balance}
 .resource-grid{display:grid;grid-template-columns:2fr 1fr;gap:12px}
 .resource-grid .meters{grid-template-columns:repeat(4,minmax(0,1fr))}
 .resource-grid .meters.net{grid-template-columns:repeat(2,minmax(0,1fr))}
 .resource-grid .meter{border-top:0;padding:14px;gap:7px}
-.resource-grid .meter+.meter{border-left:1px solid var(--ln)}
+.resource-grid .meter+.meter{border-inline-start:1px solid var(--ln)}
 .m-head{display:grid;grid-template-columns:auto 1fr;align-items:baseline}
 .m-head span{grid-column:1/-1;grid-row:1;margin:0;font-weight:600}
 .m-head b{font-size:clamp(21px,2vw,29px);line-height:1.2}
@@ -584,32 +714,38 @@ details[open] summary{margin-bottom:12px}
 .tile span{white-space:normal}
 .traffic-heading{font-size:14px;font-weight:600;letter-spacing:-.01em;margin-bottom:8px}
 .ov-grid>.hero{padding:clamp(16px,2vw,26px)}
-.ov-grid>.hero>.chart{height:124px;background:repeating-linear-gradient(to top,var(--ln) 0 1px,transparent 1px 25%)}
-.legend{align-items:center}.legend small{margin-left:auto;font-size:inherit}
-.chart-line.tx{stroke-dasharray:5 3}.legend span:nth-child(2)::before{height:2px;vertical-align:middle}
+.traffic-plot{position:relative;margin-top:auto;border-radius:4px;touch-action:pan-y pinch-zoom}
+.traffic-plot .chart{height:124px;background:repeating-linear-gradient(to top,var(--ln) 0 1px,transparent 1px 25%)}
+.traffic-cursor{stroke:var(--dim);stroke-width:1;stroke-dasharray:2 3;vector-effect:non-scaling-stroke}
+.traffic-tip{position:absolute;top:5px;right:6px;max-width:calc(100% - 12px);padding:5px 8px;border:1px solid var(--ln2);border-radius:7px;background:var(--s1);color:var(--tx);box-shadow:0 2px 8px var(--edge-shadow);font:12px/1.5 var(--mono);white-space:pre-line;pointer-events:none}
+.traffic-tip.at-left{right:auto;left:6px}
+.legend{align-items:center}.legend small{margin-inline-start:auto;font-size:inherit}
 .foot-links{padding-top:18px;border-top:1px solid var(--ln)}
-.btn,input,select,textarea{border-radius:8px}
+.btn,input,select,textarea{border-radius:10px}
 button,a,input,select,summary{touch-action:manipulation}
 dialog{overscroll-behavior:contain;scroll-padding-block:12px 80px}
 #u-state:empty{display:none}
 .tun .wash{display:none}
+.tun:nth-child(n+7){content-visibility:auto;contain-intrinsic-block-size:auto 380px}
+@media(pointer:coarse){dialog .dhead [data-close],dialog .dfoot .btn{min-height:44px}dialog .dhead [data-close]{min-width:44px}}
 @media(max-width:1170px){
   .resource-grid{grid-template-columns:minmax(0,1fr)}
 }
 @media(max-width:850px){
   .workspace{display:block;padding-top:0}
-  .rail{top:0;z-index:20;background:var(--bg);padding:6px 0 8px;gap:0;margin-bottom:20px;border-bottom:1px solid var(--ln)}
+  .top{position:relative;top:0}
+  .rail{top:6px;z-index:20;padding:4px 5px;gap:0;margin:8px 0 20px}
+  .dock{gap:2px}
   .dock{display:grid;grid-template-columns:repeat(4,minmax(0,1fr))}
   .dock button{justify-content:center;padding:0 3px;gap:5px}
-  .dock button[aria-selected=true]{box-shadow:inset 0 -2px var(--ac)}
   .dock .lbl,.dock button[aria-selected=true] .lbl{position:static;width:auto;height:auto;clip:auto;white-space:normal;line-height:1.15}
-  #sync-status{margin:3px 0 0;border:0;padding:0;text-align:right;font-size:11px}
+  #sync-status{margin:3px 0 0;border:0;padding:0 5px;text-align:end;font-size:11px}
   #panel-content{scroll-margin-top:90px}
   #panel-content :focus-visible{scroll-margin-top:92px}
 }
 @media(max-width:560px){
-  .shell{padding-inline:12px}
-  .top{min-height:64px;gap:5px}
+  .shell{--gutter:12px}
+  .top{min-height:58px;gap:4px;padding:6px 8px;margin-top:8px}
   .top .brand{gap:7px}
   .top .brand h1{font-size:16px}
   .top .btn{padding:0;width:44px;min-height:44px}
@@ -619,7 +755,7 @@ dialog{overscroll-behavior:contain;scroll-padding-block:12px 80px}
   .dock button{flex-direction:column;min-height:48px;font-size:11px}
   .resource-grid{gap:8px}
   .resource-grid .meters{grid-template-columns:repeat(2,minmax(0,1fr))}
-  .resource-grid .meters:not(.net) .meter:nth-child(3){border-left:0}
+  .resource-grid .meters:not(.net) .meter:nth-child(3){border-inline-start:0}
   .resource-grid .meters:not(.net) .meter:nth-child(n+3){border-top:1px solid var(--ln)}
   .view{gap:14px}.hero-top .chips{gap:4px}.hero-top .chip{font-size:11px;padding:0 8px}
   .vhead .acts .btn{white-space:normal}
@@ -627,8 +763,10 @@ dialog{overscroll-behavior:contain;scroll-padding-block:12px 80px}
 </style>
 </head>
 <body>
-<svg width="0" height="0" aria-hidden="true">
-  <symbol id="i-logo" viewBox="0 0 24 24"><path d="M3 19V12a9 9 0 0 1 18 0v7"/><path d="M7.5 19v-6a4.5 4.5 0 0 1 9 0v6"/><path d="M3 19h18"/></symbol>
+<svg width="0" height="0" aria-hidden="true" class="icon-library">
+  <symbol id="i-logo" viewBox="0 0 64 64"><g stroke="none" fill="currentColor"><path d="M5 18 32 3 58 17 43 25 32 19 19 26Z"/><path d="M5 23 19 31 19 38 32 45 47 37 60 45 32 61 5 46Z"/></g></symbol>
+  <symbol id="i-copy" viewBox="0 0 24 24"><rect x="8" y="8" width="12" height="13" rx="2"/><path d="M15 8V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h3"/></symbol>
+  <symbol id="i-search" viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 4.5 4.5"/></symbol>
   <symbol id="i-grid" viewBox="0 0 24 24"><rect x="4" y="4" width="6.5" height="6.5" rx="1.5"/><rect x="13.5" y="4" width="6.5" height="6.5" rx="1.5"/><rect x="4" y="13.5" width="6.5" height="6.5" rx="1.5"/><rect x="13.5" y="13.5" width="6.5" height="6.5" rx="1.5"/></symbol>
   <symbol id="i-pulse" viewBox="0 0 24 24"><path d="M3 12h4l3-8 4 16 3-8h4"/></symbol>
   <symbol id="i-gauge" viewBox="0 0 24 24"><path d="M12 14l4-4"/><path d="M3.3 19a10 10 0 1 1 17.4 0"/></symbol>
@@ -664,12 +802,14 @@ dialog{overscroll-behavior:contain;scroll-padding-block:12px 80px}
 </div>
 
 <main id="gate" class="gate" hidden>
-  <form id="login-form" class="card">
-    <div class="brand"><div class="logo"><svg aria-hidden="true"><use href="#i-logo"/></svg></div><div><h1>C-Tunnel</h1></div></div>
-    <p>Enter the login code shown in the CLI under Web Panel.</p>
+  <form id="login-form" class="card" aria-labelledby="login-heading">
+    <div class="brand"><div class="logo"><svg aria-hidden="true"><use href="#i-logo"/></svg></div><strong>C-Tunnel</strong><span id="login-version" class="version">v{{PANEL_VERSION}}</span></div>
+    <div><h1 id="login-heading">Sign in to your panel</h1><p>Enter the login code shown in the CLI under Web Panel.</p></div>
     <div><label for="login-code">Login code</label><input id="login-code" type="password" autocomplete="current-password" required></div>
     <div id="login-totp-wrap" hidden><label for="login-totp">2FA Authenticator code (6 digits)</label><input id="login-totp" class="mono" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" autocomplete="one-time-code" placeholder="000000"></div>
-    <button class="btn primary" type="submit">Log in</button>
+    <p id="login-error" class="form-error" role="alert" hidden></p>
+    <button class="btn primary" type="submit"><span>Log in</span></button>
+    <p class="session-note"><svg aria-hidden="true"><use href="#i-link"/></svg><span id="login-connection"></span></p>
   </form>
 </main>
 
@@ -678,6 +818,7 @@ dialog{overscroll-behavior:contain;scroll-padding-block:12px 80px}
   <header class="top">
     <div class="brand"><div class="logo"><svg aria-hidden="true"><use href="#i-logo"/></svg></div><div><h1>C-Tunnel</h1><span class="host-meta"><span id="h-host">Server</span> · <span id="h-ver" class="num">—</span></span></div></div>
     <button id="update-pill" class="update-pill" type="button" hidden>Update <b id="update-version"></b></button>
+    <button id="cmd-open" class="btn cmd-trigger" type="button" aria-label="Open command palette" aria-controls="cmd-palette" aria-haspopup="dialog" aria-keyshortcuts="Meta+K Control+K"><svg aria-hidden="true"><use href="#i-search"/></svg><span>Search</span><kbd aria-hidden="true" dir="ltr">Ctrl K</kbd></button>
     <button id="theme-btn" class="btn" type="button" aria-label="Appearance: follow the system"><svg aria-hidden="true"><use href="#i-contrast"/></svg><span class="lbl">Auto</span></button>
     <a class="btn icon tg" href="https://t.me/CiAUB_CH" target="_blank" rel="noopener noreferrer" aria-label="Telegram channel"><svg aria-hidden="true"><use href="#i-tg"/></svg></a>
     <button id="btn-logout" class="btn icon" type="button" aria-label="Log out"><svg aria-hidden="true"><use href="#i-exit"/></svg></button>
@@ -705,8 +846,8 @@ dialog{overscroll-behavior:contain;scroll-padding-block:12px 80px}
     <div class="meter" data-m="swap"><div class="m-head"><b class="num">0</b><small>%</small><span>Swap</span></div><div class="bars" aria-hidden="true"></div><div class="m-sub"></div></div>
   </section>
   <section class="card meters net" aria-label="Network on this server">
-    <div class="meter" data-m="rx"><div class="m-head"><b class="num">0</b><small>b/s</small><span>Download</span></div><div class="bars" aria-hidden="true"></div><div class="m-sub"></div></div>
-    <div class="meter" data-m="tx"><div class="m-head"><b class="num">0</b><small>b/s</small><span>Upload</span></div><div class="bars" aria-hidden="true"></div><div class="m-sub"></div></div>
+    <div class="meter" data-m="rx"><div class="m-head"><b class="num">0</b><small>b/s</small><span data-traffic="download">↓ Download</span></div><div class="bars" aria-hidden="true"></div><div class="m-sub"></div></div>
+    <div class="meter" data-m="tx"><div class="m-head"><b class="num">0</b><small>b/s</small><span data-traffic="upload">↑ Upload</span></div><div class="bars" aria-hidden="true"></div><div class="m-sub"></div></div>
   </section>
     </div>
     <div id="ov-grid" class="ov-grid">
@@ -714,16 +855,24 @@ dialog{overscroll-behavior:contain;scroll-padding-block:12px 80px}
         <div class="hero-top">
           <div><h3 class="traffic-heading">Tunnel traffic</h3><b id="agg-total" class="num">0 B</b><p>Total transferred across all tunnels</p></div>
           <div class="chips">
-            <span class="chip"><span class="dot"></span><span id="agg-rx">0 b/s</span>&nbsp;down</span>
-            <span class="chip"><span class="dot"></span><span id="agg-tx">0 b/s</span>&nbsp;up</span>
+            <span class="chip"><span class="dot"></span><span id="agg-rx">0 b/s</span><span data-traffic="download">↓ Download</span></span>
+            <span class="chip"><span class="dot"></span><span id="agg-tx">0 b/s</span><span data-traffic="upload">↑ Upload</span></span>
             <span class="chip"><span id="m-active">0/0</span>&nbsp;tunnels up</span>
           </div>
         </div>
+        <div id="traffic-inspector" class="traffic-plot" role="slider" tabindex="-1" aria-label="Inspect tunnel traffic history" aria-valuemin="0" aria-valuemax="0" aria-valuenow="0" aria-disabled="true">
         <svg id="master-chart" class="chart" viewBox="0 0 600 120" preserveAspectRatio="none" role="img" aria-label="Tunnel download and upload over the last four minutes">
-          <path id="master-rx-area" class="area rx"></path><path id="master-tx-area" class="area tx"></path>
+          <defs>
+            <linearGradient id="master-rx-gradient" x2="0" y2="1"><stop stop-opacity=".28"/><stop offset="1" stop-opacity=".02"/></linearGradient>
+            <linearGradient id="master-tx-gradient" x2="0" y2="1"><stop stop-opacity=".22"/><stop offset="1" stop-opacity=".015"/></linearGradient>
+          </defs>
+          <path id="master-rx-area" fill="url(#master-rx-gradient)"></path><path id="master-tx-area" fill="url(#master-tx-gradient)"></path>
           <path id="master-rx-line" class="chart-line rx"></path><path id="master-tx-line" class="chart-line tx"></path>
+          <line id="traffic-cursor" class="traffic-cursor" y1="0" y2="120" visibility="hidden"/>
         </svg>
-        <div class="legend"><span>Download</span><span>Upload</span><small>Last 4 minutes</small></div>
+        <div id="traffic-tooltip" class="traffic-tip" aria-hidden="true" hidden></div>
+        </div>
+        <div class="legend"><span data-traffic="download">↓ Download</span><span data-traffic="upload">↑ Upload</span><small id="traffic-window">Last 4 minutes</small></div>
       </article>
       <div id="ov-sponsor" class="ov-sponsor" hidden></div>
       <div class="card tiles">
@@ -815,7 +964,7 @@ dialog{overscroll-behavior:contain;scroll-padding-block:12px 80px}
           <button id="t-stop-job" class="btn danger" type="button" hidden>Stop test</button>
         </div>
         <div id="t-kharej-dash" class="ct-dash">
-          <div id="t-speed-gauge" class="ct-console" aria-live="polite">
+          <div id="t-speed-gauge" class="ct-console">
             <div class="ct-con-head">
               <div class="ct-con-left">
                 <span id="st-dot" class="ct-dot"></span>
@@ -824,7 +973,7 @@ dialog{overscroll-behavior:contain;scroll-padding-block:12px 80px}
                 <span id="st-family" class="ct-tag mu">—</span>
               </div>
               <div class="ct-con-right">
-                <span id="t-live-label" class="ct-con-phase">Paste Iran test link and run</span>
+                <span id="t-live-label" class="ct-con-phase" role="status">Paste Iran test link and run</span>
                 <span id="st-counter" class="num">0 / 0</span>
                 <span id="t-live-pct" class="num">0%</span>
               </div>
@@ -832,45 +981,20 @@ dialog{overscroll-behavior:contain;scroll-padding-block:12px 80px}
             <div class="ct-slim-track"><i id="t-live-fill" class="ct-slim-fill"></i></div>
             <div class="ct-body">
               <div class="ct-dial" aria-label="Live throughput gauge">
-                <svg class="ct-dial-svg" viewBox="0 0 220 152" aria-hidden="true">
+                <svg class="ct-dial-svg" viewBox="-8 -12 236 182" aria-hidden="true">
                   <defs>
-                    <linearGradient id="dlArcGrad" x1="0%" y1="100%" x2="100%" y2="0%">
-                      <stop offset="0%" stop-color="#0284c7"/>
-                      <stop offset="100%" stop-color="#38bdf8"/>
-                    </linearGradient>
-                    <linearGradient id="ulArcGrad" x1="0%" y1="100%" x2="100%" y2="0%">
-                      <stop offset="0%" stop-color="#7c3aed"/>
-                      <stop offset="100%" stop-color="#c084fc"/>
-                    </linearGradient>
-                    <radialGradient id="dlGlowGrad" gradientUnits="userSpaceOnUse" cx="110" cy="100" r="72.5">
-                      <stop offset="56%" stop-color="#0ea5e9" stop-opacity="0"/>
-                      <stop offset="100%" stop-color="#0ea5e9" stop-opacity="0.22"/>
-                    </radialGradient>
-                    <radialGradient id="ulGlowGrad" gradientUnits="userSpaceOnUse" cx="110" cy="100" r="72.5">
-                      <stop offset="56%" stop-color="#a855f7" stop-opacity="0"/>
-                      <stop offset="100%" stop-color="#a855f7" stop-opacity="0.26"/>
-                    </radialGradient>
-                    <linearGradient id="needleGrad" x1="0" y1="1" x2="0" y2="0">
-                      <stop offset="0%" class="ct-dial-stop-0"/>
-                      <stop offset="100%" class="ct-dial-stop-1"/>
+                    <linearGradient id="ct-spectrum" x1="0" y1="0" x2="1" y2="0">
+                      <stop stop-color="#429ddb"/><stop offset=".25" stop-color="#32bbb1"/>
+                      <stop offset=".5" stop-color="#75b866"/><stop offset=".74" stop-color="#e8b44e"/>
+                      <stop offset="1" stop-color="#e7766d"/>
                     </linearGradient>
                   </defs>
-                  <path class="ct-dial-track" d="M 44.47 145.89 A 80 80 0 1 1 175.53 145.89"></path>
-                  <path id="st-glow" class="ct-dial-glow" d="M 62.08 133.55 A 58.5 58.5 0 1 1 157.92 133.55" stroke="url(#dlGlowGrad)" stroke-dasharray="255.25" stroke-dashoffset="255.25"></path>
-                  <path id="st-arc" class="ct-dial-arc" d="M 44.47 145.89 A 80 80 0 1 1 175.53 145.89" stroke="url(#dlArcGrad)" stroke-dasharray="349.07" stroke-dashoffset="349.07"></path>
-                  <g id="st-ticks">
-                    <text class="ct-dial-lbl" data-t="0" x="61.5" y="127">0</text>
-                    <text class="ct-dial-lbl" data-t="0.125" x="53.1" y="102">5</text>
-                    <text class="ct-dial-lbl" data-t="0.25" x="59.4" y="73.7">10</text>
-                    <text class="ct-dial-lbl" data-t="0.375" x="80.4" y="51.3">50</text>
-                    <text class="ct-dial-lbl" data-t="0.5" x="110" y="43">100</text>
-                    <text class="ct-dial-lbl" data-t="0.625" x="139.6" y="51.3">250</text>
-                    <text class="ct-dial-lbl" data-t="0.75" x="160.6" y="73.7">500</text>
-                    <text class="ct-dial-lbl" data-t="0.875" x="166.9" y="102">1G</text>
-                    <text class="ct-dial-lbl" data-t="1" x="158.5" y="127">5G</text>
-                  </g>
+                  <path class="ct-dial-track" stroke="url(#ct-spectrum)" d="M44.47 145.89 A80 80 0 1 1 175.53 145.89"/>
+                  <path id="st-arc" class="ct-dial-arc" stroke="url(#ct-spectrum)" d="M44.47 145.89 A80 80 0 1 1 175.53 145.89" pathLength="100" stroke-dasharray="100" stroke-dashoffset="100"/>
+                  <g id="st-ticks"></g>
                   <g id="st-needle" transform="rotate(-125 110 100)">
-                    <polygon fill="url(#needleGrad)" points="107.8,82 112.2,82 114,32 106,32"></polygon>
+                    <path d="M108 103 Q106 101 107 96 L109.3 26 Q110 23 110.7 26 L113 96 Q114 101 112 103Z"/>
+                    <circle cx="110" cy="100" r="5"/>
                   </g>
                 </svg>
                 <div class="ct-dial-readout">
@@ -880,7 +1004,7 @@ dialog{overscroll-behavior:contain;scroll-padding-block:12px 80px}
               </div>
               <div class="ct-metrics">
               <div class="ct-mcell">
-                <div class="ct-mtop"><span>Download Stream</span><span id="st-down-sub" class="pk">Peak —</span></div>
+                <div class="ct-mtop"><span data-traffic="download">↓ Download</span><span id="st-down-sub" class="pk">Peak —</span></div>
                 <div class="ct-mval"><b id="st-down" class="num">—</b><small>Mbps</small></div>
                 <svg class="ct-spark" viewBox="0 0 220 34" preserveAspectRatio="none" aria-hidden="true">
                   <path id="st-dl-area" class="ar"></path>
@@ -888,7 +1012,7 @@ dialog{overscroll-behavior:contain;scroll-padding-block:12px 80px}
                 </svg>
               </div>
               <div class="ct-mcell">
-                <div class="ct-mtop"><span>Upload Stream</span><span id="st-up-sub" class="pk">Peak —</span></div>
+                <div class="ct-mtop"><span data-traffic="upload">↑ Upload</span><span id="st-up-sub" class="pk">Peak —</span></div>
                 <div class="ct-mval"><b id="st-up" class="num">—</b><small>Mbps</small></div>
                 <svg class="ct-spark" viewBox="0 0 220 34" preserveAspectRatio="none" aria-hidden="true">
                   <path id="st-ul-area" class="ar ul"></path>
@@ -906,7 +1030,12 @@ dialog{overscroll-behavior:contain;scroll-padding-block:12px 80px}
               <div class="ct-mcell">
                 <div class="ct-mtop"><span>Path MTU &amp; Probes</span><span id="st-probes" class="pk">0/15</span></div>
                 <div class="ct-mval"><b id="st-mtu-val" class="num">1420 B</b><small id="st-loss" class="ct-probe-sub">Ready</small></div>
-                <div id="st-leds" class="ct-probes" aria-label="Echo probes"></div>
+                <div class="ct-probe-chart">
+                  <svg class="ct-spark" viewBox="0 0 220 34" preserveAspectRatio="none" aria-label="Echo probe success rate">
+                    <path id="st-probe-area" class="ar"></path><path id="st-probe-line" class="ln"></path>
+                  </svg>
+                  <div id="st-leds" class="ct-probes" aria-label="Echo probes"></div>
+                </div>
               </div>
               </div>
             </div>
@@ -945,19 +1074,23 @@ dialog{overscroll-behavior:contain;scroll-padding-block:12px 80px}
         <button id="btn-new" class="btn primary" type="button" data-go="#/add"><svg aria-hidden="true"><use href="#i-plus"/></svg>New tunnel</button>
       </div>
     </div>
-    <div class="toolbar">
-      <div class="filters" role="group" aria-label="Filter tunnels">
-        <button type="button" data-filter="all" aria-pressed="true">All</button>
-        <button type="button" data-filter="iran" aria-pressed="false">Iran</button>
-        <button type="button" data-filter="kharej" aria-pressed="false">Kharej</button>
-        <button type="button" data-filter="direct" aria-pressed="false">Direct</button>
-        <button type="button" data-filter="reverse" aria-pressed="false">Reverse</button>
-        <button type="button" data-filter="gaming" aria-pressed="false">Gaming</button>
-        <button type="button" data-filter="quota" aria-pressed="false">Quota</button>
-        <button type="button" data-filter="up" aria-pressed="false">Up</button>
-        <button type="button" data-filter="down" aria-pressed="false">Down</button>
+    <div class="toolbar" id="t-toolbar">
+      <div class="filters" id="t-segments" role="group" aria-label="Filter tunnels">
+        <button type="button" data-filter="all" data-fa="همه" aria-pressed="true">All</button>
+        <button type="button" data-filter="up" data-fa="متصل" aria-pressed="false">Connected</button>
+        <button type="button" data-filter="down" data-fa="آفلاین" aria-pressed="false">Offline</button>
+        <button type="button" data-filter="encrypted" data-fa="رمزگذاری‌شده" aria-pressed="false">Encrypted</button>
       </div>
-      <input id="t-search" type="search" placeholder="Search name, IP, port" aria-label="Search tunnels" autocomplete="off">
+      <select id="t-extra-filter" aria-label="More tunnel filters">
+        <option value="" data-fa="فیلترهای بیشتر">More filters</option>
+        <option value="iran" data-fa="ایران">Iran</option>
+        <option value="kharej" data-fa="خارج">Kharej</option>
+        <option value="direct" data-fa="مستقیم">Direct</option>
+        <option value="reverse" data-fa="معکوس">Reverse</option>
+        <option value="gaming" data-fa="بازی">Gaming</option>
+        <option value="quota" data-fa="سهمیه">Quota</option>
+      </select>
+      <input id="t-search" type="search" placeholder="Search name, method, IP or port" aria-label="Search tunnels" autocomplete="off">
     </div>
     <section id="tunnels" class="tunnels" aria-live="polite"></section>
   </section>
@@ -987,7 +1120,7 @@ dialog{overscroll-behavior:contain;scroll-padding-block:12px 80px}
       <article class="card mcard wide">
         <div class="mcard-head"><div class="ic"><svg aria-hidden="true"><use href="#i-gauge"/></svg></div><div><b>Tunnel benchmark</b><span>Speed, ping and loss of every running tunnel, measured through the tunnel one after another</span></div></div>
         <div class="acts"><button id="btn-bench" class="btn" type="button">Run benchmark</button><span id="bench-status" class="hint" aria-live="polite"></span></div>
-        <div id="bench-wrap" class="table-wrap bench-wrap" hidden><table><thead><tr><th>Tunnel</th><th>Method</th><th>Download</th><th>Upload</th><th>Ping</th><th>Jitter</th><th>Loss</th></tr></thead><tbody id="bench-body"></tbody></table></div>
+        <div id="bench-wrap" class="table-wrap bench-wrap" hidden><table><thead><tr><th>Tunnel</th><th>Method</th><th data-traffic="download">↓ Download</th><th data-traffic="upload">↑ Upload</th><th>Ping</th><th>Jitter</th><th>Loss</th></tr></thead><tbody id="bench-body"></tbody></table></div>
         <p class="hint">Uses the line for about 5 seconds per tunnel. The other server needs C-Tunnel 1.0 or newer.</p>
       </article>
       <article class="card mcard">
@@ -1036,9 +1169,18 @@ dialog{overscroll-behavior:contain;scroll-padding-block:12px 80px}
   <footer class="foot-links">
     <a href="https://github.com/CIAUB/C-Tunnel" target="_blank" rel="noopener noreferrer"><svg aria-hidden="true"><use href="#i-gh"/></svg>GitHub</a>
     <a href="https://t.me/CiAUB_CH" target="_blank" rel="noopener noreferrer"><svg aria-hidden="true"><use href="#i-tg"/></svg>Telegram</a>
-    <span>Panel design after BackPack by AminMGMT</span>
   </footer>
 </div>
+
+<dialog id="cmd-palette" aria-labelledby="cmd-label">
+  <div class="cmd-field"><svg aria-hidden="true"><use href="#i-search"/></svg>
+    <label id="cmd-label" for="cmd-search" class="sr">Search tunnels and commands</label>
+    <input id="cmd-search" type="text" autocomplete="off" spellcheck="false" role="combobox" aria-autocomplete="list" aria-expanded="true" aria-controls="cmd-results" placeholder="Search tunnels and commands">
+    <button id="cmd-close" class="btn icon sm" type="button" data-close aria-label="Close"><svg aria-hidden="true"><use href="#i-x"/></svg></button>
+  </div>
+  <ul id="cmd-results" role="listbox" aria-labelledby="cmd-label"></ul>
+  <p id="cmd-empty" role="status" hidden>No matches</p>
+</dialog>
 
 <dialog id="dlg-new" class="wide" aria-labelledby="new-title">
   <form id="create-form" class="dbody" novalidate>
@@ -1208,7 +1350,7 @@ dialog{overscroll-behavior:contain;scroll-padding-block:12px 80px}
   <div class="dbody">
     <div class="dhead"><div><h3 id="d-title"></h3><p id="d-link-help"></p></div><button class="btn icon sm" type="button" data-close aria-label="Close"><svg aria-hidden="true"><use href="#i-x"/></svg></button></div>
     <div id="d-cmd-wrap" class="stack"><div class="hint">One-line install &amp; connect (fresh or existing peer server)</div><pre id="d-cmd" class="out"></pre></div>
-    <div class="stack"><div class="hint">Raw setup link (panel → Add from link or <code>sudo ctunnel</code> → Setup Kharej)</div><pre id="d-link" class="out"></pre></div>
+    <div class="stack"><div class="hint">Raw setup link (panel → Add from link or <code>sudo ctunnel</code> → Setup Kharej)</div><button id="d-link" class="out copy-block" type="button"></button></div>
     <div class="stack"><div class="hint">Secret token — a server without it cannot join</div><pre id="d-token" class="out"></pre></div>
     <div id="d-mt-wrap" class="stack"><div class="hint">MikroTik peer (RouterOS 7)</div><pre id="d-mt" class="out"></pre></div>
     <div class="dfoot"><button class="btn ghost" type="button" data-close>Close</button><button id="d-copy" class="btn ghost" type="button">Copy link</button><button id="d-copy-cmd" class="btn primary" type="button">Copy install command</button></div>
@@ -1400,7 +1542,7 @@ dialog{overscroll-behavior:contain;scroll-padding-block:12px 80px}
   </div>
 </dialog>
 
-<div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+<div id="toast" class="toast" popover="manual" role="status" aria-live="polite" hidden></div>
 
 <script>
 "use strict";
@@ -1410,8 +1552,54 @@ const HISTORY = 24;
 let csrf = "", methods = [], newMethods = [], timer = 0, refreshTask = null, panel = {}, telemetry = null, totalTraffic = null, allTunnels = [], tunnelFilter = "all", tunnelQuery = "", currentView = "overview", versionInfo = null, versionRequested = false, loaded = false;
 let testPoll = 0, testMode = "iran", testJobID = "", testDeploy = { direct: "", reverse: "" }, testScope = "all", selectedTestMethods = new Set(), testRowFilter = "all", testRowQuery = "", lastKharejJob = null, lastIranView = null, activePortsTunnel = null;
 const meterHistory = {};
+let latestSystem = {}, buildLabel = "", viewRendered = false, sessionEpoch = 0;
+const persianLabels = [document.documentElement.lang, navigator.language].some(lang => /^fa(?:-|$)/i.test(lang || ""));
+const labelLang = persianLabels ? "fa" : "en";
+const trafficWords = persianLabels ? {download: "دانلود", upload: "آپلود"} : {download: "Download", upload: "Upload"};
+function trafficLabel(direction) {
+  return (direction === "download" ? "↓ " : "↑ ") + trafficWords[direction];
+}
+function setTrafficLabel(node, direction) {
+  node.dataset.traffic = direction;
+  node.lang = labelLang;
+  node.textContent = trafficLabel(direction);
+  return node;
+}
+document.querySelectorAll("[data-traffic]").forEach(node => setTrafficLabel(node, node.dataset.traffic));
+if (persianLabels) {
+  $("master-chart").setAttribute("aria-label", "دانلود و آپلود تونل در چهار دقیقهٔ گذشته");
+  $("master-chart").setAttribute("lang", "fa");
+  $("traffic-inspector").setAttribute("lang", "fa");
+  $("traffic-inspector").setAttribute("aria-label", "بررسی تاریخچهٔ ترافیک تونل");
+  const search = $("t-search");
+  search.lang = "fa";
+  search.placeholder = "جست‌وجوی نام، روش، IP یا پورت";
+  search.setAttribute("aria-label", "جست‌وجوی تونل‌ها");
+  $("t-toolbar").dir = "rtl";
+  $("t-toolbar").lang = "fa";
+  $("t-extra-filter").setAttribute("aria-label", "فیلترهای بیشتر تونل");
+  $("t-segments").setAttribute("aria-label", "فیلتر تونل‌ها");
+  for (const button of document.querySelectorAll("#t-toolbar [data-fa]")) {
+    button.lang = "fa";
+    button.textContent = button.dataset.fa;
+  }
+}
 
 /* ---------- small helpers ---------- */
+function setText(node, value) {
+  const text = String(value);
+  if (node.textContent !== text) node.textContent = text;
+}
+function setAttr(node, name, value) {
+  const text = String(value);
+  if (node.getAttribute(name) !== text) node.setAttribute(name, text);
+}
+function setHidden(node, hidden) {
+  if (node.hidden !== hidden) node.hidden = hidden;
+}
+function sameValues(a, b) {
+  return a.length === b.length && a.every((value, i) => value === b[i]);
+}
 function el(tag, cls, text) {
   const e = document.createElement(tag);
   if (cls) e.className = cls;
@@ -1427,14 +1615,24 @@ function icon(id) {
   svg.appendChild(use);
   return svg;
 }
-function toast(msg, ok) {
+function feedbackHost() {
+  return document.activeElement?.closest("dialog[open]") || [...document.querySelectorAll("dialog[open]")].pop() || document.body;
+}
+function toast(msg, ok, copied = false) {
   const t = $("toast");
+  if (typeof t.hidePopover === "function") t.hidePopover();
+  const host = feedbackHost();
+  if (t.parentElement !== host) host.appendChild(t);
   t.textContent = msg;
-  t.className = "toast" + (ok ? " ok" : "");
+  t.className = "toast" + (ok ? " ok" : "") + (copied ? " copied" : "");
   t.setAttribute("role", ok ? "status" : "alert");
   t.hidden = false;
+  if (typeof t.showPopover === "function") t.showPopover();
   clearTimeout(toast.h);
-  toast.h = setTimeout(() => { t.hidden = true; }, ok ? 3000 : 7000);
+  toast.h = setTimeout(() => {
+    if (typeof t.hidePopover === "function") t.hidePopover();
+    t.hidden = true;
+  }, ok ? 3000 : 7000);
 }
 function bytes(n) {
   const u = ["B", "KiB", "MiB", "GiB", "TiB"];
@@ -1465,15 +1663,48 @@ async function copyText(text) {
   // selected textarea. It must sit inside the open modal dialog, if any:
   // everything outside one is inert, so a textarea there cannot be selected and
   // the copy comes out empty while execCommand still reports success.
-  const host = [...document.querySelectorAll("dialog[open]")].pop() || document.body;
+  const host = feedbackHost();
   const prev = document.activeElement;
   const ta = el("textarea"); ta.value = text; ta.setAttribute("readonly", ""); ta.className = "sr";
   host.appendChild(ta); ta.focus(); ta.select(); ta.setSelectionRange(0, text.length);
   const selected = document.activeElement === ta && ta.selectionEnd - ta.selectionStart === text.length;
-  const ok = selected && document.execCommand("copy");
-  ta.remove();
-  if (prev && prev.focus) prev.focus({ preventScroll: true });
-  if (!ok) throw new Error("copy blocked");
+  try {
+    if (!selected || !document.execCommand("copy")) throw new Error("copy blocked");
+  } finally {
+    ta.remove();
+    if (prev && prev.focus) prev.focus({ preventScroll: true });
+  }
+}
+
+async function copyValue(value) {
+  if (!value) return;
+  try {
+    await copyText(value);
+    toast(persianLabels ? "کپی شد ✓" : "Copied ✓", true, true);
+  } catch (_) {
+    toast(persianLabels ? "کپی انجام نشد. مقدار را دستی کپی کنید." : "Copy failed. Select the value and copy it manually.");
+  }
+}
+const copyLabels = {
+  ip: persianLabels ? "کپی IP" : "Copy IP",
+  port: persianLabels ? "کپی پورت" : "Copy port",
+  rule: persianLabels ? "کپی قانون پورت" : "Copy port rule",
+  link: persianLabels ? "کپی لینک راه‌اندازی" : "Copy setup link"
+};
+function copyButton(value, kind, display = value, cls = "") {
+  const b = el("button", "copy-value " + cls, display);
+  b.type = "button";
+  b.dir = "ltr";
+  b.title = copyLabels[kind] + " " + value;
+  b.setAttribute("aria-label", b.title);
+  b.onclick = () => copyValue(value);
+  return b;
+}
+function renderCopyValue(box, value, kind, prefix = "") {
+  const display = value ? prefix + value : "—";
+  if (box.textContent === display && (!value || box.firstElementChild)) return;
+  if (value) box.replaceChildren(copyButton(String(value), kind, display));
+  else box.textContent = display;
 }
 
 async function api(path, opts = {}) {
@@ -1486,12 +1717,12 @@ async function api(path, opts = {}) {
     const res = await fetch(BASE_PATH + path, { ...request, headers, credentials: "same-origin", redirect: "error", signal: controller.signal });
     const data = await res.json().catch(() => { throw new Error("The server returned an unexpected response."); });
     if (res.status === 401) {
+      showGate();
       if (data && data.totp_required) {
         $("login-totp-wrap").hidden = false;
         $("login-totp").required = true;
         $("login-totp").focus();
       }
-      showGate();
       throw new Error(path === "/api/login" ? (data.error || "Wrong login code") : "Session expired. Log in again.");
     }
     if (!res.ok) throw new Error(data.error || "HTTP " + res.status);
@@ -1509,7 +1740,7 @@ async function run(btn, fn, okMsg) {
   try {
     const r = await fn();
     if (r && r.ok === false) toast(r.error); else if (okMsg) toast(okMsg, true);
-    await refresh();
+    await refresh({force: true});
     return r;
   } catch (err) { toast(err.message); }
   finally { if (btn) { btn.disabled = false; btn.removeAttribute("aria-busy"); } }
@@ -1554,45 +1785,50 @@ applyTheme(THEMES.includes(stored("ct-theme")) ? stored("ct-theme") : "auto");
 $("theme-btn").onclick = () => $("dlg-theme").showModal();
 
 /* ---------- server meters ---------- */
-document.querySelectorAll(".bars").forEach(b => { for (let i = 0; i < HISTORY; i++) b.appendChild(el("i")); });
-function meter(name, value, unit, sub, scaleMax) {
-  const m = document.querySelector('[data-m="' + name + '"]');
+const meterNodes = new Map();
+function keepReading(name, value) {
   const h = meterHistory[name] || (meterHistory[name] = []);
-  h.push(value); if (h.length > HISTORY) h.shift();
-  m.querySelector("b").textContent = unit === "%" ? Math.round(value) : value;
-  m.querySelector("small").textContent = unit;
-  m.querySelector(".m-sub").textContent = sub;
-  const max = scaleMax || Math.max(...h, 1e-9);
-  const bars = m.querySelectorAll(".bars i"), off = HISTORY - h.length;
-  bars.forEach((b, i) => {
-    const v = i < off ? 0 : h[i - off];
-    b.style.height = Math.max(2, Math.round(26 * Math.min(1, v / max))) + "px";
+  h.push(value);
+  if (h.length > HISTORY) h.shift();
+}
+function recordSystem(s) {
+  keepReading("cpu", s.cpu_pct || 0);
+  for (const key of ["mem", "disk", "swap"]) {
+    keepReading(key, s[key + "_total"] ? 100 * s[key + "_used"] / s[key + "_total"] : 0);
+  }
+  keepReading("rx", s.rx_rate || 0);
+  keepReading("tx", s.tx_rate || 0);
+}
+function meter(name, value, unit, sub, scaleMax) {
+  let nodes = meterNodes.get(name);
+  if (!nodes) {
+    const m = document.querySelector('[data-m="' + name + '"]'), strip = m.querySelector(".bars");
+    const bars = Array.from({length: HISTORY}, () => el("i"));
+    strip.append(...bars);
+    nodes = {value: m.querySelector("b"), unit: m.querySelector("small"), sub: m.querySelector(".m-sub"), bars};
+    meterNodes.set(name, nodes);
+  }
+  setText(nodes.value, unit === "%" ? Math.round(value) : value);
+  setText(nodes.unit, unit);
+  setText(nodes.sub, sub);
+  const history = meterHistory[name], off = HISTORY - history.length;
+  nodes.bars.forEach((bar, i) => {
+    const height = Math.max(2, Math.round(26 * Math.min(1, (i < off ? 0 : history[i - off]) / scaleMax)));
+    const transform = "scaleY(" + Number((height / 26).toFixed(4)) + ")";
+    if (bar.style.transform !== transform) bar.style.transform = transform;
   });
 }
 function netMeter(name, bps) {
-  const raw = meterHistory[name + "-raw"] || (meterHistory[name + "-raw"] = []);
-  raw.push(bps); if (raw.length > HISTORY) raw.shift();
-  const [v, u] = bitrate(bps);
-  const peak = bitrate(Math.max(...raw));
-  const m = document.querySelector('[data-m="' + name + '"]');
-  m.querySelector("b").textContent = v;
-  m.querySelector("small").textContent = u;
-  m.querySelector(".m-sub").textContent = "peak " + peak.join(" ") + " in the last " + raw.length + " readings";
-  const max = Math.max(...raw, 1);
-  const bars = m.querySelectorAll(".bars i"), off = HISTORY - raw.length;
-  bars.forEach((b, i) => { b.style.height = Math.max(2, Math.round(26 * (i < off ? 0 : raw[i - off]) / max)) + "px"; });
+  const raw = meterHistory[name], [value, unit] = bitrate(bps), peak = Math.max(...raw);
+  meter(name, value, unit, "peak " + bitrate(peak).join(" ") + " in the last " + raw.length + " readings", Math.max(peak, 1));
 }
-function renderSystem(s, version) {
-  s = s || {};
-  $("h-host").textContent = s.hostname || "C-Tunnel";
-  $("h-ver").textContent = "v" + version;
-  $("f-host").textContent = s.hostname || "—";
-  $("f-ver").textContent = "v" + version;
-  $("m-version").textContent = "Running v" + version;
-  $("h-os").textContent = s.os || "—";
-  $("h-up").textContent = uptime(s.uptime_sec || 0);
-  $("h-v4").textContent = s.ipv4 || "—";
-  $("h-v6").textContent = s.ipv6 || "—";
+function renderSystem(s) {
+  setText($("f-host"), s.hostname || "—");
+  setText($("f-ver"), buildLabel);
+  setText($("h-os"), s.os || "—");
+  setText($("h-up"), uptime(s.uptime_sec || 0));
+  renderCopyValue($("h-v4"), s.ipv4, "ip");
+  renderCopyValue($("h-v6"), s.ipv6, "ip");
   const load = (s.load || []).map(v => Number(v).toFixed(2)).join(", ");
   meter("cpu", s.cpu_pct || 0, "%", s.cores + (s.cores === 1 ? " core" : " cores") + (load ? " · load " + load : ""), 100);
   meter("mem", s.mem_total ? 100 * s.mem_used / s.mem_total : 0, "%", bytes(s.mem_used) + " / " + bytes(s.mem_total), 100);
@@ -1614,38 +1850,117 @@ function chartPath(values, max, width, height) {
 function areaPath(values, max, width, height) {
   return chartPath(values, max, width, height) + " L" + (width - 2) + "," + height + " L2," + height + " Z";
 }
-function series(s) {
-  const flat = Array.from({ length: 60 }, () => 0);
-  const rx = s && s.rx_history && s.rx_history.length ? s.rx_history : flat;
-  const tx = s && s.tx_history && s.tx_history.length ? s.tx_history : flat;
-  return { rx, tx, max: Math.max(1, ...rx, ...tx) };
+const trafficPlot = $("traffic-inspector"), trafficTip = $("traffic-tooltip");
+let trafficRX = [], trafficTX = [], trafficCount = 0, trafficInterval = 4, trafficIndex = 0;
+const sampleX = (index, count = trafficCount) => count > 1 ? 2 + 596 * index / (count - 1) : 598;
+
+// Horizontal control points keep the cubic between the two measured rates.
+function trafficPath(values, max, count) {
+  let line = "", lastX, lastY;
+  for (let i = 0; i < values.length; i++) {
+    const x = sampleX(count - values.length + i, count), y = 118 - 116 * values[i] / max;
+    if (i === 0) line = "M" + x + "," + y;
+    else {
+      const middle = (lastX + x) / 2;
+      line += " C" + middle + "," + lastY + " " + middle + "," + y + " " + x + "," + y;
+    }
+    lastX = x; lastY = y;
+  }
+  return values.length === 1 ? line + " l0,0" : line;
+}
+function closeTrafficTip() {
+  trafficTip.hidden = true;
+  $("traffic-cursor").setAttribute("visibility", "hidden");
+}
+const sampleRateFormat = new Intl.NumberFormat(labelLang, {maximumFractionDigits: 6});
+function inspectTraffic(index, visible) {
+  if (!trafficCount) return;
+  trafficIndex = Math.max(0, Math.min(trafficCount - 1, index));
+  const age = Math.round((trafficCount - 1 - trafficIndex) * trafficInterval);
+  const time = persianLabels ? age + " ثانیه پیش" : age + " s ago";
+  const sampledRate = values => {
+    const value = values[trafficIndex - trafficCount + values.length];
+    return value === undefined ? "—" : sampleRateFormat.format(value) + " Mb/s";
+  };
+  const lines = [time, trafficLabel("download") + "  " + sampledRate(trafficRX), trafficLabel("upload") + "  " + sampledRate(trafficTX)];
+  trafficPlot.setAttribute("aria-valuenow", trafficIndex);
+  trafficPlot.setAttribute("aria-valuetext", lines.join(", "));
+  if (!visible) return;
+  trafficTip.textContent = lines.join("\n");
+  trafficTip.classList.toggle("at-left", trafficIndex > (trafficCount - 1) / 2);
+  trafficTip.hidden = false;
+  const x = sampleX(trafficIndex), cursor = $("traffic-cursor");
+  cursor.setAttribute("x1", x); cursor.setAttribute("x2", x); cursor.setAttribute("visibility", "visible");
+}
+function pointAtTraffic(event) {
+  const bounds = trafficPlot.getBoundingClientRect();
+  if (bounds.width) inspectTraffic(Math.round(((event.clientX - bounds.left) / bounds.width * 600 - 2) / 596 * (trafficCount - 1)), true);
+}
+trafficPlot.addEventListener("pointermove", pointAtTraffic);
+trafficPlot.addEventListener("pointerdown", pointAtTraffic);
+trafficPlot.addEventListener("pointerleave", e => { if (e.pointerType === "mouse") closeTrafficTip(); });
+trafficPlot.addEventListener("pointercancel", closeTrafficTip);
+document.addEventListener("pointerdown", e => { if (!trafficPlot.contains(e.target)) closeTrafficTip(); });
+trafficPlot.addEventListener("focus", () => inspectTraffic(trafficIndex, true));
+trafficPlot.addEventListener("blur", closeTrafficTip);
+trafficPlot.addEventListener("keydown", e => {
+  if (e.key === "Escape") { closeTrafficTip(); return; }
+  const positions = {ArrowLeft: trafficIndex - 1, ArrowDown: trafficIndex - 1, ArrowRight: trafficIndex + 1, ArrowUp: trafficIndex + 1, Home: 0, End: trafficCount - 1};
+  if (Object.hasOwn(positions, e.key)) { e.preventDefault(); inspectTraffic(positions[e.key], true); }
+});
+function renderTrafficHistory(aggregate, interval) {
+  const history = values => Array.isArray(values) && values.every(n => Number.isFinite(n) && n >= 0) ? values : [];
+  const rx = history(aggregate?.rx_history), tx = history(aggregate?.tx_history);
+  const step = interval > 0 ? interval : 4;
+  if (trafficPlot.hasAttribute("aria-valuetext") && trafficInterval === step && sameValues(rx, trafficRX) && sameValues(tx, trafficTX)) return;
+  trafficRX = rx; trafficTX = tx;
+  trafficCount = Math.max(trafficRX.length, trafficTX.length);
+  trafficInterval = step;
+  const max = Math.max(Number.EPSILON, ...trafficRX, ...trafficTX);
+  for (const [direction, values] of [["rx", trafficRX], ["tx", trafficTX]]) {
+    const path = trafficPath(values, max, trafficCount);
+    $("master-" + direction + "-line").setAttribute("d", path);
+    $("master-" + direction + "-area").setAttribute("d", path ? path + " V120 H" + sampleX(trafficCount - values.length) + " Z" : "");
+  }
+  trafficPlot.tabIndex = trafficCount ? 0 : -1;
+  trafficPlot.setAttribute("aria-disabled", String(!trafficCount));
+  trafficPlot.setAttribute("aria-valuemax", Math.max(0, trafficCount - 1));
+  const seconds = Math.max(0, Math.round((trafficCount - 1) * trafficInterval));
+  const duration = seconds >= 90 ? Math.round(seconds / 60) + (persianLabels ? " دقیقه" : " min") : seconds + (persianLabels ? " ثانیه" : " s");
+  const windowLabel = trafficCount ? (persianLabels ? duration + " گذشته" : "Last " + duration) : (persianLabels ? "در انتظار داده" : "Awaiting samples");
+  $("traffic-window").textContent = windowLabel;
+  $("master-chart").setAttribute("aria-label", [trafficWords.download, trafficWords.upload, windowLabel].join(" · "));
+  if (trafficCount) inspectTraffic(trafficTip.hidden ? trafficCount - 1 : trafficIndex, !trafficTip.hidden);
+  else {
+    closeTrafficTip();
+    trafficPlot.setAttribute("aria-valuenow", "0");
+    trafficPlot.setAttribute("aria-valuetext", windowLabel);
+  }
 }
 function renderTelemetry(t, tunnels) {
   const up = tunnels.filter(x => x.state === "up").length;
-  $("m-active").textContent = up + "/" + tunnels.length;
+  setText($("m-active"), up + "/" + tunnels.length);
   const a = t && t.aggregate;
-  $("agg-rx").textContent = rate(a && a.rx_mbps);
-  $("agg-tx").textContent = rate(a && a.tx_mbps);
+  setText($("agg-rx"), rate(a && a.rx_mbps));
+  setText($("agg-tx"), rate(a && a.tx_mbps));
   const cumTotal = totalTraffic
     ? (totalTraffic.rx_bytes || 0) + (totalTraffic.tx_bytes || 0)
     : (a ? (a.rx_total || 0) + (a.tx_total || 0) : 0);
-  $("agg-total").textContent = bytes(cumTotal);
-  const { rx, tx, max } = series(a);
-  $("master-rx-line").setAttribute("d", chartPath(rx, max, 600, 120));
-  $("master-tx-line").setAttribute("d", chartPath(tx, max, 600, 120));
-  $("master-rx-area").setAttribute("d", areaPath(rx, max, 600, 120));
-  $("master-tx-area").setAttribute("d", areaPath(tx, max, 600, 120));
+  setText($("agg-total"), bytes(cumTotal));
+  renderTrafficHistory(a, t?.sample_seconds);
 }
 
 /* ---------- overview alerts ---------- */
+let previousAlerts = null;
 function renderAlerts(tunnels) {
   const box = $("ov-alerts");
-  box.replaceChildren();
-  const add = (cls, text, go) => {
+  const alerts = [];
+  const add = (cls, text, go = "") => alerts.push([cls, text, go]);
+  const chip = ([cls, text, go]) => {
     const c = el(go ? "button" : "span", "chip " + cls);
     if (go) { c.type = "button"; c.onclick = () => navigate(go); }
     c.append(el("span", "dot"), document.createTextNode(text));
-    box.appendChild(c);
+    return c;
   };
   const qStopped = tunnels.filter(t => t.quota && t.quota.stopped).length;
   const failed = tunnels.filter(t => tunnelState(t).cls === "bad").length;
@@ -1661,19 +1976,22 @@ function renderAlerts(tunnels) {
   if (stopped) add("", stopped + " stopped", "#/tunnels");
   if (!tunnels.length) add("", "No tunnels yet — add one", "#/add");
   if (versionInfo && versionInfo.update_available) add("warn", "Update " + versionInfo.latest + " is available", "#/update");
-  if (!box.children.length) add("ok", "All " + tunnels.length + " tunnels are up");
+  if (!alerts.length) add("ok", "All " + tunnels.length + " tunnels are up");
+  if (previousAlerts && alerts.length === previousAlerts.length && alerts.every((row, i) => sameValues(row, previousAlerts[i]))) return;
+  previousAlerts = alerts;
+  box.replaceChildren(...alerts.map(chip));
 }
 
 /* ---------- tunnel cards ---------- */
 function tunnelState(t) {
-  if (t.pending_peer_identity) return { cls: "warn", label: "Waiting for listener link" };
+  if (t.pending_peer_identity) return { cls: "warn", label: persianLabels ? "در انتظار لینک شنونده" : "Waiting for listener link" };
   switch (t.state) {
-    case "up": return { cls: "up", label: "Connected" };
-    case "awaiting peer": return { cls: "warn", label: "Awaiting peer" };
-    case "no link": return { cls: "warn", label: "No link" };
-    case "activating": case "reloading": return { cls: "warn", label: "Starting" };
-    case "inactive": case "deactivating": return { cls: "off", label: "Stopped" };
-    case "failed": return { cls: "bad", label: "Failed" };
+    case "up": return { cls: "up", label: persianLabels ? "متصل" : "Connected" };
+    case "awaiting peer": return { cls: "warn", label: persianLabels ? "در انتظار همتا" : "Awaiting peer" };
+    case "no link": return { cls: "warn", label: persianLabels ? "بدون اتصال" : "No link" };
+    case "activating": case "reloading": return { cls: "warn", label: persianLabels ? "در حال راه‌اندازی" : "Starting" };
+    case "inactive": case "deactivating": return { cls: "off", label: persianLabels ? "متوقف" : "Stopped" };
+    case "failed": return { cls: "bad", label: persianLabels ? "ناموفق" : "Failed" };
     default: return { cls: "bad", label: t.state ? t.state[0].toUpperCase() + t.state.slice(1) : "Unknown" };
   }
 }
@@ -1693,11 +2011,18 @@ function profileLabel(t) {
 function openPortsModal(t) {
   activePortsTunnel = t;
   $("ports-title").textContent = "Forwarded ports · " + t.name;
-  $("ports-sub").textContent = (t.ports || []).length + " forwarded port rules on " + t.name + ". Click any rule to copy it.";
+  $("ports-sub").textContent = "Select a port rule to copy it.";
   $("ports-search").value = "";
   renderPortsModal();
   $("dlg-ports").showModal();
+  $("ports-search").focus();
 }
+$("dlg-ports").addEventListener("close", () => {
+  const card = activePortsTunnel && cards.get(activePortsTunnel.name);
+  activePortsTunnel = null;
+  const trigger = card && card.forwards.querySelector(".port-more");
+  if (trigger && !$("app").hidden) trigger.focus();
+});
 function renderPortsModal() {
   const t = activePortsTunnel;
   if (!t) return;
@@ -1707,22 +2032,18 @@ function renderPortsModal() {
   list.replaceChildren();
   for (const p of shown) {
     const [listen, target] = p.includes("=") ? p.split("=") : [p, p];
-    const btn = el("button", "port-card");
-    btn.type = "button";
+    const btn = copyButton(p, "rule", "", "port-card");
     const left = el("span", "", listen === target ? ":" + listen : ":" + listen + " → :" + target);
     const right = el("small", "", listen === target ? "TCP/UDP" : "remap");
     btn.append(left, right);
-    btn.onclick = async () => {
-      try { await copyText(p); toast("Copied port rule " + p, true); } catch (_) { toast("Copy failed"); }
-    };
     list.appendChild(btn);
   }
   $("ports-count").textContent = shown.length + (shown.length === ports.length ? " port rules" : " of " + ports.length + " rules");
 }
 $("ports-search").addEventListener("input", renderPortsModal);
-$("ports-copy-all").onclick = async () => {
-  if (!activePortsTunnel) return;
-  try { await copyText((activePortsTunnel.ports || []).join(", ")); toast("All forwarded ports copied", true); } catch (_) { toast("Copy failed"); }
+$("ports-copy-all").textContent = persianLabels ? "کپی همه" : "Copy all";
+$("ports-copy-all").onclick = () => {
+  if (activePortsTunnel) copyValue((activePortsTunnel.ports || []).join(", "));
 };
 function renderForwardsCompact(box, t) {
   box.replaceChildren();
@@ -1732,20 +2053,29 @@ function renderForwardsCompact(box, t) {
   const maxShow = 3;
   for (const p of ports.slice(0, maxShow)) {
     const label = p.includes("=") ? p.replace("=", "→") : p;
-    const pill = el("span", "port-pill", label);
-    pill.title = "Forwarded port " + p;
-    wrap.appendChild(pill);
+    wrap.appendChild(copyButton(p, "rule", label, "port-pill"));
   }
   if (ports.length > maxShow) {
-    const more = el("button", "port-pill port-more", "+" + (ports.length - maxShow) + " more");
+    const extra = ports.length - maxShow;
+    const count = persianLabels ? extra.toLocaleString("fa-IR") : String(extra);
+    const more = el("button", "port-pill port-more", "+" + count);
+    const label = persianLabels ? "نمایش " + count + " پورت دیگر" :
+      "Show " + count + (extra === 1 ? " more forwarded port" : " more forwarded ports");
+    more.setAttribute("aria-label", label);
+    more.setAttribute("aria-haspopup", "dialog");
+    more.setAttribute("aria-controls", "dlg-ports");
+    more.lang = labelLang;
     more.type = "button";
-    more.title = "View all " + ports.length + " forwarded ports";
+    more.title = label;
     more.onclick = () => openPortsModal(t);
     wrap.appendChild(more);
   }
   box.appendChild(wrap);
 }
 function updatePingBadge(elPill, s, stCls, family) {
+  const input = [stCls, family, s?.ping_ok, s?.rtt_ms, s?.jitter_ms, s?.ping_probe, s?.loss_pct];
+  if (elPill.lastPing && sameValues(input, elPill.lastPing)) return;
+  elPill.lastPing = input;
   elPill.replaceChildren();
   const dot = el("span", "pdot");
   if (stCls === "off") {
@@ -1788,19 +2118,48 @@ function kv(parent, key) {
 const cards = new Map();
 const tunnelURL = (name, action) => "/api/tunnels/" + encodeURIComponent(name) + (action ? "/" + action : "");
 
+function tunnelTrafficChart() {
+  const figure = el("figure", "tunnel-traffic");
+  const peak = el("figcaption", "tunnel-traffic-peak");
+  const ns = "http://www.w3.org/2000/svg";
+  const svg = document.createElementNS(ns, "svg");
+  svg.setAttribute("class", "tunnel-traffic-chart");
+  svg.setAttribute("viewBox", "0 0 600 120");
+  svg.setAttribute("preserveAspectRatio", "none");
+  svg.setAttribute("role", "img");
+  svg.setAttribute("lang", labelLang);
+  const download = document.createElementNS(ns, "path"), upload = document.createElementNS(ns, "path");
+  download.setAttribute("class", "chart-line rx download");
+  upload.setAttribute("class", "chart-line tx upload");
+  svg.append(download, upload);
+  figure.append(peak, svg);
+  return {figure, peak, svg, download, upload};
+}
+function updateTunnelTraffic(chart, stats, interval) {
+  const limit = Math.floor(60 / (interval > 0 ? interval : 4)) + 1;
+  const recent = values => {
+    const samples = Array.isArray(values) ? values.slice(-limit) : [];
+    return samples.every(n => Number.isFinite(n) && n >= 0) ? samples : [];
+  };
+  const rx = recent(stats?.rx_history), tx = recent(stats?.tx_history);
+  if (chart.rx && sameValues(rx, chart.rx) && sameValues(tx, chart.tx)) return;
+  chart.rx = rx; chart.tx = tx;
+  const count = Math.max(rx.length, tx.length), peak = Math.max(0, ...rx, ...tx);
+  const scale = peak || 1;
+  chart.download.setAttribute("d", trafficPath(rx, scale, count));
+  chart.upload.setAttribute("d", trafficPath(tx, scale, count));
+  const format = value => sampleRateFormat.format(value) + " Mb/s";
+  const peakLabel = persianLabels ? "اوج" : "Peak";
+  chart.peak.textContent = count ? peakLabel + " " + format(peak) : (persianLabels ? "در انتظار داده" : "Awaiting samples");
+  const seriesPeak = values => values.length ? format(Math.max(...values)) : "—";
+  chart.svg.setAttribute("aria-label", count
+    ? [peakLabel, trafficLabel("download"), seriesPeak(rx), trafficLabel("upload"), seriesPeak(tx)].join(" · ")
+    : chart.peak.textContent);
+}
 function tunnelCard(t) {
   const card = el("article", "tun");
-  const ns = "http://www.w3.org/2000/svg";
-  const field = el("div", "field");
-  const spark = document.createElementNS(ns, "svg");
-  spark.setAttribute("class", "spark"); spark.setAttribute("viewBox", "0 0 300 80"); spark.setAttribute("preserveAspectRatio", "none"); spark.setAttribute("aria-hidden", "true");
-  const fill = document.createElementNS(ns, "path"); fill.setAttribute("class", "fill");
-  const line = document.createElementNS(ns, "path"); line.setAttribute("class", "line down"); line.setAttribute("stroke", "currentColor");
-  const upLine = document.createElementNS(ns, "path"); upLine.setAttribute("class", "line up"); upLine.setAttribute("stroke", "currentColor");
-  const rttLine = document.createElementNS(ns, "path"); rttLine.setAttribute("class", "line rtt");
-  spark.append(fill, upLine, line, rttLine);
-  field.append(el("div", "grid"), spark);
-
+  card.tabIndex = -1;
+  card.setAttribute("aria-label", t.name);
   const inner = el("div", "inner");
   const top = el("div", "tun-top");
   const title = el("div");
@@ -1815,7 +2174,11 @@ function tunnelCard(t) {
   const rates = el("div", "rates");
   const rxB = el("b"), txB = el("b"), rxS = el("small"), txS = el("small");
   const rxD = el("div", "dn"), txD = el("div", "upr");
-  rxD.append(el("i"), rxB, rxS, el("small", "", "down")); txD.append(el("i"), txB, txS, el("small", "", "up"));
+  const chart = tunnelTrafficChart();
+  const rxValue = el("span", "rate-value"), txValue = el("span", "rate-value");
+  rxValue.append(rxB, rxS); txValue.append(txB, txS);
+  rxD.append(setTrafficLabel(el("small"), "download"), rxValue);
+  txD.append(setTrafficLabel(el("small"), "upload"), txValue);
   rates.append(rxD, txD);
   const info = el("div", "kv");
   const qBox = el("div", "q-box");
@@ -1836,9 +2199,16 @@ function tunnelCard(t) {
   qActs.append(qOverride, qReset, qAdd);
   qBox.append(qHead, qBar, qActs);
 
-  const c = { card, name, meth, ping, state, line, upLine, rttLine, fill, rxB, rxS, txB, txS, t,
-    peer: kv(info, "Peer"), tunnelIP: kv(info, "Tunnel IP"), forwards: kv(info, "Forwards"), io: kv(info, "Total RX / TX"),
+  const c = { card, name, meth, ping, state, rxB, rxS, txB, txS, chart, t,
+    peer: kv(info, "Peer"), tunnelIP: kv(info, "Tunnel IP"), forwards: kv(info, "Forwards"), io: kv(info, persianLabels ? "ترافیک کل" : "Total traffic"),
     qBox, qText, qPill, qBar, qActs, qOverride, qReset, qAdd };
+  c.io.classList.add("traffic-totals");
+  for (const direction of ["download", "upload"]) {
+    const total = el("span"), value = el("bdi");
+    total.append(setTrafficLabel(el("small"), direction), value);
+    c.io.appendChild(total);
+    c[direction + "Total"] = value;
+  }
   qOverride.onclick = e => run(e.currentTarget, () => api(tunnelURL(c.t.name, "start"), { method: "POST", timeout: 120000 }), "Override started " + c.t.name);
   qReset.onclick = async e => {
     const btn = e.currentTarget;
@@ -1846,7 +2216,7 @@ function tunnelCard(t) {
     run(btn, () => api(tunnelURL(c.t.name, "quota/reset"), { method: "POST", timeout: 60000 }), "Reset usage for " + c.t.name);
   };
   qAdd.onclick = () => openQuotaAdd(c.t);
-  inner.append(top, rates, info, qBox, field);
+  inner.append(top, rates, chart.figure, info, qBox);
 
   const band = el("div", "band");
   c.toggle = smallButton("Stop", "i-stop", e => toggleTunnel(e.currentTarget, c.t));
@@ -1861,14 +2231,14 @@ function tunnelCard(t) {
     smallButton("Edit", "i-edit", () => navigate("#/t/" + encodeURIComponent(c.t.name) + "/edit"), "compact")
   );
   const del = el("button", "btn sm icon danger end");
-  del.type = "button"; del.title = "Delete"; del.appendChild(icon("i-trash"));
+  del.type = "button"; del.title = "Delete"; del.setAttribute("aria-label", "Delete " + t.name); del.appendChild(icon("i-trash"));
   del.onclick = async e => {
     const btn = e.currentTarget;
     if (await confirmAction("Delete " + c.t.name + "?", "Its interface, port forwards and saved settings are removed from this server. The other server keeps its end until you delete it there.", "Delete tunnel")) {
       run(btn, () => api(tunnelURL(c.t.name), { method: "DELETE", timeout: 120000 }), "Deleted " + c.t.name);
     }
   };
-  c.del = del;
+
   band.appendChild(del);
   card.append(el("div", "wash"), inner, band);
   return c;
@@ -1881,60 +2251,75 @@ async function toggleTunnel(btn, t) {
 function updateTunnel(c, t) {
   c.t = t;
   const st = tunnelState(t);
-  c.card.className = "tun st-" + st.cls;
-  c.name.textContent = t.name;
+  setAttr(c.card, "class", "tun st-" + st.cls);
+  setText(c.name, t.name);
   const onBackup = t.status && t.status.on_backup;
-  c.meth.textContent = [onBackup ? t.status.active_method + " (backup)" : methodLabel(t), profileLabel(t), t.legacy ? "LEGACY" : "", t.family, t.role, t.reverse ? "reverse" : "direct",
-    t.backup_method && !onBackup ? "backup " + t.backup_method : ""].filter(Boolean).join(" · ");
-  c.state.textContent = st.label + (onBackup ? " · on backup" : "");
-  c.peer.textContent = (t.remote_ip && t.remote_ip !== "0.0.0.0" && t.remote_ip !== "::" ? t.remote_ip : "any (dials in)") + (t.port ? " :" + t.port : "");
+  setText(c.meth, [onBackup ? t.status.active_method + " (backup)" : methodLabel(t), profileLabel(t), t.legacy ? "LEGACY" : "", t.family, t.role, t.reverse ? "reverse" : "direct",
+    t.backup_method && !onBackup ? "backup " + t.backup_method : ""].filter(Boolean).join(" · "));
+  setAttr(c.state, "lang", labelLang);
+  setText(c.state, st.label + (onBackup ? (persianLabels ? " · پشتیبان" : " · on backup") : ""));
+  if (c.remoteIP !== t.remote_ip || c.peerPort !== t.port || !c.peer.hasChildNodes()) {
+    c.remoteIP = t.remote_ip;
+    c.peerPort = t.port;
+    const concrete = t.remote_ip && t.remote_ip !== "0.0.0.0" && t.remote_ip !== "::";
+    c.peer.replaceChildren(concrete ? copyButton(t.remote_ip, "ip") : "any (dials in)");
+    if (t.port) c.peer.append(" :", copyButton(String(t.port), "port"));
+  }
   if (c.peerBtn) {
     const lbl = t.role === "kharej" ? "Iran IP" : "Kharej IP";
-    c.peerBtn.querySelector("span").textContent = lbl;
-    c.peerBtn.title = "Change " + lbl;
+    setText(c.peerBtn.querySelector("span"), lbl);
+    setAttr(c.peerBtn, "title", "Change " + lbl);
   }
-  c.tunnelIP.textContent = isL4(t.method) ? (t.direct_l4 && !t.reverse ? "none (direct L4)" : "none (layer 4)") : t.tun_local4 && t.tun_remote4 ? t.tun_local4 + " → " + t.tun_remote4 : "—";
-  renderForwardsCompact(c.forwards, t);
-  c.io.textContent = bytes(t.status && t.status.rx_bytes) + " / " + bytes(t.status && t.status.tx_bytes);
+  if (isL4(t.method)) setText(c.tunnelIP, t.direct_l4 && !t.reverse ? "none (direct L4)" : "none (layer 4)");
+  else if (!t.tun_local4 || !t.tun_remote4) setText(c.tunnelIP, "—");
+  else if (c.tunnelIP.textContent !== t.tun_local4 + " → " + t.tun_remote4) {
+    c.tunnelIP.replaceChildren(copyButton(t.tun_local4, "ip"), " → ", copyButton(t.tun_remote4, "ip"));
+  }
+  const portRules = (t.ports || []).join(",");
+  if (c.portRules !== portRules) {
+    c.portRules = portRules;
+    renderForwardsCompact(c.forwards, t);
+    if ($("dlg-ports").open && activePortsTunnel && activePortsTunnel.name === t.name) {
+      activePortsTunnel = t;
+      renderPortsModal();
+    }
+  }
+  setText(c.downloadTotal, bytes(t.status && t.status.rx_bytes));
+  setText(c.uploadTotal, bytes(t.status && t.status.tx_bytes));
   const q = t.quota || {};
   const hasQuota = !!(q.active && q.quota_gb > 0), hasRate = !!(t.rate_mbps > 0);
-  c.qBox.hidden = !(hasQuota || hasRate);
+  setHidden(c.qBox, !(hasQuota || hasRate));
   if (hasQuota || hasRate) {
     const parts = [];
     if (hasQuota) parts.push("Quota: " + bytes(q.used_bytes || 0) + " / " + q.quota_gb + " GB (" + (q.percent || 0) + "%)");
     if (hasRate) parts.push("Cap: " + t.rate_mbps + " Mbit/s");
-    c.qText.textContent = parts.join(" · ");
-    c.qBar.hidden = !hasQuota;
-    c.qActs.hidden = !hasQuota;
+    setText(c.qText, parts.join(" · "));
+    setHidden(c.qBar, !hasQuota);
+    setHidden(c.qActs, !hasQuota);
     if (hasQuota) {
       const pct = Math.min(100, Math.max(0, q.percent || 0));
-      c.qBar.value = pct;
-      c.qBar.className = "q-prog" + (q.stopped || pct >= 100 ? " bad" : pct >= 80 ? " warn" : "");
-      if (q.stopped) { c.qPill.textContent = "Quota stopped"; c.qPill.className = "q-pill bad"; }
-      else if (q.overridden) { c.qPill.textContent = "Override active"; c.qPill.className = "q-pill warn"; }
-      else { c.qPill.textContent = "Active"; c.qPill.className = "q-pill ok"; }
-      c.qOverride.hidden = !!t.pending_peer_identity || !(q.stopped || (q.exhausted && !q.overridden));
+      if (c.qBar.value !== pct) c.qBar.value = pct;
+      setAttr(c.qBar, "class", "q-prog" + (q.stopped || pct >= 100 ? " bad" : pct >= 80 ? " warn" : ""));
+      if (q.stopped) { setText(c.qPill, "Quota stopped"); setAttr(c.qPill, "class", "q-pill bad"); }
+      else if (q.overridden) { setText(c.qPill, "Override active"); setAttr(c.qPill, "class", "q-pill warn"); }
+      else { setText(c.qPill, "Active"); setAttr(c.qPill, "class", "q-pill ok"); }
+      setHidden(c.qOverride, !!t.pending_peer_identity || !(q.stopped || (q.exhausted && !q.overridden)));
     } else {
-      c.qPill.textContent = "Rate limit";
-      c.qPill.className = "q-pill";
+      setText(c.qPill, "Rate limit");
+      setAttr(c.qPill, "class", "q-pill");
     }
   }
   const s = telemetry && telemetry.tunnels ? telemetry.tunnels[t.name] : null;
   updatePingBadge(c.ping, s, st.cls, t.family);
+  updateTunnelTraffic(c.chart, s, telemetry?.sample_seconds);
   const [rv, ru] = bitrate((s && s.rx_mbps || 0) * 125000), [tv, tu] = bitrate((s && s.tx_mbps || 0) * 125000);
-  c.rxB.textContent = rv; c.rxS.textContent = ru; c.txB.textContent = tv; c.txS.textContent = tu;
-  const { rx, tx, max } = series(s);
-  c.line.setAttribute("d", chartPath(rx, max, 300, 80));
-  c.upLine.setAttribute("d", chartPath(tx, max, 300, 80));
-  c.fill.setAttribute("d", areaPath(rx, max, 300, 80));
-  const rttH = s && s.rtt_history && s.rtt_history.length ? s.rtt_history : [];
-  const rttMax = Math.max(50, ...rttH);
-  c.rttLine.setAttribute("d", rttH.some(v => v > 0) ? chartPath(rttH, rttMax, 300, 80) : "");
+  setText(c.rxB, rv); setText(c.rxS, ru); setText(c.txB, tv); setText(c.txS, tu);
   const off = st.cls === "off";
-  c.toggle.hidden = c.restart.hidden = !!t.pending_peer_identity;
-  c.toggle.replaceChildren(icon(off ? "i-play" : "i-stop"), el("span", "lbl", off ? (q.stopped ? "Override" : "Start") : "Stop"));
-  c.toggle.title = off ? (q.stopped ? "Manual start (quota override)" : "Start") : "Stop";
-  c.del.setAttribute("aria-label", "Delete " + t.name);
+  setHidden(c.toggle, !!t.pending_peer_identity);
+  setHidden(c.restart, !!t.pending_peer_identity);
+  setAttr(c.toggle.querySelector("use"), "href", off ? "#i-play" : "#i-stop");
+  setText(c.toggle.querySelector(".lbl"), off ? (q.stopped ? "Override" : "Start") : "Stop");
+  setAttr(c.toggle, "title", off ? (q.stopped ? "Manual start (quota override)" : "Start") : "Stop");
 }
 let quotaAddTunnel = null;
 function openQuotaAdd(t) {
@@ -1964,8 +2349,23 @@ $("qa-form").addEventListener("submit", async e => {
   } catch (err) { formError("qa-error", err.message); }
   finally { btn.disabled = false; btn.removeAttribute("aria-busy"); }
 });
+function encryptedTunnel(t) {
+  const name = t.status?.active_method || t.method;
+  const spec = methods.find(m => m.Name === name);
+  const family = spec?.Family || (name === t.method ? t.family : "");
+  if (["UDP-Crypt", "Stealth", "Gaming"].includes(family)) return true;
+  if (["wireguard", "xfrm-ipsec", "quic-datagram", "wss", "wssmux", "udp", "udpmux", "pck", "game-kcp"].includes(name)) return true;
+  // The reverse/direct kernel carrier encrypts payloads even without pinned TLS.
+  if (spec?.SupportsFRP && (t.carrier || t.reverse)) return true;
+  return !!t.stream_tls && ["tcp", "tcpmux", "ws", "wsmux"].includes(name);
+}
+function searchText(value) {
+  return value.normalize("NFKC").toLowerCase()
+    .replace(/[۰-۹]/g, digit => String(digit.charCodeAt(0) - 0x6f0))
+    .replace(/[٠-٩]/g, digit => String(digit.charCodeAt(0) - 0x660));
+}
 function filteredTunnels() {
-  const q = tunnelQuery.trim().toLowerCase();
+  const words = searchText(tunnelQuery).trim().split(/\s+/).filter(Boolean);
   return allTunnels.filter(t => {
     if (tunnelFilter === "iran" && t.role !== "iran") return false;
     if (tunnelFilter === "kharej" && t.role !== "kharej") return false;
@@ -1973,13 +2373,19 @@ function filteredTunnels() {
     if (tunnelFilter === "reverse" && !t.reverse) return false;
     if (tunnelFilter === "gaming" && t.family !== "Gaming") return false;
     if (tunnelFilter === "quota" && !(t.quota_gb > 0 || t.rate_mbps > 0)) return false;
-    if (tunnelFilter === "up" && t.state !== "up") return false;
-    if (tunnelFilter === "down" && t.state === "up") return false;
-    if (!q) return true;
-    return [t.name, t.remote_ip, t.local_ip, t.tun_local4, t.tun_remote4, t.method, t.family, t.role, String(t.port || ""), (t.ports || []).join(" ")].join(" ").toLowerCase().includes(q);
+    if (tunnelFilter === "up" && (t.pending_peer_identity || t.state !== "up")) return false;
+    if (tunnelFilter === "down" && (t.pending_peer_identity || !["inactive", "failed", "deactivating", "no link"].includes(t.state))) return false;
+    if (tunnelFilter === "encrypted" && !encryptedTunnel(t)) return false;
+    if (!words.length) return true;
+    const text = searchText([t.name, t.remote_ip, t.local_ip, t.tun_local4, t.tun_remote4, t.method,
+      t.status?.active_method, t.family, t.role, t.port, (t.ports || []).join(" ")].join(" "));
+    return words.every(word => text.includes(word));
   });
 }
+$("t-extra-filter").onchange = e => setTunnelFilter(e.target.value || "all");
 function setTunnelFilter(filter) {
+  const extra = $("t-extra-filter");
+  extra.value = Array.from(extra.options).some(option => option.value === filter) ? filter : "";
   tunnelFilter = filter;
   document.querySelectorAll("[data-filter]").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.filter === filter)));
   renderTunnels();
@@ -1995,57 +2401,98 @@ function renderTunnelSkeletons() {
 }
 function renderTunnels() {
   const list = filteredTunnels(), box = $("tunnels");
-  $("t-count").textContent = allTunnels.length;
-  box.querySelectorAll(".empty,.skel-card").forEach(n => n.remove());
+  setText($("t-count"), list.length === allTunnels.length ? list.length : list.length + " / " + allTunnels.length);
+  const empty = box.querySelector(".empty");
+  if (empty && list.length) empty.remove();
+  if (box.firstElementChild?.classList.contains("skel-card")) box.replaceChildren();
   const seen = new Set();
+  let position = 0;
   for (const t of list) {
     seen.add(t.name);
     let c = cards.get(t.name);
     if (!c) { c = tunnelCard(t); cards.set(t.name, c); }
-    box.appendChild(c.card);
+    const next = box.children[position++];
+    if (next !== c.card) box.insertBefore(c.card, next || null);
     updateTunnel(c, t);
   }
   for (const [name, c] of cards) if (!seen.has(name)) { c.card.remove(); cards.delete(name); }
   if (!list.length) {
+    const matched = String(Boolean(allTunnels.length));
+    if (empty?.dataset.filtered === matched) return;
     const e = el("div", "empty");
+    e.dataset.filtered = matched;
     e.append(el("b", "", allTunnels.length ? "Nothing matches" : "No tunnels yet"), document.createTextNode(allTunnels.length ? "No tunnel matches this filter or search." : "Create one with New tunnel, or add one from the other server's setup link."));
-    box.appendChild(e);
+    box.replaceChildren(e);
   }
 }
 
 /* ---------- polling ---------- */
 function showGate() {
-  clearInterval(timer); timer = 0; loaded = false;
+  const host = location.hostname;
+  const local = host === "localhost" || host.endsWith(".localhost") || host === "[::1]" || /^127(?:\.\d{1,3}){3}$/.test(host);
+  $("login-connection").textContent = location.protocol === "https:" ? "Encrypted HTTPS connection" :
+    local ? "Local connection · Loopback" : "HTTP connection · Unencrypted";
+  sessionEpoch++;
+  clearInterval(timer); timer = 0; loaded = false; viewRendered = false;
+  csrf = "";
+  stopTestPoll();
+  stopManagePoll();
+  hostIPs = null; hostIPRequest = null;
+  sponsorRequested = false; sponsorReqID++;
   clearSponsor();
   $("boot").hidden = true; $("app").hidden = true; $("gate").hidden = false;
   for (const d of document.querySelectorAll("dialog[open]")) d.close();
   $("login-code").focus();
 }
+let changingSettings = false;
+const syncClock = new Intl.DateTimeFormat([], {hour: "2-digit", minute: "2-digit", second: "2-digit"});
+const renderedViews = new Set();
+function renderVisibleView() {
+  if (renderedViews.has(currentView)) return;
+  if (currentView === "overview") {
+    renderSystem(latestSystem);
+    renderTelemetry(telemetry, allTunnels);
+    renderAlerts(allTunnels);
+  } else if (currentView === "tunnels") renderTunnels();
+  else if (currentView === "manage") {
+    setText($("m-version"), "Running " + buildLabel);
+    renderManagePeerCard();
+  }
+  renderedViews.add(currentView);
+}
 async function refresh({ force = false, reportErrors = false } = {}) {
-  if (document.hidden && !force) return;
+  if (changingSettings || (document.hidden && !force)) return;
   // Drain a pre-login overview before requesting authenticated state. Reusing
   // its stale 401 or skipping refresh would leave a successful login at the gate.
-  if (refreshTask) {
+  while (refreshTask) {
     await refreshTask.catch(() => {});
-    if (!force) return;
+    if (!force || changingSettings) return;
   }
+  const epoch = sessionEpoch;
   const task = (async () => {
     const data = await api("/api/overview");
+    if (epoch !== sessionEpoch) return;
     csrf = data.csrf_token;
     panel = data.panel || {};
     telemetry = data.telemetry || null;
     totalTraffic = data.total_traffic || null;
     allTunnels = data.tunnels || [];
-    $("boot").hidden = true; $("gate").hidden = true; $("app").hidden = false;
-    $("btn-backup").href = BASE_PATH + "/api/backup";
+    if (!loaded && !location.hash) history.replaceState(null, "", "#/");
+    setHidden($("boot"), true); setHidden($("gate"), true); setHidden($("app"), false);
+    setAttr($("btn-backup"), "href", BASE_PATH + "/api/backup");
     newMethods = data.new_methods || [];
-    if (!methods.length) fillMethods(data.methods || []);
-    renderSystem(data.system, data.version);
-    renderTelemetry(telemetry, allTunnels);
-    renderTunnels();
-    renderManagePeerCard();
-    renderAlerts(allTunnels);
-    $("sync-status").textContent = "Updated " + new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+    if (!methods.length) {
+      methods = data.methods || [];
+      for (const method of newMethods) V2_METHOD_SET.add(method);
+    }
+    latestSystem = data.system || {};
+    buildLabel = data.version ? "v" + String(data.version).replace(/^v/, "") : $("login-version").textContent;
+    recordSystem(latestSystem);
+    renderedViews.clear();
+    setText($("h-host"), latestSystem.hostname || "C-Tunnel");
+    setText($("h-ver"), buildLabel);
+    if (loaded) renderVisibleView();
+    setText($("sync-status"), "Updated " + syncClock.format(new Date()));
     if (!timer) timer = setInterval(refresh, 4000);
     if (!versionRequested) { versionRequested = true; checkVersion(false); }
     if (!loaded) { loaded = true; route(); }
@@ -2059,29 +2506,63 @@ async function refresh({ force = false, reportErrors = false } = {}) {
     if (reportErrors) throw err;
   } finally { if (refreshTask === task) refreshTask = null; }
 }
-document.addEventListener("visibilitychange", () => { if (!document.hidden) refresh(); });
+function activeView(view) {
+  return loaded && !changingSettings && !document.hidden && currentView === view;
+}
+document.addEventListener("visibilitychange", () => {
+  if (!document.hidden) refresh();
+  if (!loaded) return;
+  if (currentView === "test") {
+    if (document.hidden) stopTestPoll(); else resumeTestPoll();
+  }
+  if (currentView === "manage") {
+    if (document.hidden) stopManagePoll(); else loadManageExtras();
+  }
+  if (!document.hidden && logTunnel && $("log-follow").checked) loadLogs();
+});
 
 /* ---------- routing ----------
    Sections are pages; everything else is a dialog over the section it belongs
    to, and closing it returns there. Every screen has its own hash. */
-const SECTIONS = { "": "overview", test: "test", tunnels: "tunnels", manage: "manage" };
+const SECTIONS = { "": "overview", test: "test", tunnels: "tunnels", manage: "manage", backup: "manage" };
 const DIALOG_ROUTES = { add: "tunnels", import: "tunnels", health: "manage", settings: "manage", update: "manage", proxy: "manage", telegram: "manage" };
 let routeDialog = null, pushedDialog = false;
 function navigate(hash) {
   if (location.hash === hash) { route(); return; }
   pushedDialog = !SECTIONS.hasOwnProperty(hash.replace(/^#\/?/, ""));
-  location.hash = hash;
+  if (["#/", "#/test", "#/tunnels", "#/manage"].includes(hash)) {
+    history.pushState(null, "", hash);
+    route();
+  } else location.hash = hash;
+}
+function jumpToTunnel(name) {
+  if (!loaded || !allTunnels.some(t => t.name === name)) return false;
+  tunnelQuery = $("t-search").value = "";
+  setTunnelFilter("all");
+  if (location.hash !== "#/tunnels") history.pushState(null, "", "#/tunnels");
+  pushedDialog = false;
+  route();
+  const card = cards.get(name).card;
+  card.focus({preventScroll: true});
+  card.scrollIntoView({block: "center", inline: "nearest", behavior: "instant"});
+  return true;
 }
 function sectionHash(view) { return view === "overview" ? "#/" : "#/" + view; }
 function setView(view) {
+  if (viewRendered && currentView === view) return;
   currentView = view;
+  viewRendered = true;
   for (const v of ["overview", "test", "tunnels", "manage"]) {
-    $("view-" + v).hidden = v !== view;
-    $("nav-" + v).tabIndex = v === view ? 0 : -1;
-    $("nav-" + v).setAttribute("aria-selected", String(v === view));
+    const section = $("view-" + v);
+    setHidden(section, v !== view);
+    section.toggleAttribute("inert", v !== view);
+    const tab = $("nav-" + v);
+    setAttr(tab, "tabindex", v === view ? 0 : -1);
+    setAttr(tab, "aria-selected", v === view);
   }
-  if (view === "tunnels") renderTunnels();
-  if (view === "manage") loadManageExtras(); else stopCountdown();
+  renderVisibleView();
+  syncSponsor();
+  if (view === "manage") loadManageExtras(); else stopManagePoll();
   if (view === "test") setTestMode(testMode); else stopTestPoll();
 }
 $("skip-main").onclick = () => $("panel-content").focus();
@@ -2090,7 +2571,8 @@ function navigateTabs(event) {
   if (!tab || !["ArrowRight", "ArrowLeft", "ArrowDown", "ArrowUp", "Home", "End"].includes(event.key)) return;
   const tabs = Array.from(tab.closest('[role="tablist"]').querySelectorAll('[role="tab"]'));
   const index = tabs.indexOf(tab);
-  const dir = ["ArrowRight", "ArrowDown"].includes(event.key) ? 1 : -1;
+  const rtl = getComputedStyle(tab).direction === "rtl";
+  const dir = event.key === "ArrowDown" || event.key === (rtl ? "ArrowLeft" : "ArrowRight") ? 1 : -1;
   const next = event.key === "Home" ? 0 : event.key === "End" ? tabs.length - 1 : (index + dir + tabs.length) % tabs.length;
   event.preventDefault();
   tabs[next].focus();
@@ -2107,7 +2589,11 @@ function route() {
   const parts = location.hash.replace(/^#\/?/, "").split("/").map(decodeURIComponent);
   const first = parts[0] || "";
   if (routeDialog && routeDialog.open) { const d = routeDialog; routeDialog = null; d.close(); }
-  if (SECTIONS.hasOwnProperty(first)) { setView(SECTIONS[first]); return; }
+  if (SECTIONS.hasOwnProperty(first)) {
+    setView(SECTIONS[first]);
+    if (first === "backup") $("btn-backup").focus();
+    return;
+  }
   if (DIALOG_ROUTES[first]) {
     setView(DIALOG_ROUTES[first]);
     if (first === "add") openCreate(null);
@@ -2134,7 +2620,7 @@ function route() {
 }
 window.addEventListener("hashchange", route);
 document.querySelectorAll("dialog").forEach(d => d.addEventListener("close", () => {
-  if (d !== routeDialog) return;
+  if (d.open || d !== routeDialog) return;
   routeDialog = null;
   if (pushedDialog) { pushedDialog = false; history.back(); }
   else history.replaceState(null, "", sectionHash(currentView));
@@ -2144,6 +2630,123 @@ document.addEventListener("click", e => {
   if (go) { e.preventDefault(); navigate(go.dataset.go); }
 });
 document.querySelectorAll("[data-close]").forEach(b => { b.onclick = () => b.closest("dialog").close(); });
+
+/* ---------- command palette ---------- */
+const commandDialog = $("cmd-palette"), commandInput = $("cmd-search"), commandList = $("cmd-results");
+let commandMatches = [], commandIndex = -1;
+function closeAuxiliaryDialogs() {
+  for (const dialog of document.querySelectorAll("dialog[open]")) {
+    if (dialog !== routeDialog) dialog.close("cancel");
+  }
+}
+function openCommandRoute(hash) {
+  closeAuxiliaryDialogs();
+  if (location.hash !== hash || !routeDialog?.open) navigate(hash);
+}
+const commandActions = [
+  ["Built-in Proxy", "پروکسی داخلی", "i-sliders", () => openCommandRoute("#/proxy")],
+  ["Health Check", "بررسی سلامت", "i-pulse", () => openCommandRoute("#/health")],
+  ["Backup & Restore", "پشتیبان‌گیری و بازیابی", "i-box", () => openCommandRoute("#/backup")],
+  ["Panel Settings", "تنظیمات پنل", "i-gear", () => openCommandRoute("#/settings")],
+  ["Toggle Light/Dark Theme", "تغییر پوستهٔ روشن یا تیره", "i-contrast", () => {
+    const mode = document.documentElement.dataset.theme;
+    const dark = mode === "dark" || (mode === "auto" && matchMedia("(prefers-color-scheme: dark)").matches);
+    const next = dark ? "light" : "dark";
+    applyTheme(next);
+    store("ct-theme", next);
+  }]
+];
+commandDialog.lang = labelLang;
+commandDialog.dir = persianLabels ? "rtl" : "ltr";
+const commandOpen = $("cmd-open");
+commandOpen.lang = labelLang;
+commandOpen.dir = commandDialog.dir;
+commandOpen.querySelector("kbd").textContent = /Mac|iPhone|iPad/.test(navigator.platform) ? "⌘ K" : "Ctrl K";
+if (persianLabels) {
+  commandOpen.setAttribute("aria-label", "باز کردن پالت فرمان");
+  commandOpen.querySelector("span").textContent = "جست‌وجو";
+  commandInput.placeholder = $("cmd-label").textContent = "جست‌وجوی تونل یا فرمان";
+  $("cmd-close").setAttribute("aria-label", "بستن");
+  $("cmd-empty").textContent = "نتیجه‌ای پیدا نشد";
+}
+function selectCommand(index, scroll) {
+  const old = commandList.children[commandIndex];
+  if (old) old.setAttribute("aria-selected", "false");
+  commandIndex = index;
+  const row = commandList.children[index];
+  if (!row) { commandInput.removeAttribute("aria-activedescendant"); return; }
+  row.setAttribute("aria-selected", "true");
+  commandInput.setAttribute("aria-activedescendant", row.id);
+  if (scroll) row.scrollIntoView({block: "nearest"});
+}
+function renderCommands() {
+  const query = searchText(commandInput.value.trim());
+  commandMatches = [];
+  for (const [en, fa, glyph, run] of commandActions) {
+    if (searchText(en + " " + fa).includes(query))
+      commandMatches.push({label: persianLabels ? fa : en, glyph, run});
+  }
+  for (const tunnel of allTunnels) {
+    if (searchText(tunnel.name).includes(query))
+      commandMatches.push({label: tunnel.name, glyph: "i-link", tunnel: true, run: () => {
+        closeAuxiliaryDialogs();
+        if (!jumpToTunnel(tunnel.name)) toast(persianLabels ? "تونل پیدا نشد" : "Tunnel no longer available");
+      }});
+  }
+  const rows = document.createDocumentFragment();
+  commandMatches.forEach((item, index) => {
+    const row = el("li");
+    row.id = "cmd-option-" + index;
+    row.dataset.index = index;
+    row.setAttribute("role", "option");
+    row.setAttribute("aria-selected", "false");
+    const name = el("bdi", "", item.label);
+    row.append(icon(item.glyph), name);
+    if (item.tunnel) {
+      const hint = el("small", "", persianLabels ? "تونل" : "Tunnel");
+      hint.setAttribute("aria-hidden", "true");
+      row.append(hint);
+    }
+    rows.append(row);
+  });
+  commandList.replaceChildren(rows);
+  commandList.scrollTop = 0;
+  $("cmd-empty").hidden = commandMatches.length !== 0;
+  selectCommand(commandMatches.length ? 0 : -1, false);
+}
+function openCommands() {
+  commandInput.value = "";
+  renderCommands();
+  commandDialog.showModal();
+  commandInput.focus();
+}
+function runCommand(index) {
+  const command = commandMatches[index];
+  if (!command) return;
+  commandDialog.close();
+  command.run();
+}
+commandOpen.onclick = openCommands;
+commandInput.oninput = renderCommands;
+commandInput.onkeydown = event => {
+  if (event.isComposing || !commandMatches.length) return;
+  const count = commandMatches.length;
+  if (event.key === "Enter") runCommand(commandIndex);
+  else if (event.key === "ArrowDown") selectCommand((commandIndex + 1) % count, true);
+  else if (event.key === "ArrowUp") selectCommand((commandIndex + count - 1) % count, true);
+  else return;
+  event.preventDefault();
+};
+commandList.onclick = event => {
+  const row = event.target.closest('[role="option"]');
+  if (row) runCommand(Number(row.dataset.index));
+};
+document.addEventListener("keydown", event => {
+  if (!(event.metaKey || event.ctrlKey) || event.altKey || event.shiftKey || event.key.toLowerCase() !== "k" || $("app").hidden) return;
+  event.preventDefault();
+  if (event.repeat) return;
+  if (commandDialog.open) commandDialog.close(); else openCommands();
+});
 
 /* ---------- forms ---------- */
 function formError(id, message) {
@@ -2203,9 +2806,8 @@ function isCryptMethod(m) {
   return !!(m && (m.Family === "UDP-Crypt" || m.Family === "Stealth" || (m.Family === "Gaming" && m.Name !== "game-kcp")));
 }
 
-function fillMethods(list) {
-  methods = list;
-  for (const v of newMethods) V2_METHOD_SET.add(v);
+function fillCreateMethods() {
+  if ($("f-method").options.length) return;
   for (const sel of [$("f-method"), $("f-backup")]) {
     const prev = sel.value;
     sel.replaceChildren();
@@ -2224,13 +2826,14 @@ function fillMethods(list) {
     }
     if (prev) sel.value = prev;
   }
-  const testable = testableMethods();
-  if (!selectedTestMethods.size) {
-    for (const m of testable) selectedTestMethods.add(m.Name);
-  }
+}
+let testMethodsReady = false;
+function fillTestMethods() {
+  if (testMethodsReady || !methods.length) return;
+  testMethodsReady = true;
+  for (const method of testableMethods()) selectedTestMethods.add(method.Name);
   renderMethodPicker();
   renderV2Pills();
-  syncForm();
 }
 function renderV2Pills() {
   const box = $("t-v2-box");
@@ -2597,6 +3200,8 @@ if ($("b-detect-mtu")) $("b-detect-mtu").onclick = async () => {
 };
 
 function openCreate(t) {
+  fillCreateMethods();
+  loadHostIPs();
   const form = $("create-form");
   form.reset(); form.saved = null; form.edit = t ? t.name : null;
   if ($("mtu-hint")) $("mtu-hint").textContent = "";
@@ -2674,6 +3279,7 @@ function openPeer(t) {
   $("peer-hint").textContent = passive
     ? "Passive listener mode: enter a specific " + label + ", or leave empty to accept any peer."
     : "Current " + label + ": " + (concrete ? t.remote_ip : "not set") + ".";
+  if (!passive && concrete) $("peer-hint").replaceChildren("Current " + label + ": ", copyButton(t.remote_ip, "ip"), ".");
   const siblings = concrete ? allTunnels.filter(x => x.name !== t.name && x.role === t.role && x.remote_ip === t.remote_ip) : [];
   $("peer-all").checked = false;
   $("peer-all-wrap").hidden = siblings.length === 0;
@@ -2731,6 +3337,7 @@ function showLink(t, routed = false) {
   $("d-copy-cmd").hidden = !cmd;
   $("d-token").textContent = t.token || "";
   $("d-link").textContent = t.setup_link || "";
+  $("d-link").disabled = $("d-copy").disabled = !t.setup_link;
   $("d-mt").textContent = t.mikrotik || "";
   $("d-mt-wrap").hidden = !t.mikrotik;
   if (routed) openRouteDialog("dlg-link"); else $("dlg-link").showModal();
@@ -2739,10 +3346,9 @@ $("d-copy-cmd").onclick = async () => {
   try { await copyText($("d-cmd").textContent); toast("Install command copied", true); }
   catch (_) { toast("Copy failed: select the command and copy it by hand"); }
 };
-$("d-copy").onclick = async () => {
-  try { await copyText($("d-link").textContent); toast("Setup link copied", true); }
-  catch (_) { toast("Copy failed: select the link and copy it by hand"); }
-};
+$("d-link").setAttribute("aria-label", copyLabels.link);
+$("d-link").title = copyLabels.link;
+$("d-copy").onclick = $("d-link").onclick = () => copyValue($("d-link").textContent);
 
 async function saveTunnel(form, submitter, body, endpoint, dialog, errorID) {
   if (form.busy || !validateForm(form, errorID)) return;
@@ -2829,7 +3435,7 @@ $("import-form").addEventListener("submit", async e => {
 });
 
 /* ---------- live log ---------- */
-let logTunnel = null, logTimer = 0, logLines = [];
+let logTunnel = null, logTimer = 0, logLines = [], logRequest = 0, pendingLog = "";
 function logLevel(m) {
   if (/\b(error|fail(ed|ure)?|fatal|panic|denied|refused)\b/i.test(m)) return "err";
   if (/\b(warn(ing)?|retry(ing)?|timeout|timed out|closed)\b/i.test(m)) return "wrn";
@@ -2855,16 +3461,25 @@ function renderLogs() {
   if (stick || $("log-follow").checked) list.scrollTop = list.scrollHeight;
 }
 async function loadLogs() {
-  if (!logTunnel) return;
+  if (!logTunnel || !$("dlg-logs").open || document.hidden) return;
+  const path = tunnelURL(logTunnel, "logs") + "?lines=" + $("log-lines").value;
+  if (path === pendingLog) return;
+  const request = ++logRequest;
+  pendingLog = path;
   try {
-    const r = await api(tunnelURL(logTunnel, "logs") + "?lines=" + $("log-lines").value);
-    logLines = r.lines || [];
-    $("log-meta").textContent = r.unit + (r.since ? " · started " + r.since : " · not running");
-    renderLogs();
-  } catch (err) { $("log-meta").textContent = err.message; }
+    const r = await api(path);
+    if (request !== logRequest || !$("dlg-logs").open) return;
+    setText($("log-meta"), r.unit + (r.since ? " · started " + r.since : " · not running"));
+    const lines = r.lines || [];
+    if (!sameValues(lines, logLines) || !$("log-list").firstChild) {
+      logLines = lines;
+      renderLogs();
+    }
+  } catch (err) { if (request === logRequest) setText($("log-meta"), err.message); }
+  finally { if (request === logRequest) pendingLog = ""; }
 }
 function openLogs(t) {
-  logTunnel = t.name; logLines = [];
+  logRequest++; pendingLog = ""; logTunnel = t.name; logLines = [];
   $("log-title").textContent = "Live log · " + t.name;
   $("log-meta").textContent = "Loading…";
   $("log-filter").value = "";
@@ -2874,7 +3489,7 @@ function openLogs(t) {
   clearInterval(logTimer);
   logTimer = setInterval(() => { if ($("log-follow").checked && !document.hidden) loadLogs(); }, 3000);
 }
-$("dlg-logs").addEventListener("close", () => { clearInterval(logTimer); logTimer = 0; logTunnel = null; });
+$("dlg-logs").addEventListener("close", () => { if (!$("dlg-logs").open) { clearInterval(logTimer); logTimer = 0; logTunnel = null; pendingLog = ""; logRequest++; } });
 $("log-filter").addEventListener("input", renderLogs);
 $("log-lines").onchange = loadLogs;
 $("log-copy").onclick = async () => {
@@ -2962,7 +3577,8 @@ async function checkVersion(explicit) {
       if (r.url && r.url.startsWith("https://github.com/")) { $("u-link").href = r.url; $("u-link").hidden = false; }
       if (explicit) navigate("#/update");
     } else if (explicit) toast(r.latest && r.latest !== r.current ? "Could not reach GitHub to check for updates" : "This panel runs the latest release", true);
-    renderAlerts(allTunnels);
+    if (currentView === "overview" && loaded) renderAlerts(allTunnels);
+    else renderedViews.delete("overview");
   } catch (err) { if (explicit) toast(err.message); }
 }
 $("update-pill").onclick = () => navigate("#/update");
@@ -2971,6 +3587,7 @@ $("btn-check-update").onclick = () => checkVersion(true);
 /* ---------- tunnel benchmark ---------- */
 let benchTimer = 0;
 function renderBench(b) {
+  if (!activeView("manage")) return;
   b.rows = b.rows || []; b.skipped = b.skipped || [];
   const status = $("bench-status"), body = $("bench-body");
   $("btn-bench").disabled = b.running;
@@ -2990,7 +3607,13 @@ function renderBench(b) {
     return tr;
   }));
   clearTimeout(benchTimer);
-  if (b.running) benchTimer = setTimeout(async () => { try { renderBench(await api("/api/bench")); } catch (err) { status.textContent = err.message; } }, 1000);
+  if (b.running) {
+    const request = manageRequest;
+    benchTimer = setTimeout(async () => {
+      try { const next = await api("/api/bench"); if (request === manageRequest) renderBench(next); }
+      catch (err) { if (request === manageRequest) setText(status, err.message); }
+    }, 1000);
+  }
 }
 $("btn-bench").onclick = async e => {
   const btn = e.currentTarget;
@@ -3000,38 +3623,50 @@ $("btn-bench").onclick = async e => {
 
 /* ---------- Auto restart and built-in proxy (Manage) ---------- */
 let autoRefresh = null, proxyInfo = null, cdTimer = null;
-function stopCountdown() { clearInterval(cdTimer); cdTimer = null; }
+let manageRequest = 0, restartReload = 0;
+function stopCountdown() { clearInterval(cdTimer); cdTimer = null; clearTimeout(restartReload); }
+function stopManagePoll() { manageRequest++; stopCountdown(); clearTimeout(benchTimer); }
 async function loadManageExtras() {
-  renderManagePeerCard();
-  api("/api/bench").then(renderBench).catch(() => {});
-  try { autoRefresh = await api("/api/auto-refresh"); renderAutoRefresh(); } catch (err) { $("ar-label").textContent = err.message; }
-  try { proxyInfo = await api("/api/proxy"); renderProxyCard(); } catch (err) { $("px-state").textContent = err.message; }
-  try { renderTelegramCard(await api("/api/telegram")); } catch (err) { $("tg-state").textContent = err.message; }
+  if (!activeView("manage")) return;
+  const request = ++manageRequest;
+  const load = async (path, render, status) => {
+    try { const data = await api(path); if (request === manageRequest) render(data); }
+    catch (err) { if (status && request === manageRequest) setText($(status), err.message); }
+  };
+  await Promise.all([
+    load("/api/bench", renderBench),
+    load("/api/auto-refresh", data => { autoRefresh = data; renderAutoRefresh(); }, "ar-label"),
+    load("/api/proxy", data => { proxyInfo = data; renderProxyCard(); }, "px-summary"),
+    load("/api/telegram", renderTelegramCard, "tg-state")
+  ]);
 }
 function renderManagePeerCard() {
   const sel = $("m-peer-tun"), btn = $("btn-manage-peer");
   if (!sel || !btn) return;
   const prev = sel.value;
-  sel.replaceChildren();
   const hasIran = allTunnels.some(t => t.role === "iran");
   const hasKharej = allTunnels.some(t => t.role === "kharej");
-  $("m-peer-title").textContent = hasKharej && !hasIran ? "Change Iran IP" : (hasIran && !hasKharej ? "Change Kharej IP" : "Change peer IP");
-  $("m-peer-desc").textContent = hasKharej && !hasIran
+  setText($("m-peer-title"), hasKharej && !hasIran ? "Change Iran IP" : (hasIran && !hasKharej ? "Change Kharej IP" : "Change peer IP"));
+  setText($("m-peer-desc"), hasKharej && !hasIran
     ? "Switch the Iran server IP without recreating any tunnel"
-    : (hasIran && !hasKharej ? "Switch the Kharej server IP without recreating any tunnel" : "Switch Iran IP (Kharej) or Kharej IP (Iran) without recreating any tunnel");
+    : (hasIran && !hasKharej ? "Switch the Kharej server IP without recreating any tunnel" : "Switch Iran IP (Kharej) or Kharej IP (Iran) without recreating any tunnel"));
   if (!allTunnels.length) {
-    sel.appendChild(el("option", "", "No tunnels yet"));
-    sel.disabled = btn.disabled = true;
+    if (!sel.disabled || !sel.options.length) sel.replaceChildren(el("option", "", "No tunnels yet"));
+    if (!sel.disabled) sel.disabled = true;
+    if (!btn.disabled) btn.disabled = true;
     return;
   }
-  sel.disabled = btn.disabled = false;
-  for (const t of allTunnels) {
+  if (sel.disabled) sel.disabled = false;
+  if (btn.disabled) btn.disabled = false;
+  allTunnels.forEach((t, i) => {
     const peer = t.remote_ip && t.remote_ip !== "0.0.0.0" && t.remote_ip !== "::" ? t.remote_ip : "any";
-    const o = el("option", "", t.name + " · " + peer);
-    o.value = t.name;
-    sel.appendChild(o);
-  }
-  if (prev && allTunnels.some(t => t.name === prev)) sel.value = prev;
+    const option = sel.options[i] || sel.appendChild(el("option"));
+    if (option.value !== t.name) option.value = t.name;
+    setText(option, t.name + " · " + peer);
+  });
+  while (sel.options.length > allTunnels.length) sel.remove(sel.options.length - 1);
+  const desired = allTunnels.some(t => t.name === prev) ? prev : allTunnels[0].name;
+  if (sel.value !== desired) sel.value = desired;
 }
 $("btn-manage-peer").onclick = () => {
   const name = $("m-peer-tun").value;
@@ -3150,36 +3785,47 @@ function drawDial(hours, now) {
   hub.setAttribute("cx", 60); hub.setAttribute("cy", 60); hub.setAttribute("r", 3); hub.setAttribute("class", "hub");
   svg.appendChild(hub);
 }
-let serverOffset = 0;
+let serverOffset = 0, dialMinute, dialHours;
 function offsetMinutes(iso) {
   const m = /([+-])(\d\d):(\d\d)$/.exec(iso || "");
   return m ? (m[1] === "-" ? -1 : 1) * (Number(m[2]) * 60 + Number(m[3])) : 0;
 }
 function renderAutoRefresh() {
+  if (!activeView("manage")) return;
   const ar = autoRefresh, h = ar.hours;
   serverOffset = offsetMinutes(ar.now);
   // The server's clock decides when cron fires; keep its offset from ours.
   const skew = new Date(ar.now).getTime() - Date.now();
   document.querySelectorAll("[data-ar]").forEach(b => b.setAttribute("aria-pressed", String(Number(b.dataset.ar) === h)));
   stopCountdown();
+  if (h && ar.next) {
+    const period = h % 24 === 0 && h > 24 ? h / 24 + " days" : h + (h === 1 ? " hour" : " hours");
+    const next = new Date(ar.next).toLocaleTimeString([], {hour: "2-digit", minute: "2-digit"});
+    setText($("ar-next"), "Every " + period + " · next at " + next + " your time");
+  }
   const tick = () => {
     const now = new Date(Date.now() + skew);
-    drawDial(h, now);
+    const minute = Math.floor(now.getTime() / 60000) + serverOffset;
+    if (dialMinute !== minute || dialHours !== h) {
+      drawDial(h, now);
+      dialMinute = minute;
+      dialHours = h;
+    }
     if (!h || !ar.next) {
-      $("ar-label").textContent = "Auto restart"; $("ar-left").textContent = "Off"; $("ar-left").className = "off";
-      $("ar-next").textContent = "Tunnels restart only when you do it";
+      setText($("ar-label"), "Auto restart"); setText($("ar-left"), "Off"); $("ar-left").className = "off";
+      setText($("ar-next"), "Tunnels restart only when you do it");
       return;
     }
     let left = Math.max(0, Math.round((new Date(ar.next).getTime() - now.getTime()) / 1000));
-    if (left === 0) { stopCountdown(); setTimeout(loadManageExtras, 5000); }
+    if (left === 0) { stopCountdown(); restartReload = setTimeout(loadManageExtras, 5000); }
     const hh = Math.floor(left / 3600), mm = Math.floor(left % 3600 / 60), ss = left % 60;
-    $("ar-label").textContent = "Next restart in";
-    $("ar-left").className = "";
-    $("ar-left").textContent = (hh > 99 ? hh : String(hh).padStart(2, "0")) + ":" + String(mm).padStart(2, "0") + ":" + String(ss).padStart(2, "0");
-    $("ar-next").textContent = "Every " + (h % 24 === 0 && h > 24 ? (h / 24) + " days" : h + (h === 1 ? " hour" : " hours")) + " · next at " + new Date(ar.next).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) + " your time";
+    setText($("ar-label"), "Next restart in");
+    setAttr($("ar-left"), "class", "");
+    setText($("ar-left"), (hh > 99 ? hh : String(hh).padStart(2, "0")) + ":" + String(mm).padStart(2, "0") + ":" + String(ss).padStart(2, "0"));
+
   };
-  tick();
   if (h && ar.next) cdTimer = setInterval(tick, 1000);
+  tick();
 }
 document.querySelectorAll("[data-ar]").forEach(b => b.addEventListener("click", e => {
   const hours = Number(e.currentTarget.dataset.ar);
@@ -3196,7 +3842,8 @@ function renderProxyCard() {
       ["Listen on", p.bind_scope === "tunnel" ? "Loopback and tunnel IPs" : "Loopback only"], ["Login", p.has_password ? "Required" : "None"]);
     rows.push(["Iran forward", p.port + "=" + p.port]);
   }
-  box.replaceChildren(...rows.flatMap(([k, v]) => [el("span", "", k), el("b", k === "Iran forward" ? "mono" : "", v)]));
+  box.replaceChildren(...rows.flatMap(([k, v]) => [el("span", "", k),
+    k === "Port" || k === "Iran forward" ? copyButton(v, k === "Port" ? "port" : "rule", v, "mono") : el("b", "", v)]));
 }
 function proxyHint() {
   const enabled = $("px-on").value === "1";
@@ -3351,7 +3998,7 @@ async function openSettings() {
 }
 $("settings-form").addEventListener("submit", async e => {
   e.preventDefault(); const form = e.currentTarget;
-  if (form.busy || !validateForm(form, "settings-error")) return;
+  if (form.busy || changingSettings || !validateForm(form, "settings-error")) return;
   const btn = e.submitter || form.querySelector('[type="submit"]');
   form.busy = true; btn.disabled = true; btn.setAttribute("aria-busy", "true");
   try {
@@ -3369,19 +4016,29 @@ $("settings-form").addEventListener("submit", async e => {
       totp_secret: $("p-totp-secret").value.trim(),
       totp_code: $("p-totp-code").value.trim()
     };
+    // The server applies the new base path before the settings response arrives.
+    changingSettings = true;
+    stopManagePoll();
+    if (refreshTask) await refreshTask.catch(() => {});
     const r = await api("/api/settings", { method: "POST", body: JSON.stringify(payload) });
     routeDialog = null; $("dlg-settings").close(); toast("Settings saved. Opening the new address…", true);
     clearInterval(timer); timer = 0;
     setTimeout(() => window.location.assign(r.url), 1500);
-  } catch (err) { formError("settings-error", err.message); }
-  finally { form.busy = false; btn.disabled = false; btn.removeAttribute("aria-busy"); }
+  } catch (err) {
+    formError("settings-error", err.message);
+    if (changingSettings) {
+      changingSettings = false;
+      if (activeView("manage")) loadManageExtras();
+      if (loaded) refresh();
+    }
+  } finally { form.busy = false; btn.disabled = false; btn.removeAttribute("aria-busy"); }
 });
 
 /* ---------- connection test ---------- */
 function testBadge(r) {
   if (r.phase === "echo") return ["ECHO " + (r.sent || 0) + "/15", "warn", "Probing RTT"];
-  if (r.phase === "download") return ["DOWNLOAD…", "warn", "Measuring download stream"];
-  if (r.phase === "upload") return ["UPLOAD…", "warn", "Measuring upload stream"];
+  if (r.phase === "download") return [trafficLabel("download") + "…", "warn", persianLabels ? "در حال اندازه‌گیری دانلود" : "Measuring download stream"];
+  if (r.phase === "upload") return [trafficLabel("upload") + "…", "warn", persianLabels ? "در حال اندازه‌گیری آپلود" : "Measuring upload stream"];
   if (r.phase === "speed") return ["SPEED…", "warn", "Measuring bidirectional throughput"];
   if (r.phase === "wait") return ["WAIT", "idle", "Queued"];
   if (r.skipped) return ["SKIP", "warn", r.skipped];
@@ -3400,9 +4057,9 @@ function testBadge(r) {
 function mbps(v) { return v > 0 ? Number(v).toFixed(1) + " Mbps" : "—"; }
 function stripPrefix(m) { return (m || "").replace(/^(frp\+|rev\+|turbo\+|direct\+)/, ""); }
 
-let testES = null, liveRAF = 0;
+let testES = null, liveRAF = 0, testGeneration = 0;
 const liveState = {
-  key: "", rxSamples: [], txSamples: [], rttSamples: [],
+  key: "", rxSamples: [], txSamples: [], rttSamples: [], probeSamples: [],
   targetDl: 0, targetUl: 0, targetRtt: 0, targetDial: 0,
   dispDl: 0, dispUl: 0, dispRtt: 0, dialMbps: 0,
   dialMode: "idle", dialUnit: "Mbps",
@@ -3410,47 +4067,48 @@ const liveState = {
 };
 
 function speedNorm(v) {
-  if (!(v > 0)) return 0;
-  const stops = [[0, 0], [5, 0.125], [10, 0.25], [50, 0.375], [100, 0.5], [250, 0.625], [500, 0.75], [1000, 0.875], [5000, 1]];
-  for (let i = 1; i < stops.length; i++) {
-    const [x0, y0] = stops[i - 1], [x1, y1] = stops[i];
-    if (v <= x1) return y0 + ((v - x0) / (x1 - x0)) * (y1 - y0);
+  return Math.log1p(Math.min(5000, Math.max(0, v))) / Math.log1p(5000);
+}
+
+function drawDialScale() {
+  const ticks = $("st-ticks");
+  if (ticks.childElementCount) return;
+  const major = [0, 1, 5, 10, 50, 100, 500, 1000, 5000];
+  const minor = [2, 3, 4, 7, 20, 30, 40, 70, 200, 300, 400, 700, 2000, 3000, 4000];
+  function add(tag, attrs) {
+    const node = document.createElementNS("http://www.w3.org/2000/svg", tag);
+    for (const [name, value] of Object.entries(attrs)) node.setAttribute(name, value);
+    ticks.appendChild(node);
+    return node;
   }
-  return 1;
+  for (const value of [...major, ...minor]) {
+    const marked = major.includes(value);
+    const angle = (-125 + 250 * speedNorm(value)) * Math.PI / 180;
+    const x = radius => 110 + radius * Math.sin(angle);
+    const y = radius => 100 - radius * Math.cos(angle);
+    const inner = marked ? 66 : 69;
+    add("line", {x1:x(inner), y1:y(inner), x2:x(73), y2:y(73), class:marked ? "ct-dial-tick ct-dial-major" : "ct-dial-tick"});
+    if (marked) add("text", {x:x(97), y:y(97), class:"ct-dial-lbl"}).textContent = value >= 1000 ? value / 1000 + "G" : value;
+  }
 }
 
 function renderSpeedDial(v, mode, unitText) {
-  const isPing = mode === "ping";
+  const isPing = mode === "ping", isUpload = mode === "ul";
   const frac = isPing ? 0 : speedNorm(v);
-  const isUpload = mode === "ul";
-  const arc = $("st-arc"), glow = $("st-glow"), needle = $("st-needle"), val = $("st-gauge-val"), ico = $("st-gauge-ico"), unit = $("st-gauge-unit"), ticks = $("st-ticks");
-  if (arc) {
-    arc.setAttribute("stroke-dashoffset", (349.07 * (1 - frac)).toFixed(2));
-    arc.setAttribute("stroke", isUpload ? "url(#ulArcGrad)" : "url(#dlArcGrad)");
-  }
-  if (glow) {
-    glow.setAttribute("stroke-dashoffset", (255.25 * (1 - frac)).toFixed(2));
-    glow.setAttribute("stroke", isUpload ? "url(#ulGlowGrad)" : "url(#dlGlowGrad)");
-  }
-  if (needle) {
-    needle.setAttribute("transform", "rotate(" + (-125 + frac * 250).toFixed(2) + " 110 100)");
-  }
-  if (ticks) {
-    for (const elTick of ticks.children) {
-      const t = Number(elTick.getAttribute("data-t"));
-      elTick.setAttribute("class", "ct-dial-lbl" + (!isPing && v > 0.05 && t <= frac + 0.005 ? " lit" : ""));
-    }
-  }
+  const val = $("st-gauge-val"), ico = $("st-gauge-ico"), unit = $("st-gauge-unit");
+  drawDialScale();
+  setAttr($("st-arc"), "stroke-dashoffset", (100 * (1 - frac)).toFixed(3));
+  setAttr($("st-needle"), "transform", "rotate(" + (-125 + frac * 250).toFixed(2) + " 110 100)");
   if (val) {
-    val.textContent = isPing
+    setText(val, isPing
       ? (liveState.dispRtt > 0.05 ? liveState.dispRtt.toFixed(1) : "…")
-      : (v > 0.05 ? (v >= 100 ? v.toFixed(1) : v.toFixed(2)) : "0.0");
+      : (v > 0.05 ? (v >= 100 ? v.toFixed(1) : v.toFixed(2)) : "0.0"));
   }
   if (ico) {
-    ico.textContent = isUpload ? "↑" : (mode === "dl" ? "↓" : "•");
-    ico.className = "ct-dial-ico" + (isUpload ? " ul" : (mode === "dl" ? " dl" : ""));
+    setText(ico, isUpload ? "↑" : (mode === "dl" ? "↓" : "•"));
+    setAttr(ico, "class", "ct-dial-ico" + (isUpload ? " ul" : (mode === "dl" ? " dl" : "")));
   }
-  if (unit && unitText) unit.textContent = unitText;
+  if (unit && unitText) setText(unit, unitText);
 }
 
 function resetLiveBuffers(newKey) {
@@ -3458,14 +4116,18 @@ function resetLiveBuffers(newKey) {
   liveState.rxSamples = [];
   liveState.txSamples = [];
   liveState.rttSamples = [];
+  liveState.probeSamples = [];
+  renderRollingSpark("st-probe-line", "st-probe-area", []);
   liveState.targetDl = 0; liveState.targetUl = 0; liveState.targetRtt = 0; liveState.targetDial = 0;
-  liveState.dispDl = 0; liveState.dispUl = 0; liveState.dispRtt = 0;
+  if (!newKey) {
+    liveState.dispDl = liveState.dispUl = liveState.dispRtt = liveState.dialMbps = 0;
+    renderSpeedDial(0, "idle", "Mbps");
+  }
   liveState.peakDl = 0; liveState.peakUl = 0;
   liveState.lastSampleKey = "";
   renderRollingSpark("st-dl-line", "st-dl-area", []);
   renderRollingSpark("st-ul-line", "st-ul-area", []);
   renderRollingSpark("st-rtt-line", "st-rtt-area", []);
-  renderSpeedDial(0, liveState.running ? "dl" : "idle", "Mbps");
 }
 
 function renderRollingSpark(lineId, areaId, samples) {
@@ -3478,18 +4140,26 @@ function renderRollingSpark(lineId, areaId, samples) {
   }
   const vals = samples.length === 1 ? [samples[0], samples[0]] : samples;
   const max = Math.max(1, ...vals) * 1.15;
-  ln.setAttribute("d", chartPath(vals, max, 220, 34));
-  ar.setAttribute("d", areaPath(vals, max, 220, 34));
+  const dx = 220 / (vals.length - 1);
+  const y = v => (32 - 30 * v / max).toFixed(2);
+  let path = "M0 " + y(vals[0]);
+  for (let i = 1; i < vals.length; i++) {
+    const mid = ((i - 0.5) * dx).toFixed(2);
+    path += " C" + mid + " " + y(vals[i-1]) + " " + mid + " " + y(vals[i]) + " " + (i * dx).toFixed(2) + " " + y(vals[i]);
+  }
+  ln.setAttribute("d", path);
+  ar.setAttribute("d", path + " L220 34 L0 34 Z");
 }
 
-function renderProbeLeds(sent, recv, isEcho) {
+function renderProbeLeds(sent, recv, isEcho, total = 15) {
   const box = $("st-leds");
   if (!box) return;
-  if (box.children.length !== 10) {
+  const count = Math.min(64, Math.max(1, total));
+  if (box.children.length !== count) {
     box.replaceChildren();
-    for (let i = 0; i < 10; i++) box.appendChild(el("i"));
+    for (let i = 0; i < count; i++) box.appendChild(el("i"));
   }
-  for (let i = 0; i < 10; i++) {
+  for (let i = 0; i < count; i++) {
     const led = box.children[i];
     if (i < recv) led.className = "ok";
     else if (i < sent) led.className = isEcho && i === sent - 1 ? "active" : "bad";
@@ -3499,7 +4169,7 @@ function renderProbeLeds(sent, recv, isEcho) {
 }
 
 function startLiveAnimation() {
-  if (liveRAF) return;
+  if (liveRAF || !activeView("test") || testMode !== "kharej") return;
   const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
   const step = (now) => {
     const dt = Math.min(100, now - (liveState.lastAt || now));
@@ -3515,16 +4185,16 @@ function startLiveAnimation() {
     if (Math.abs(liveState.targetRtt - liveState.dispRtt) < 0.05) liveState.dispRtt = liveState.targetRtt;
     if (Math.abs(liveState.targetDial - liveState.dialMbps) < Math.max(0.05, liveState.targetDial * 0.001)) liveState.dialMbps = liveState.targetDial;
 
-    if ($("st-down")) $("st-down").textContent = liveState.dispDl > 0.05 ? liveState.dispDl.toFixed(1) : (liveState.running ? "0.0" : "—");
-    if ($("st-up")) $("st-up").textContent = liveState.dispUl > 0.05 ? liveState.dispUl.toFixed(1) : (liveState.running ? "0.0" : "—");
-    if ($("st-rtt")) $("st-rtt").textContent = liveState.dispRtt > 0.05 ? liveState.dispRtt.toFixed(1) : "—";
+    setText($("st-down"), liveState.dispDl > 0.05 ? liveState.dispDl.toFixed(1) : (liveState.running ? "0.0" : "—"));
+    setText($("st-up"), liveState.dispUl > 0.05 ? liveState.dispUl.toFixed(1) : (liveState.running ? "0.0" : "—"));
+    setText($("st-rtt"), liveState.dispRtt > 0.05 ? liveState.dispRtt.toFixed(1) : "—");
     renderSpeedDial(liveState.dialMbps, liveState.dialMode, liveState.dialUnit);
 
     const settled = liveState.dispDl === liveState.targetDl &&
       liveState.dispUl === liveState.targetUl &&
       liveState.dispRtt === liveState.targetRtt &&
       liveState.dialMbps === liveState.targetDial;
-    if (!reducedMotion && (liveState.running || !settled)) {
+    if (!reducedMotion && !settled) {
       liveRAF = requestAnimationFrame(step);
     } else {
       liveRAF = 0;
@@ -3542,9 +4212,9 @@ function setConsoleIdle() {
   resetLiveBuffers("");
   renderProbeLeds(0, 0, false);
   if ($("st-dot")) $("st-dot").className = "ct-dot";
-  if ($("st-method")) $("st-method").textContent = "Ready to test";
+  if ($("st-method")) $("st-method").textContent = $("st-method").title = "Ready to test";
   if ($("st-mode")) { $("st-mode").textContent = "IDLE"; $("st-mode").className = "ct-tag solid"; }
-  if ($("st-family")) $("st-family").textContent = "—";
+  if ($("st-family")) $("st-family").textContent = $("st-family").title = "—";
   if ($("t-live-label")) $("t-live-label").textContent = "Paste Iran test link and run";
   if ($("st-counter")) $("st-counter").textContent = "0 / 0";
   if ($("t-live-pct")) $("t-live-pct").textContent = "0%";
@@ -3611,12 +4281,18 @@ function updateTelemetryConsole(r) {
       liveState.lastSampleKey = sampleStamp;
       if (dl > 0) { liveState.rxSamples.push(dl); if (liveState.rxSamples.length > 24) liveState.rxSamples.shift(); }
       if (ul > 0) { liveState.txSamples.push(ul); if (liveState.txSamples.length > 24) liveState.txSamples.shift(); }
+      if (sent > 0 && phase === "echo") {
+        liveState.probeSamples.push(100 * recv / sent);
+        if (liveState.probeSamples.length > 24) liveState.probeSamples.shift();
+      }
       if (rtt > 0) { liveState.rttSamples.push(rtt); if (liveState.rttSamples.length > 24) liveState.rttSamples.shift(); }
     }
+    renderRollingSpark("st-probe-line", "st-probe-area", liveState.probeSamples);
     renderRollingSpark("st-dl-line", "st-dl-area", liveState.rxSamples);
     renderRollingSpark("st-ul-line", "st-ul-area", liveState.txSamples);
     renderRollingSpark("st-rtt-line", "st-rtt-area", liveState.rttSamples);
   } else {
+    renderRollingSpark("st-probe-line", "st-probe-area", rows.filter(x => x.sent > 0).slice(-24).map(x => 100 * x.received / x.sent));
     const finalDl = rows.map(x => Number(x.down_mbps || 0)).filter(v => v > 0);
     const finalUl = rows.map(x => Number(x.up_mbps || 0)).filter(v => v > 0);
     const finalRtt = rows.map(x => Number(x.rtt_ms || 0)).filter(v => v > 0);
@@ -3636,23 +4312,23 @@ function updateTelemetryConsole(r) {
     } else if (phase === "upload" && (ul > 0 || !(dl > 0))) {
       liveState.targetDial = ul;
       liveState.dialMode = "ul";
-      liveState.dialUnit = "Mbps · Upload";
+      liveState.dialUnit = "Mbps · " + trafficWords.upload;
     } else if (phase === "download" && dl > 0) {
       liveState.targetDial = dl;
       liveState.dialMode = "dl";
-      liveState.dialUnit = "Mbps · Download";
+      liveState.dialUnit = "Mbps · " + trafficWords.download;
     } else if (phase === "download" && ul > 0) {
       liveState.targetDial = ul;
       liveState.dialMode = "ul";
-      liveState.dialUnit = "Mbps · Upload";
+      liveState.dialUnit = "Mbps · " + trafficWords.upload;
     } else if (ul > 0) {
       liveState.targetDial = ul;
       liveState.dialMode = "ul";
-      liveState.dialUnit = "Mbps · Upload";
+      liveState.dialUnit = "Mbps · " + trafficWords.upload;
     } else if (dl > 0) {
       liveState.targetDial = dl;
       liveState.dialMode = "dl";
-      liveState.dialUnit = "Mbps · Download";
+      liveState.dialUnit = "Mbps · " + trafficWords.download;
     } else {
       liveState.targetDial = 0;
       liveState.dialMode = "ping";
@@ -3667,10 +4343,10 @@ function updateTelemetryConsole(r) {
   if (ul > liveState.peakUl) liveState.peakUl = ul;
   startLiveAnimation();
 
-  $("st-method").textContent = method || "—";
+  $("st-method").textContent = $("st-method").title = method || "—";
   $("st-mode").textContent = mode || "DIRECT";
   $("st-mode").className = "ct-tag" + (mode === "REVERSE" ? " solid" : "");
-  $("st-family").textContent = family || "—";
+  $("st-family").textContent = $("st-family").title = family || "—";
   $("st-down-sub").textContent = liveState.peakDl > 0 ? ("Pk " + liveState.peakDl.toFixed(1) + " M") : "Peak —";
   $("st-up-sub").textContent = liveState.peakUl > 0 ? ("Pk " + liveState.peakUl.toFixed(1) + " M") : "Peak —";
   $("st-jitter").textContent = jit > 0 ? ("±" + jit.toFixed(1) + " ms") : "Jitter —";
@@ -3683,7 +4359,7 @@ function updateTelemetryConsole(r) {
   $("st-probes").textContent = sent > 0 ? (recv + "/" + totalP) : ("0/" + totalP);
   const lossPct = sent > 0 ? Math.round(((sent - recv) / sent) * 100) : 0;
   $("st-loss").textContent = sent === 0 ? (running ? "Awaiting probes" : "Ready") : (lossPct === 0 ? "0% loss" : lossPct + "% loss");
-  renderProbeLeds(sent, recv, running && phase === "echo");
+  renderProbeLeds(sent, recv, running && phase === "echo", totalP);
 
   const doneCount = rows.filter(x => x.phase !== "wait" && !x.phase).length;
   const totalCount = (lt && lt.total > 0) ? lt.total : rows.length;
@@ -3698,8 +4374,8 @@ function updateTelemetryConsole(r) {
 
   if (running) {
     $("st-dot").className = "ct-dot live";
-    const phaseLabel = phase === "download" ? "Testing download…" :
-      phase === "upload" ? "Testing upload…" :
+    const phaseLabel = phase === "download" ? trafficLabel("download") + "…" :
+      phase === "upload" ? trafficLabel("upload") + "…" :
       phase === "echo" ? "Probing RTT…" :
       phase === "speed" ? "Measuring throughput…" : "Testing methods…";
     $("t-live-label").textContent = phaseLabel;
@@ -3721,66 +4397,75 @@ function pickBestRow(rows, mode) {
   }
   return best;
 }
-function makeMetricCard(k, v, subText, cls) {
-  const card = el("div", "ct-mcard" + (cls ? " " + cls : ""));
-  card.append(el("div", "k", k), el("div", "v", v), el("div", "sub", subText));
-  return card;
-}
 function renderGraphicalSummary(box, rows, bestSettings) {
-  box.replaceChildren();
-  if (!rows || !rows.length) { box.hidden = true; return; }
-  box.hidden = false;
+  let index = 0;
+  function updateCard(label, value, detail, state) {
+    let card = box.children[index++];
+    if (!card) {
+      card = el("div");
+      card.append(el("div", "k", label), el("div", "v"), el("div", "sub"));
+      box.appendChild(card);
+    }
+    setAttr(card, "class", "ct-mcard" + (state ? " " + state : ""));
+    const [, val, sub] = card.children;
+    if (val.textContent !== value) val.textContent = val.title = value;
+    if (sub.textContent !== detail) sub.textContent = sub.title = detail;
+  }
+  if (!rows || !rows.length) { setHidden(box, true); return; }
+  setHidden(box, false);
   const passed = rows.filter(r => testBadge(r)[0] === "PASSED").length;
   const partial = rows.filter(r => ["PARTIAL", "ECHO ONLY"].includes(testBadge(r)[0])).length;
   const lossy = rows.filter(r => !r.skipped && !r.error && r.received > 0 && r.received < r.sent).length;
   const blocked = rows.filter(r => ["ERROR", "FAILED", "BLOCKED"].includes(testBadge(r)[0])).length;
   const bestDir = pickBestRow(rows, "DIRECT");
   const bestRev = pickBestRow(rows, "REVERSE");
-  box.appendChild(makeMetricCard(
+  updateCard(
     "Best Direct Method",
     bestDir ? bestDir.method : "None passed",
-    bestDir ? ("↓ " + mbps(bestDir.down_mbps) + " · ↑ " + mbps(bestDir.up_mbps) + " · " + Number(bestDir.rtt_ms || 0).toFixed(1) + " ms") : "No lossless Direct carrier",
+    bestDir ? (trafficLabel("download") + " " + mbps(bestDir.down_mbps) + " · " + trafficLabel("upload") + " " + mbps(bestDir.up_mbps) + " · " + Number(bestDir.rtt_ms || 0).toFixed(1) + " ms") : "No lossless Direct carrier",
     bestDir ? "win" : ""
-  ));
-  box.appendChild(makeMetricCard(
+  );
+  updateCard(
     "Best Reverse Method",
     bestRev ? bestRev.method : "None passed",
-    bestRev ? ("↓ " + mbps(bestRev.down_mbps) + " · ↑ " + mbps(bestRev.up_mbps) + " · " + Number(bestRev.rtt_ms || 0).toFixed(1) + " ms") : "No lossless Reverse carrier",
+    bestRev ? (trafficLabel("download") + " " + mbps(bestRev.down_mbps) + " · " + trafficLabel("upload") + " " + mbps(bestRev.up_mbps) + " · " + Number(bestRev.rtt_ms || 0).toFixed(1) + " ms") : "No lossless Reverse carrier",
     bestRev ? "win" : ""
-  ));
+  );
   const bs = bestSettings || {};
-  box.appendChild(makeMetricCard(
+  updateCard(
     "Optimal Path & Tunnel MTU",
     bs.tunnel_mtu ? (bs.tunnel_mtu + " B") : (bs.path_mtu ? bs.path_mtu + " B" : "Auto"),
     (bs.path_mtu ? "Path MTU " + bs.path_mtu + " B" : "PMTU discovery") + (bs.method ? " · Winner: " + bs.method : ""),
     ""
-  ));
-  box.appendChild(makeMetricCard(
+  );
+  updateCard(
     "Carrier Health Breakdown",
     passed + " Passed",
     partial + " Incomplete · " + lossy + " Lossy · " + blocked + " Blocked · " + rows.length + " Total",
     passed > 0 ? "win" : ""
-  ));
+  );
 }
 function directionStatus(status, rate) {
   if (status === "ok" && !(rate > 0)) return "failed";
   return status || (rate > 0 ? "ok" : "not_measured");
 }
-function speedCell(val, maxMbps, isUp, status) {
-  const td = el("td", "num ct-SpeedCell");
-  const measured = directionStatus(status, val);
-  if (measured !== "ok") {
-    td.textContent = measured === "failed" ? "Failed" : "Not measured";
-    return td;
+function updateSpeedCell(td, val, maxMbps, isUp, status) {
+  if (!td.firstChild) {
+    td.className = "num ct-SpeedCell";
+    const wrap = el("div", "sbar-wrap"), bar = el("div", "sbar" + (isUp ? " up" : ""));
+    bar.appendChild(el("i"));
+    wrap.append(bar, el("span"));
+    td.appendChild(wrap);
   }
-  const wrap = el("div", "sbar-wrap");
-  const bar = el("div", "sbar" + (isUp ? " up" : ""));
-  const fill = el("i");
-  fill.style.width = Math.max(6, Math.min(100, Math.round((val / maxMbps) * 100))) + "%";
-  bar.appendChild(fill);
-  wrap.append(bar, el("span", "", Number(val).toFixed(1) + " M"));
-  td.appendChild(wrap);
-  return td;
+  const wrap = td.firstChild, bar = wrap.firstChild;
+  const measured = directionStatus(status, val);
+  setHidden(bar, measured !== "ok");
+  const label = measured === "ok" ? Number(val).toFixed(1) + " M" : measured === "failed" ? "Failed" : "Not measured";
+  if (!bar.hidden) {
+    const width = Math.max(6, Math.min(100, Math.round(val / maxMbps * 100))) + "%";
+    if (bar.firstChild.style.width !== width) bar.firstChild.style.width = width;
+  }
+  setText(wrap.lastChild, label);
 }
 function deployFromRow(r) {
   const base = stripPrefix(r.method);
@@ -3809,8 +4494,7 @@ function deployFromRow(r) {
   toast("Pre-filled tunnel form with " + r.method + " (" + r.mode + ")", true);
 }
 function renderTestRows(box, rows, opts = {}) {
-  box.replaceChildren();
-  if (!rows || !rows.length) { box.hidden = true; return; }
+  if (!rows || !rows.length) { setHidden(box, true); return; }
   let list = rows;
   if (opts.filterable) {
     const q = testRowQuery.trim().toLowerCase();
@@ -3823,44 +4507,69 @@ function renderTestRows(box, rows, opts = {}) {
       return [(r.method || ""), (r.family || ""), (r.mode || ""), label].join(" ").toLowerCase().includes(q);
     });
   }
-  box.hidden = false;
+  setHidden(box, false);
   const maxSpeed = Math.max(10, ...rows.map(r => Math.max(r.down_mbps || 0, r.up_mbps || 0, r.down_peak_mbps || 0, r.up_peak_mbps || 0)));
-  const table = el("table"), head = el("tr");
-  const cols = ["Mode", "Method", "Family", "Status", "Probes", "RTT / Jitter", "Download", "Upload", "Max"];
+  const cols = ["Mode", "Method", "Family", "Status", "Probes", "RTT / Jitter", trafficLabel("download"), trafficLabel("upload"), "Max"];
   if (opts.allowDeploy) cols.push("Action");
-  for (const h of cols) head.appendChild(el("th", "", h));
-  const thead = el("thead"); thead.appendChild(head); table.appendChild(thead);
-  const body = el("tbody");
-  for (const r of list) {
-    const [label, cls, title] = testBadge(r);
-    const tr = el("tr");
-    const modeBadge = el("span", "badge " + (r.mode === "REVERSE" ? "ok" : "idle"), r.mode || "—");
-    const modeCell = el("td"); modeCell.appendChild(modeBadge);
-    tr.append(modeCell, el("td", "mono", r.method || "—"), el("td", "", r.family || "—"));
-    const st = el("span", "badge " + cls, label); if (title) st.title = title;
-    const stCell = el("td"); stCell.appendChild(st); tr.appendChild(stCell);
-    const probeCls = !r.sent ? "" : r.received === r.sent ? " ok" : r.received > 0 ? " warn" : " bad";
-    const probeCell = el("td", "num");
-    probeCell.appendChild(el("span", "probe-pill" + probeCls, (r.received || 0) + "/" + (r.sent || 0)));
-    tr.appendChild(probeCell);
-    const rttText = r.rtt_ms > 0 ? Number(r.rtt_ms).toFixed(1) + " ms" + (r.jitter_ms > 0 ? " ±" + Number(r.jitter_ms).toFixed(1) : "") : "—";
-    const peakVal = Math.max(r.down_peak_mbps || 0, r.up_peak_mbps || 0, r.down_mbps || 0, r.up_mbps || 0);
-    tr.append(el("td", "num mono", rttText), speedCell(r.down_mbps, maxSpeed, false, r.download_status), speedCell(r.up_mbps, maxSpeed, true, r.upload_status), el("td", "num mono", peakVal > 0 ? mbps(peakVal) : "—"));
-    if (opts.allowDeploy) {
-      const actCell = el("td");
-      if (!r.skipped && !r.error && r.sent > 0 && r.received > 0) {
-        const b = el("button", "btn sm");
-        b.type = "button";
-        b.textContent = "Use";
-        b.title = "Configure tunnel with " + r.method;
-        b.onclick = () => deployFromRow(r);
-        actCell.appendChild(b);
-      }
-      tr.appendChild(actCell);
-    }
-    body.appendChild(tr);
+  let table = box.firstElementChild;
+  if (!table) {
+    table = el("table");
+    const head = table.createTHead().insertRow();
+    for (const label of cols) head.appendChild(el("th", "", label));
+    table.createTBody();
+    box.appendChild(table);
   }
-  table.appendChild(body); box.appendChild(table);
+  const headers = table.tHead.rows[0].cells;
+  for (const i of [6, 7]) if (headers[i].textContent !== cols[i]) headers[i].textContent = cols[i];
+  const body = table.tBodies[0];
+  // Mode and method identify a carrier across polling, sorting and filter changes.
+  const previous = new Map(Array.from(body.rows, tr => [tr.dataset.key, tr]));
+  list.forEach((r, index) => {
+    const key = JSON.stringify([r.mode, r.method, r.family]);
+    let tr = previous.get(key);
+    if (!tr) {
+      tr = el("tr");
+      tr.dataset.key = key;
+      for (const _ of cols) tr.insertCell();
+      for (const i of [0, 3, 4]) tr.cells[i].appendChild(el("span"));
+      tr.cells[1].className = "mono";
+      tr.cells[4].className = "num";
+      for (const i of [5, 8]) tr.cells[i].className = "num mono";
+      if (opts.allowDeploy) {
+        const button = el("button", "btn sm", "Use");
+        button.type = "button";
+        button.onclick = () => deployFromRow(tr.result);
+        tr.cells[9].appendChild(button);
+      }
+    }
+    previous.delete(key);
+    if (body.rows[index] !== tr) body.insertBefore(tr, body.rows[index] || null);
+    const cells = tr.cells;
+    const mode = cells[0].firstChild, badge = cells[3].firstChild, probes = cells[4].firstChild;
+    setAttr(mode, "class", "badge " + (r.mode === "REVERSE" ? "ok" : "idle"));
+    setText(mode, r.mode || "—");
+    setText(cells[1], r.method || "—");
+    setText(cells[2], r.family || "—");
+    const [label, cls, title] = testBadge(r);
+    setAttr(badge, "class", "badge " + cls);
+    setAttr(badge, "title", title);
+    setText(badge, label);
+    setAttr(probes, "class", "probe-pill" + (!r.sent ? "" : r.received === r.sent ? " ok" : r.received > 0 ? " warn" : " bad"));
+    setText(probes, (r.received || 0) + "/" + (r.sent || 0));
+    const rtt = r.rtt_ms > 0 ? Number(r.rtt_ms).toFixed(1) + " ms" + (r.jitter_ms > 0 ? " ±" + Number(r.jitter_ms).toFixed(1) : "") : "—";
+    setText(cells[5], rtt);
+    updateSpeedCell(cells[6], r.down_mbps, maxSpeed, false, r.download_status);
+    updateSpeedCell(cells[7], r.up_mbps, maxSpeed, true, r.upload_status);
+    const peak = Math.max(r.down_peak_mbps || 0, r.up_peak_mbps || 0, r.down_mbps || 0, r.up_mbps || 0);
+    setText(cells[8], peak > 0 ? mbps(peak) : "—");
+    if (opts.allowDeploy) {
+      const button = cells[9].firstChild;
+      setHidden(button, !!r.skipped || !!r.error || !(r.sent > 0 && r.received > 0));
+      setAttr(button, "title", "Configure tunnel with " + r.method);
+      tr.result = r;
+    }
+  });
+  for (const stale of previous.values()) stale.remove();
 }
 document.querySelectorAll("[data-rfilter]").forEach(b => {
   b.onclick = () => {
@@ -3876,39 +4585,66 @@ $("t-row-search").addEventListener("input", () => {
 function renderTestServer(r) {
   lastIranView = r;
   const active = !!r.active;
-  $("t-start").disabled = active; $("t-stop").disabled = !active; $("t-iran-status").hidden = !active;
+  const start = $("t-start"), stop = $("t-stop");
+  if (start.disabled !== active) start.disabled = active;
+  if (stop.disabled !== !active) stop.disabled = !active;
+  setHidden($("t-iran-status"), !active);
   if (!active) {
-    $("t-iran-dash").hidden = true;
-    $("t-iran-summary").hidden = true; $("t-iran-summary").replaceChildren();
-    $("t-iran-progress").hidden = true; $("t-iran-progress").replaceChildren();
-    $("t-iran-report").hidden = true; $("t-iran-report").textContent = "";
+    setHidden($("t-iran-dash"), true);
+    for (const id of ["t-iran-summary", "t-iran-progress", "t-iran-report"]) {
+      const box = $(id);
+      setHidden(box, true);
+      if (box.firstChild) box.replaceChildren();
+    }
     return;
   }
-  $("t-iran-link").value = r.link || "";
-  $("t-listen-state").textContent = "LISTENING";
-  $("t-udp").textContent = r.udp_port ? ":" + r.udp_port : "—";
-  $("t-tcp").textContent = r.tcp_port ? ":" + r.tcp_port : "—";
-  $("t-l4").textContent = r.l4_port ? ":" + r.l4_port : "—";
-  $("t-expires").textContent = r.expires_at ? new Date(r.expires_at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) : "—";
-  $("t-iran-meta").textContent = "Raw IP protocols: " + ((r.raw_open || []).length ? r.raw_open.join(", ") : (r.raw_error || "none — UDP-only methods still work"));
+  const link = $("t-iran-link");
+  if (link.value !== (r.link || "")) link.value = r.link || "";
+  setText($("t-listen-state"), "LISTENING");
+  renderCopyValue($("t-udp"), r.udp_port, "port", ":");
+  renderCopyValue($("t-tcp"), r.tcp_port, "port", ":");
+  renderCopyValue($("t-l4"), r.l4_port, "port", ":");
+  setText($("t-expires"), r.expires_at ? new Date(r.expires_at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) : "—");
+  setText($("t-iran-meta"), "Raw IP protocols: " + ((r.raw_open || []).length ? r.raw_open.join(", ") : (r.raw_error || "none — UDP-only methods still work")));
   const rows = (r.report_rows && r.report_rows.length) ? r.report_rows : (r.rows || []);
-  $("t-iran-dash").hidden = !rows.length;
+  setHidden($("t-iran-dash"), !rows.length);
   renderGraphicalSummary($("t-iran-summary"), rows, r.report_best);
   renderTestRows($("t-iran-progress"), rows, { filterable: false, allowDeploy: false });
-  $("t-iran-report").hidden = true;
-}
-async function refreshTestServer() {
-  try { const r = await api("/api/linktest/server"); renderTestServer(r); if (!r.active) stopTestPoll(); }
-  catch (_) { /* the next explicit action reports the error */ }
+  setHidden($("t-iran-report"), true);
 }
 function stopTestPoll() {
-  if (testPoll) { clearInterval(testPoll); testPoll = 0; }
+  testGeneration++;
+  clearTimeout(testPoll); testPoll = 0;
   if (testES) { testES.close(); testES = null; }
   if (liveRAF) { cancelAnimationFrame(liveRAF); liveRAF = 0; }
 }
-function startTestPoll() { stopTestPoll(); testPoll = setInterval(refreshTestServer, 2000); refreshTestServer(); }
+function startTestPoll() {
+  stopTestPoll();
+  if (!activeView("test") || testMode !== "iran") return;
+  const generation = testGeneration;
+  const poll = async () => {
+    try {
+      const result = await api("/api/linktest/server");
+      if (generation !== testGeneration) return;
+      renderTestServer(result);
+      if (!result.active) return;
+    } catch (_) { /* Retry transient failures while this view is active. */ }
+    if (generation === testGeneration) testPoll = setTimeout(poll, 2000);
+  };
+  poll();
+}
+function resumeTestPoll() {
+  if (testMode === "iran") startTestPoll();
+  else if (testJobID && (!lastKharejJob || lastKharejJob.status === "running")) startJobPoll();
+  else if (lastKharejJob) startLiveAnimation();
+  else setConsoleIdle();
+}
 function setTestMode(mode) {
   testMode = mode;
+  if (mode !== "iran") {
+    fillTestMethods();
+    loadHostIPs();
+  }
   const iran = mode === "iran";
   $("t-iran-panel").hidden = !iran; $("test-form").hidden = iran;
   $("t-mode-iran").tabIndex = iran ? 0 : -1;
@@ -3916,9 +4652,7 @@ function setTestMode(mode) {
   $("t-mode-iran").setAttribute("aria-selected", String(iran));
   $("t-mode-kharej").setAttribute("aria-selected", String(!iran));
   stopTestPoll();
-  if (iran) startTestPoll();
-  else if (testJobID) startJobPoll();
-  else if (!lastKharejJob) setConsoleIdle();
+  resumeTestPoll();
 }
 function renderTestBest(r) {
   const direct = r.deployments && r.deployments.direct, reverse = r.deployments && r.deployments.reverse;
@@ -3939,6 +4673,7 @@ function renderTestBest(r) {
 }
 function testDone() {
   stopTestPoll();
+  startLiveAnimation();
   $("t-btn").disabled = false; $("t-btn").removeAttribute("aria-busy");
   $("t-stop-job").hidden = true;
 }
@@ -3955,27 +4690,32 @@ function applyJobPayload(r) {
   if (r.status === "done") { testDone(); renderTestBest(r); if (r.error) formError("test-error", r.error); }
   else if (r.status === "error" || r.status === "stopped") { testDone(); formError("test-error", r.error || "Test stopped"); }
 }
-async function refreshTestJob() {
-  if (!testJobID) return;
-  try {
-    applyJobPayload(await api("/api/linktest/jobs/" + encodeURIComponent(testJobID)));
-  } catch (err) { testDone(); formError("test-error", err.message); }
-}
 function startJobPoll() {
   stopTestPoll();
-  if (typeof EventSource !== "undefined" && testJobID) {
-    testES = new EventSource(BASE_PATH + "/api/linktest/jobs/" + encodeURIComponent(testJobID) + "/stream");
-    testES.addEventListener("telemetry", ev => {
-      try { applyJobPayload(JSON.parse(ev.data)); } catch (_) {}
-    });
-    testES.onerror = () => {
-      if (testES) { testES.close(); testES = null; }
-      if (!testPoll && testJobID) { testPoll = setInterval(refreshTestJob, 1000); refreshTestJob(); }
-    };
-  } else {
-    testPoll = setInterval(refreshTestJob, 1000);
-    refreshTestJob();
-  }
+  if (!activeView("test") || testMode !== "kharej" || !testJobID) return;
+  const generation = testGeneration, path = "/api/linktest/jobs/" + encodeURIComponent(testJobID);
+  const poll = async () => {
+    try {
+      const result = await api(path);
+      if (generation !== testGeneration) return;
+      applyJobPayload(result);
+      if (generation === testGeneration) testPoll = setTimeout(poll, 1000);
+    } catch (err) {
+      if (generation === testGeneration) { testDone(); formError("test-error", err.message); }
+    }
+  };
+  if (typeof EventSource === "undefined") { poll(); return; }
+  const stream = new EventSource(BASE_PATH + path + "/stream");
+  testES = stream;
+  stream.addEventListener("telemetry", ev => {
+    if (testES !== stream) return;
+    try { applyJobPayload(JSON.parse(ev.data)); } catch (_) {}
+  });
+  stream.onerror = () => {
+    if (testES !== stream) return;
+    stream.close(); testES = null;
+    poll();
+  };
 }
 $("t-stop-job").onclick = async () => {
   if (!testJobID) return;
@@ -3997,16 +4737,15 @@ $("t-mode-kharej").onclick = () => setTestMode("kharej");
 $("t-start").onclick = async () => {
   $("test-error").hidden = true;
   const r = await run($("t-start"), () => api("/api/linktest/server/start", { method: "POST", body: JSON.stringify({ host: $("t-host").value.trim() }) }), "Test listener ready");
-  if (r && r.active) { renderTestServer(r); startTestPoll(); }
+  if (r && r.active && activeView("test") && testMode === "iran") { renderTestServer(r); startTestPoll(); }
 };
 $("t-stop").onclick = async () => {
   const r = await run($("t-stop"), () => api("/api/linktest/server/stop", { method: "POST" }), "Test listener stopped");
-  if (r) { stopTestPoll(); renderTestServer({ active: false }); }
+  if (r && activeView("test") && testMode === "iran") { stopTestPoll(); renderTestServer({ active: false }); }
 };
-$("t-copy").onclick = async () => {
-  const link = $("t-iran-link").value;
-  if (!link) return;
-  try { await copyText(link); toast("Test link copied", true); } catch (_) { $("t-iran-link").select(); toast("Select the link and copy it by hand"); }
+$("t-copy").onclick = $("t-iran-link").onclick = () => copyValue($("t-iran-link").value);
+$("t-iran-link").onkeydown = e => {
+  if (e.key === "Enter" || e.key === " ") { e.preventDefault(); copyValue(e.currentTarget.value); }
 };
 $("test-form").addEventListener("submit", async e => {
   e.preventDefault();
@@ -4054,7 +4793,7 @@ $("t-search").addEventListener("input", () => { tunnelQuery = $("t-search").valu
 // with multi-format support (PNG/JPG/WEBP/GIF + silent looping MP4/WEBM/MOV),
 // shimmer-to-media fade-in, automatic image fallback if a WebView cannot decode
 // video, tab-visibility pause/resume, and non-repeating random rotation.
-let sponsorKey = "", sponsorReqID = 0, sponsorVideoTimer = 0;
+let sponsorRequested = false, sponsorKey = "", sponsorReqID = 0, sponsorVideoTimer = 0;
 function clearSponsor() {
   sponsorKey = "";
   clearTimeout(sponsorVideoTimer);
@@ -4148,7 +4887,7 @@ async function showSponsor(opts = {}) {
       const vid = document.createElement("video");
       vid.className = "sc-el";
       vid.src = mediaURL;
-      vid.autoplay = true;
+      vid.autoplay = currentView === "overview" && !document.hidden;
       vid.loop = true;
       vid.muted = true;
       vid.playsInline = true;
@@ -4158,7 +4897,7 @@ async function showSponsor(opts = {}) {
       vid.setAttribute("aria-label", labelText);
       vid.onloadeddata = () => {
         markReady();
-        if (!document.hidden) vid.play().catch(() => {});
+        if (currentView === "overview" && !document.hidden) vid.play().catch(() => {});
       };
       vid.oncanplay = markReady;
       vid.onerror = handleMediaError;
@@ -4194,7 +4933,9 @@ async function showSponsor(opts = {}) {
     }
     const shortCTA = (sc.button_text && sc.button_text.length <= 28) ? sc.button_text : "Sponsored";
     cta.title = labelText;
-    cta.append(el("span", "sc-dot"), el("span", "", shortCTA));
+    const ctaText = el("span", "", shortCTA);
+    ctaText.dir = "auto";
+    cta.append(el("span", "sc-dot"), ctaText);
     if (safeLink) cta.appendChild(arrowUpRightSVG());
     foot.appendChild(cta);
 
@@ -4220,22 +4961,32 @@ async function showSponsor(opts = {}) {
     if (reqID === sponsorReqID && !opts.manual) clearSponsor();
   }
 }
-document.addEventListener("visibilitychange", () => {
+function syncSponsor() {
+  const visible = loaded && !document.hidden && currentView === "overview";
+  if (visible && !sponsorRequested) { sponsorRequested = true; showSponsor(); }
   const vid = document.querySelector("#ov-sponsor video");
   if (!vid) return;
-  if (document.hidden) vid.pause();
-  else vid.play().catch(() => {});
-});
+  if (visible) vid.play().catch(() => {});
+  else vid.pause();
+}
+document.addEventListener("visibilitychange", syncSponsor);
 
 /* ---------- this server's addresses ---------- */
 // The public IPv4 and the addresses on this server are both offered; the user
 // picks the one a tunnel should use. Nothing is filled in silently: a field left
 // empty lets the server choose, the public address when it is on this server,
 // else the local one.
-let hostIPs = null;
+let hostIPs = null, hostIPRequest = null;
 async function loadHostIPs() {
-  try { hostIPs = await api("/api/hostips"); } catch (_) { hostIPs = { public: "", local: [] }; }
-  renderHostIPs();
+  if (hostIPs || hostIPRequest) return;
+  const epoch = sessionEpoch;
+  const request = api("/api/hostips");
+  hostIPRequest = request;
+  try {
+    const addresses = await request;
+    if (epoch === sessionEpoch) { hostIPs = addresses; renderHostIPs(); }
+  } catch (_) { /* Retry the next time the address picker opens. */ }
+  finally { if (hostIPRequest === request) hostIPRequest = null; }
 }
 function renderHostIPs() {
   if (!hostIPs) return;
@@ -4253,11 +5004,15 @@ function renderHostIPs() {
       const b = document.createElement("button"); b.type = "button"; b.className = "btn";
       b.textContent = label + ": " + ip; b.title = hint;
       b.onclick = () => { $(inputId).value = ip; };
-      box.append(b);
+      const copy = copyButton(ip, "ip", "", "ip-copy");
+      copy.appendChild(icon("i-copy"));
+      const group = el("span", "ip-choice");
+      group.append(b, copy);
+      box.appendChild(group);
     }
   }
 }
-function onLoggedIn() { renderTunnelSkeletons(); showSponsor(); loadHostIPs(); }
+function onLoggedIn() { renderTunnelSkeletons(); }
 
 /* ---------- Telegram Mini App & HTTP 1-Tap Bot Link passwordless auth ---------- */
 function extractTelegramInitData() {
@@ -4296,14 +5051,20 @@ function extractTelegramLinkToken() {
 $("login-form").addEventListener("submit", async e => {
   e.preventDefault(); const form = e.currentTarget, btn = form.querySelector('[type="submit"]');
   if (form.busy || !form.reportValidity()) return;
-  form.busy = true; btn.disabled = true; btn.setAttribute("aria-busy", "true");
+  const error = $("login-error"), label = btn.querySelector("span");
+  error.hidden = true;
+  form.busy = true; btn.disabled = true; btn.setAttribute("aria-busy", "true"); label.textContent = "Signing in…";
   try {
     await api("/api/login", { method: "POST", body: JSON.stringify({ code: $("login-code").value, totp: $("login-totp").value.trim() }) });
-    onLoggedIn(); await refresh({ force: true, reportErrors: true });
     $("login-code").value = ""; $("login-totp").value = "";
+    onLoggedIn(); await refresh({ force: true, reportErrors: true });
   }
-  catch (err) { toast(err.message); }
-  finally { form.busy = false; btn.disabled = false; btn.removeAttribute("aria-busy"); }
+  catch (err) {
+    if ($("gate").hidden) toast(err.message);
+    else { error.textContent = err.message; error.hidden = false; }
+  } finally {
+    form.busy = false; btn.disabled = false; btn.removeAttribute("aria-busy"); label.textContent = "Log in";
+  }
 });
 
 (async () => {

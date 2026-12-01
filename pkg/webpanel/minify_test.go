@@ -2,6 +2,7 @@ package webpanel
 
 import (
 	"compress/gzip"
+	"html"
 	"io"
 	"net/http"
 	"os"
@@ -9,10 +10,16 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"ctunnel/pkg/version"
 )
 
 func TestServedPanelMinifiesAndMatchesCSPHashes(t *testing.T) {
 	p := servedPanel()
+	wantVersion := ">v" + html.EscapeString(strings.TrimPrefix(version.Version, "v")) + "</span>"
+	if !strings.Contains(string(p.raw), wantVersion) || strings.Contains(string(p.raw), "{{PANEL_VERSION}}") {
+		t.Fatal("login page does not contain the build version")
+	}
 	if len(p.raw) == 0 || len(p.raw) >= len(indexHTML) {
 		t.Fatalf("expected minified index smaller than raw: raw=%d orig=%d", len(p.raw), len(indexHTML))
 	}
@@ -81,5 +88,15 @@ func TestIndexSupportsGzipAndETagRevalidation(t *testing.T) {
 	res2.Body.Close()
 	if res2.StatusCode != http.StatusNotModified {
 		t.Fatalf("If-None-Match status = %d, want 304", res2.StatusCode)
+	}
+}
+
+func BenchmarkCachedPanel(b *testing.B) {
+	_ = servedPanel()
+	b.ReportAllocs()
+	for b.Loop() {
+		if servedPanel().etag == "" {
+			b.Fatal("missing panel ETag")
+		}
 	}
 }

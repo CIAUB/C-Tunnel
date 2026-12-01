@@ -95,13 +95,11 @@ func (c *client) login(code string) {
 }
 
 func TestInlineHashNormalizesNewlines(t *testing.T) {
-	orig := indexHTML
-	defer func() { indexHTML = orig }()
-	indexHTML = []byte("<style>a\r\nb</style>\r\n<script>c\r\nd</script>")
+	doc := []byte("<style>a\r\nb</style>\r\n<script>c\r\nd</script>")
 	for tag, body := range map[string]string{"style": "a\nb", "script": "c\nd"} {
 		sum := sha256.Sum256([]byte(body))
 		want := "'sha256-" + base64.StdEncoding.EncodeToString(sum[:]) + "'"
-		if got := inlineHash(tag); got != want {
+		if got := hashInlineTag(doc, tag); got != want {
 			t.Errorf("%s hash = %s, want %s", tag, got, want)
 		}
 	}

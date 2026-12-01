@@ -255,17 +255,6 @@ func decodeJSON(r *http.Request, v any) error {
 	return nil
 }
 
-func inlineHash(tag string) string {
-	p := servedPanel()
-	if tag == "style" {
-		return p.styleHash
-	}
-	if tag == "script" {
-		return p.scriptHash
-	}
-	return hashInlineTag(p.raw, tag)
-}
-
 func isHTTPS(r *http.Request) bool {
 	if r.TLS != nil {
 		return true
@@ -287,6 +276,7 @@ func (s *Server) telegramMiniAppEnabled() bool {
 }
 
 func (s *Server) securityHeaders(next http.Handler) http.Handler {
+	panel := servedPanel()
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		h := w.Header()
 		h.Set("X-Content-Type-Options", "nosniff")
@@ -307,7 +297,7 @@ func (s *Server) securityHeaders(next http.Handler) http.Handler {
 		} else {
 			h.Set("X-Frame-Options", "DENY")
 		}
-		h.Set("Content-Security-Policy", "default-src 'none'; style-src 'self' "+inlineHash("style")+"; script-src 'self' "+inlineHash("script")+"; connect-src 'self'; img-src 'self' data:; media-src 'self'; frame-ancestors "+frameAncestors+"; form-action 'self'; base-uri 'none'")
+		h.Set("Content-Security-Policy", "default-src 'none'; style-src 'self' "+panel.styleHash+"; script-src 'self' "+panel.scriptHash+"; connect-src 'self'; img-src 'self' data:; media-src 'self'; frame-ancestors "+frameAncestors+"; form-action 'self'; base-uri 'none'")
 		next.ServeHTTP(w, r)
 	})
 }

@@ -6,13 +6,15 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/hex"
+	"html"
 	"regexp"
 	"strings"
 	"sync"
+
+	"ctunnel/pkg/version"
 )
 
 type preparedPanel struct {
-	src        []byte
 	raw        []byte
 	gz         []byte
 	etag       string
@@ -20,34 +22,23 @@ type preparedPanel struct {
 	scriptHash string
 }
 
-var (
-	panelMu   sync.Mutex
-	panelData preparedPanel
-)
-
-func servedPanel() preparedPanel {
-	panelMu.Lock()
-	defer panelMu.Unlock()
-	if len(panelData.raw) > 0 && bytes.Equal(panelData.src, indexHTML) {
-		return panelData
-	}
-	srcCopy := append([]byte(nil), indexHTML...)
-	raw := minifyIndexHTML(srcCopy)
+// The embedded document and build version are immutable for this process.
+var servedPanel = sync.OnceValue(func() preparedPanel {
+	label := html.EscapeString(strings.TrimPrefix(version.Version, "v"))
+	raw := minifyIndexHTML(bytes.Replace(indexHTML, []byte("{{PANEL_VERSION}}"), []byte(label), 1))
 	sum := sha256.Sum256(raw)
 	var gzBuf bytes.Buffer
 	gw, _ := gzip.NewWriterLevel(&gzBuf, gzip.BestCompression)
 	_, _ = gw.Write(raw)
 	_ = gw.Close()
-	panelData = preparedPanel{
-		src:        srcCopy,
+	return preparedPanel{
 		raw:        raw,
 		gz:         gzBuf.Bytes(),
 		etag:       `"` + hex.EncodeToString(sum[:8]) + `"`,
 		styleHash:  hashInlineTag(raw, "style"),
 		scriptHash: hashInlineTag(raw, "script"),
 	}
-	return panelData
-}
+})
 
 func hashInlineTag(doc []byte, tag string) string {
 	text := string(doc)
