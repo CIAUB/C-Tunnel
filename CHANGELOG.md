@@ -36,7 +36,17 @@
 - Include the install stage, on-disk CLI version and affected systemd unit in partial-upgrade errors, including the panel's update result.
 - Distinguish a locally active service from verified peer connectivity in CLI and panel status. Refine light and dark dashboard layouts, navigation, management controls and responsive forms. Fix validation of names and base paths containing hyphens and the confirmation flow when clearing Telegram settings.
 
-- Verified 24 Go packages in normal and race builds, plus Go vet, Go build and 27 Python automation tests. Headless Chrome exercised 14 dialogs and all four main views at 11 widths. Separate browser checks covered the Go API session and CSRF controls. See [the local release handoff](README_HANDOFF.md).
+- Earlier pre-release verification covered 24 Go packages in normal and race builds, plus Go vet, Go build and 27 Python automation tests. Headless Chrome exercised 14 dialogs and all four main views at 11 widths. Separate browser checks covered the Go API session and CSRF controls. See [the local release handoff](README_HANDOFF.md).
+
+### Final local release
+
+- Connection Test negotiates receiver credit for the download direction, starts measurement on the first confirmed data, and lets ready streams progress independently. Direct probes get a final read within the shared deadline.
+- Updated kcp-go to 5.6.48. Cancelled KCP sessions release blocked writers, smux writes retain ownership of in-flight buffers on error, and cancelled forwards close their sockets and drain queued work. SOCKS5 UDP bounds concurrent associations and destination sockets. HTTP CONNECT and SOCKS TCP release idle half-closed relays.
+- In local Linux/amd64 benchmarks, framed TCP copy rose from 96.5 to 145.7 MB/s for a 1 MiB transfer, with 35 allocations reduced to 2. The L4 datagram benchmark went from one allocation to zero, SOCKS5 UDP from 11 to 2, and software segmentation of a 60 KiB TUN packet from 74.8 to 32.2 µs. These measurements describe the test host. See the handoff for conditions and limitations.
+- The panel uses the backend version and Fold mark on the login screen and dashboard. The four views share light/dark themes, keyboard navigation, a command palette, bilingual tunnel filters, copy feedback, compact port lists and download/upload curves. Live polling preserves unchanged elements. Connection Test keeps its layout across method changes and shows a radial speed gauge.
+- The method-payload regression test uses the same 200 ms warm-up and 800 ms measurement window as Connection Test. It still requires positive receiver-confirmed transfer in both directions. A delayed receiver could miss the previous test-only 100 ms window.
+- Replaced the old README banner with the Fold hero and added separate screenshots of Overview and Tunnels to the English, Persian and Russian guides. Removed the panel-design footer credit from the interface. Offline archives now carry LICENSE and NOTICE in their verified file lists.
+- Final local verification passed Go vet, all 24 tested packages under the race detector, 27 installer/automation tests, and a Chrome check against the Go panel API. The screenshot pass also checked login, Overview, Tunnels and the mobile footer.
 
 ### Upgrade
 
