@@ -1,0 +1,45 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="320" viewBox="0 0 1280 320" role="img" aria-labelledby="title desc">
+  <title id="title">C-Tunnel</title>
+  <desc id="desc">Self-hosted tunnel management. The Fold emblem and branching network paths sit on a dark teal background.</desc>
+  <defs>
+    <linearGradient id="field" x2="1" y2=".45" gradientUnits="objectBoundingBox">
+      <stop stop-color="#101e20"/>
+      <stop offset=".55" stop-color="#122628"/>
+      <stop offset="1" stop-color="#183b39"/>
+    </linearGradient>
+    <pattern id="dots" width="22" height="22" patternUnits="userSpaceOnUse">
+      <circle cx="1" cy="1" r="1" fill="#a3d2bf" opacity=".22"/>
+    </pattern>
+    <linearGradient id="wire" gradientUnits="userSpaceOnUse" x1="714" y1="0" x2="1160" y2="0">
+      <stop stop-color="#639f92" stop-opacity=".06"/>
+      <stop offset=".4" stop-color="#7ac0ac" stop-opacity=".62"/>
+      <stop offset="1" stop-color="#b6e5cb"/>
+    </linearGradient>
+    <linearGradient id="fade">
+      <stop stop-color="white" stop-opacity="0"/>
+      <stop offset="1" stop-color="white"/>
+    </linearGradient>
+    <mask id="grid"><rect x="630" width="650" height="320" fill="url(#fade)"/></mask>
+  </defs>
+  <rect width="1280" height="320" rx="22" fill="url(#field)"/>
+  <rect x="630" width="638" y="10" height="300" fill="url(#dots)" mask="url(#grid)"/>
+  <g fill="none" stroke="url(#wire)" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M714 160h170q11 0 19-8l64-64q8-8 19-8h174" stroke-width="2.4"/>
+    <path d="M714 160h354" stroke-width="2.4"/>
+    <path d="M714 160h170q11 0 19 8l64 64q8 8 19 8h174" stroke-width="2.4"/>
+    <path d="M746 175h115q10 0 18 8l62 62q10 10 24 10h140M746 145h115q10 0 18-8l62-62q10-10 24-10h140" stroke-width="1" opacity=".38"/>
+  </g>
+  <g fill="#193432" stroke="#a8dcca" stroke-width="2.4">
+    <circle cx="1160" cy="80" r="6"/>
+    <circle cx="1068" cy="160" r="6"/>
+    <circle cx="1160" cy="240" r="6"/>
+  </g>
+  <g transform="translate(79 101) scale(1.78)" fill="#b4eee0">
+    <path d="M5 18 32 3 58 17 43 25 32 19 19 26Z"/>
+    <path d="M5 23 19 31 19 38 32 45 47 37 60 45 32 61 5 46Z"/>
+  </g>
+  <g font-family="Inter, 'Segoe UI', Arial, sans-serif">
+    <text x="225" y="168" font-size="85" font-weight="700" letter-spacing="-4" fill="#eff9f2">C-Tunnel</text>
+    <text x="230" y="211" font-size="25" font-weight="400" fill="#b5cfc5">Self-hosted tunnel management</text>
+  </g>
+</svg>

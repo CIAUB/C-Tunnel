@@ -1,151 +1,85 @@
-<p align="center">
-  <img src="https://capsule-render.vercel.app/api?type=waving&color=8B0000&height=180&section=header&text=C-Tunnel&fontSize=56&fontColor=ffffff&fontAlignY=36&desc=One%20Iran%20server%2C%20many%20kharej%20servers&descAlignY=58&descSize=16" alt="C-Tunnel" />
-</p>
+<p align="center"><img src="assets/ctunnel-hero.svg" alt="C-Tunnel" width="960"></p>
+
+<p align="center"><b>English</b> · <a href="README_FA.md">فارسی</a> · <a href="README_RU.md">Русский</a></p>
 
 <p align="center">
   <a href="https://github.com/CIAUB/C-Tunnel/releases/latest"><img src="https://img.shields.io/github/v/release/CIAUB/C-Tunnel?color=b91c1c&label=release" alt="Release"></a>
   <a href="https://github.com/CIAUB/C-Tunnel/actions/workflows/ci.yml"><img src="https://github.com/CIAUB/C-Tunnel/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
   <img src="https://img.shields.io/badge/Go-1.26-00ADD8?logo=go&logoColor=white" alt="Go 1.26">
   <img src="https://img.shields.io/badge/Linux-amd64%20%7C%20arm64%20%7C%20armv7-333?logo=linux&logoColor=white" alt="Linux amd64 | arm64 | armv7">
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-AGPL--3.0-525252" alt="AGPL-3.0"></a>
   <a href="https://t.me/CiAUB_CH"><img src="https://img.shields.io/badge/Telegram-@CiAUB__CH-26A5E4?logo=telegram&logoColor=white" alt="Telegram"></a>
 </p>
 
-<p align="center">
-  <b>English</b> · <a href="README_FA.md">فارسی</a> · <a href="README_RU.md">Русский</a>
-</p>
+# C-Tunnel
 
-<p align="center">
-  <a href="#installation">⚡ Online Install</a> · <a href="#offline-installation">📦 Offline Install (No GitHub Access)</a> · <a href="https://github.com/CIAUB/C-Tunnel/releases/latest/download/ctunnel-offline-amd64.zip">⬇️ Download Offline ZIP</a>
-</p>
+Forward ports from one Iran server to one or more Kharej servers. Each peer has its own tunnel, routes and service. Set up both ends from the terminal, then use the web panel to check connectivity and traffic.
 
-<p align="center">
-  <a href="https://nowpayments.io/embeds/donation-widget?api_key=8373139c-0aec-4e38-b34c-88dd005cfc1c" target="_blank" rel="noreferrer noopener">
-    <img src="https://nowpayments.io/images/embeds/donation-button-black.svg" alt="Crypto donation button by NOWPayments" />
-  </a>
-</p>
+## Quick install
 
-<p align="center">
-  Kernel tunnels and encrypted UDP transports between an Iran server and any number of kharej servers,<br>
-  with port forwarding, one-line setup links, a terminal menu and a web panel.
-</p>
+Run on **both servers**. Use Linux with systemd and root access. Allow the port or IP protocol required by your chosen transport at both ends.
 
-<p align="center">
-  <img src="docs/panel.png" alt="C-Tunnel web panel" width="920">
-</p>
-
----
-
-## Contents
-
-- [What's new in v2.2.0](#whats-new-in-v220)
-- [How it works](#how-it-works)
-- [Features](#features)
-- [Requirements](#requirements)
-- [Installation](#installation)
-- [Offline installation (no GitHub access)](#offline-installation)
-- [Quick start](#quick-start)
-- [Choosing a method](#choosing-a-method)
-- [All methods](#all-methods)
-- [Web panel](#web-panel)
-- [Command line](#command-line)
-- [Files and services](#files-and-services)
-- [Troubleshooting](#troubleshooting)
-- [Building from source](#building-from-source)
-- [License](#license)
-- [Community](#community)
-
-## What's new in v2.2.0
-
-- **End-to-end stream encryption.** Optional pinned TLS 1.3 protects TCP and its mux variants. Protected WS/WSS use X25519 and ChaCha20-Poly1305 after the HTTP Upgrade. WSS keeps its outer TLS session.
-- **QUIC DATAGRAM.** This pinned TLS 1.3 transport multiplexes TCP streams and unreliable UDP datagrams. Choose Reno or BBR and enable adaptive FEC when needed.
-- **Performance and carrier options.** Optional early TCP chunk variation, adaptive KCP ACK handling, adaptive FEC for supported TUN methods, and an optional FakeTCP handshake.
-- **Built-in Proxy.** Configure SOCKS5 (TCP and UDP) or HTTP in Manage. New configurations default to loopback. Select tunnel IPs when using TUN port forwarding.
-- **Upgrade.** Upgrade both peers to `v2.2.0` for protected WS/WSS, including mux variants and protected WebSocket TUN carriers. Keep the listener identity to preserve its public-key pin. Offline bundles are available for Linux amd64, arm64, and armv7.
-
-#### Before deploying or restoring this version
-
-- A forwarded UDP port retries independently after a port conflict clears. Existing TCP connections on that port continue to carry traffic.
-- **Connection Test** shows a result for each transfer direction. A successful echo alone cannot qualify a method as fully measured. Upgrade both peers for separate final measurements. Older responders can report positive interim rates without marking them as interim. Use a paired tunnel for QUIC DATAGRAM.
-- The CLI and panel explain the cost of stream settings at the point of selection. WebSocket padding adds bytes. With a 25 ms jitter ceiling, the isolated loopback study measured an 18–21 ms increase in median first-response time. Start at zero for latency-sensitive traffic.
-- Before moving a protected listener, privately back up `/etc/ctunnel/transport-identity.pem`. Restore it with owner-only permissions before importing the JSON backup. A different or missing identity stops the import before it changes any tunnel. To rotate the key intentionally, recreate the listener and pair its new setup link.
-- Changing the built-in proxy port waits for the service to open its loopback listener. If the new port is busy, the previous working settings are restored. SOCKS5 still supports per-association UDP ports when its shared UDP port is unavailable.
-- If an online or offline installation fails, the installer reports the failed stage, the CLI version currently on disk, and the service involved when applicable. The panel's update dialog displays the same details.
-- The light and dark panel layouts group host metrics, traffic and management tools. After starting a tunnel, the CLI and panel distinguish a running local service from a verified peer. A missing listener setup link has its own status. The panel also validates hyphenated base paths and preserves the Telegram removal action across confirmation.
-
-Pre-release verification covered all 24 Go packages in normal and race runs, Go vet and build, 27 Python tests, and four panel sections across 11 viewport widths in Chrome. Administrative actions used a demo API. Browser session and CSRF checks ran against the Go handlers. [Verification details](README_HANDOFF.md)
-
-See [CHANGELOG.md](CHANGELOG.md#220) for the complete release history.
-
-<details>
-<summary><b>v2.1.0 highlights</b></summary>
-
-- **Adaptive & 3-Tier Performance Profiles (`AUTO` / `ECO` / `TURBO` / `HYPER`) on Every Tunnel:**
-  - Replaces standalone `turbo+` entries with a unified profile selectable on creation (CLI & Web Panel) and changeable anytime via `ctunnel set-profile <name> <auto|eco|turbo|hyper>`, CLI Edit, or Web Panel Edit.
-  - **`AUTO` (Adaptive, first in list):** Stays on `ECO` during idle periods (`< 5 Mbps`) and automatically boosts both Iran & Kharej servers to `TURBO` (`>= 15 Mbps`) or `HYPER` (`>= 120 Mbps` on 4+ CPU / 3.5+ GiB RAM hosts) under load; live tier (`AUTO → ECO/TURBO/HYPER`) is visible in real time in CLI, Web Panel, and Telegram Bot.
-  - Real runtime scaling of L4 connection pools (`8/16/32`), `smux` buffers (`16M/64M/128M`), KCP windows (`2048/4096/8192`), `revCarrier` BBR streams (`4/8/16`), UDP socket buffers (`4M/16M/32M`), kernel `txqueuelen` (`4000/10000/20000`), and Linux `SO_BUSY_POLL=50` on `HYPER`.
-  - Existing tunnels from earlier versions automatically default to `ECO` (legacy Direct `Carrier: true` tunnels default to `TURBO`).
-- **2 New Stealth Layer-3 Transports (`stealth-tcp`, `stealth-ws`):**
-  - `stealth-tcp`: Multi-stream AES-256-GCM L3 TUN tunnel framed as TLS 1.3 application-data records with 5-tuple flow pinning and BBR pacing.
-  - `stealth-ws`: Multi-stream AES-256-GCM L3 TUN tunnel over WebSocket with a secret SHA-256 path (constant-time check, `404` on unauthorized probes) and optional custom `Host` / SNI.
-- **5 Dedicated Gaming Protocols & Engine Optimizations:**
-  - Promoted `dtls-1.3` into `FamilyGaming` as **`game-dtls`** with seamless state/link migration, wire compatibility, full Gaming QoS (`DSCP EF`, `SO_PRIORITY=6`, `IP_PMTUDISC_DO`), and zero-alloc `WriteToUDPAddrPort` writes.
-  - Optimized `game-udp`, `game-fec` (fixed XOR-FEC group worker pinning), `game-dup`, and `game-kcp` (`IP_PMTUDISC_DO` + `SO_BUSY_POLL=50` on `HYPER`).
-- **Curated Active Protocol Lineup & Scoped `frp+`:**
-  - Scoped `frp+` reverse/carrier strictly to core IPv4 L3 methods (`xgre`, `xgre-ip`, `6to4`, `ipip`, `gre`).
-  - Kept all essential Layer-4 transports (`tcp`, `tcpmux`, `pck`, `ws`, `wsmux`, `wss`, `wssmux`, `udp`, `udpmux`) active.
-  - Deprecated 23 weak/redundant legacy protocols from new creation and Connection Test while keeping existing tunnels 100% manageable, editable, and runnable. (To create legacy protocols, install `v2.0.1` via the versioned install command below.)
-- **One-Line GitHub Install & Auto-Connect (`--apply-link`):**
-  - CLI (`showLink`, `ctunnel link <name>`) and Web Panel (`#dlg-link`) now generate a single copy-pasteable `sudo bash -c "$(curl -sL ...)" -- --apply-link 'ctunnel://...'` command that installs C-Tunnel from GitHub and connects the peer server automatically with a colored status card.
-- **100% Telegram Premium Custom Emojis (`pkg/notify`):**
-  - Full multi-pack + synonym resolution across all 50 UI icon keys so every bot screen, alert, traffic report, backup caption, and inline button uses animated `<tg-emoji>` / `icon_custom_emoji_id` when Premium is active, with automatic clean Unicode fallback for non-Premium accounts.
-
-</details>
-
-<details>
-<summary><b>Previous v2.0.0 / v2.0.1 highlights</b> (TCP reliability, Telegram Bot v2, Quotas, Backup/Restore, TOTP 2FA)</summary>
-
-- **v2.0.1:** Fixed pooled TCP blackholes (`TCP_USER_TIMEOUT=20s`, `TCP_INFO` dead-socket eviction), keepalive pool starvation, Reverse/Direct TCP connection storms, Kharej IPv6/LocalIP backend fallback, and 1:1 NAT setup links.
-- **v2.0.0:** Go 1.26.10 (0 reachable CVEs), 9 Layer-4 Direct/Reverse transports with zero-copy kernel `splice`, Telegram Bot v2 with Iran tunnel relay (`pkg/tgrelay`), Bot API 10.1+ native tables, Multi-Admin, passwordless Web Panel login (`#tgToken` & HTTPS Mini App), per-tunnel GB Quotas & Mbps Rate Limits, `ctunnel-backup/2` with persistent traffic, in-place Change Peer IP, TOTP 2FA, IP/CIDR allowlist, and Connection Test v2.
-
-</details>
-
-## How it works
-
-```mermaid
-flowchart LR
-  U((Users)) -->|":443"| IR["Iran server<br/>ctunnel"]
-  IR ==>|"t1 · gre<br/>10.77.1.0/30"| K1["Kharej 1"]
-  IR ==>|"t2 · dtls-1.3<br/>10.77.2.0/30"| K2["Kharej 2"]
-  IR ==>|"t3 · rudp-fec<br/>10.77.3.0/30"| K3["Kharej 3"]
+```bash
+curl -fsSLo install.sh https://raw.githubusercontent.com/CIAUB/C-Tunnel/main/install.sh &&
+  sudo bash install.sh &&
+  sudo ctunnel
 ```
 
-1. On the Iran server you create a tunnel and get a one-line `ctunnel://` link.
-2. You paste the link on the kharej server. Addresses, ports, keys and MTU on both sides now match.
-3. Users connect to a port on the Iran server, and C-Tunnel forwards the traffic through the tunnel to the kharej server.
+The installer selects the latest stable release and checks downloads against its SHA256SUMS. To select this release explicitly, run `sudo bash install.sh v2.2.0`.
 
-Every tunnel gets its own `10.77.N.0/30` subnet, network interface and UDP port, so you can add as many kharej servers as you need without conflicts.
+## Connect the two servers
 
-## Features
+1. Open `sudo ctunnel` and select **Setup Iran**. Choose a method, enter the peer IP and set the ports to forward.
+2. Transfer the setup link privately. On the second server, select **Setup Kharej** and paste the link.
+3. Run `sudo ctunnel status` to inspect the service and traffic. Send traffic through a forwarded port to check the full path.
 
-| | |
-|---|---|
-| **28 active methods (+23 legacy manageable)** | Curated Kernel L3/L2 tunnels, encrypted UDP-Crypt, **4 Stealth carriers** (`faketcp`, `icmp`, `stealth-tcp`, `stealth-ws`), **9 Layer-4 Direct/Reverse transports**, and **5 dedicated Gaming protocols** (`game-udp`, `game-fec`, `game-dup`, `game-kcp`, `game-dtls`) |
-| **3-Tier Performance Profiles** | `ECO` (lowest footprint), `TURBO` (high speed), and `HYPER` (ultra speed + `SO_BUSY_POLL`) on every tunnel, changeable live from CLI & Web Panel |
-| **One Iran, many kharej** | Subnets, ports and tunnel IDs are allocated automatically, conflicts are refused, and peer IPs can be changed in place without recreating tunnels |
-| **Port forwarding** | `443`, or `2053=8443` to forward to a different port. Rules are tagged per tunnel and removed cleanly. |
-| **Traffic Quotas & Rate Limits** | Optional per-tunnel GB quota (auto-stop + Telegram alert with Override / Reset / Add GB recovery) and Mbps bandwidth cap |
-| **Backup & Auto-Backup** | Full JSON backups (`ctunnel-backup/2`) preserving per-tunnel & server-wide cumulative traffic across restores and migrations, plus scheduled Auto-Backup to Telegram |
-| **Encryption** | AES-256-GCM with a separate key per direction, a 2000-packet anti-replay window and random padding |
-| **Protocol look-alike** | Each UDP-Crypt method wraps packets in the header of the protocol it is named after |
-| **Loss recovery** | `rudp-fec` and `game-fec` rebuild lost packets with 0-RTT XOR parity without retransmission |
-| **MikroTik** | Ready-to-paste RouterOS 7 commands for `gre`, `ipip`, `6to4`, `eoip`, `vxlan` and `wireguard` |
-| **Web panel** | Dark & light responsive UI, HTTP by default, private base path, custom domain/TLS, TOTP 2FA & IP allowlist, live SSE telemetry, multi-format Sponsor Space, and 1-tap passwordless login from Telegram |
-| **Connection test** | Sends real GRE, IPIP, SIT, ESP, WireGuard, VXLAN, QUIC, DTLS… packets between the two servers and runs a real tunnel for each layer-4 method, shows which methods pass or are blocked, measures speed and recommends the best one |
-| **Telegram Bot v2** | Works on both Kharej and Iran servers (via tunnel relay); native Bot API 10.1+ tables, semantic colored buttons, live `/start` network health table, Multi-Admin, Premium animated custom emojis with automatic fallback, interactive Add Quota, Backup/Restore, and direct HTTP 1-tap or HTTPS Mini App Web Panel access |
-| **One-click update** | Manage → Update now installs the latest release from the panel and shows the log |
-| **Persistent** | Every tunnel is a systemd unit, so it comes back after a reboot and is rebuilt cleanly on restart |
+## Changes in 2.2.0
 
-## Requirements
+- **QUIC DATAGRAM** carries TCP streams and unreliable UDP datagrams over pinned TLS 1.3. Choose Reno or BBR and test with a paired tunnel.
+- **Loss handling** adds optional adaptive FEC on supported methods and adjusts KCP ACK timing under load.
+- **Connection Test** reports upload and download separately. The panel distinguishes a running service from verified peer connectivity.
+
+[CHANGELOG.md](CHANGELOG.md#220)
+
+### Stream encryption
+
+Enable **Stream encryption** on both peers. TCP and its mux variant use pinned TLS 1.3. Protected WS/WSS use X25519 and ChaCha20-Poly1305 after HTTP Upgrade. WSS also retains outer TLS. Start with the listener (Iran in reverse mode, Kharej in direct mode) and import its setup link on the dialer. The link contains the tunnel token.
+
+Upgrade both ends of protected WS/WSS to 2.2.0 together. When moving a listener, restore its private `/etc/ctunnel/transport-identity.pem` with owner-only permissions before importing its JSON backup.
+
+### Built-in proxy
+
+On Kharej, open **Manage → Built-in Proxy** for SOCKS5 (TCP/UDP) or HTTP/CONNECT. New proxies listen on loopback. Select **Loopback and tunnel IPs** for TUN forwarding. Set credentials before opening a forwarded proxy port to other users. SOCKS5 UDP needs both TCP and UDP forwarded on the same port number at both ends.
+
+## Web panel
+
+In `sudo ctunnel`, open **Web Panel → Start**. Use the URL and login code printed by the menu. The initial panel serves HTTP. Use a trusted connection or configure HTTPS before entering the code over a public network.
+
+### Overview
+
+![Overview showing host metrics and traffic](assets/panel-overview.png)
+
+### Tunnels
+
+![Tunnels view showing individual tunnel status and controls](assets/panel-tunnels.png)
+
+## Offline installation
+
+On a connected device, download the bundle for the target server and transfer it there. Run the following in a new directory containing the archive. The example uses amd64. Replace the filename for ARM.
+
+[amd64](https://github.com/CIAUB/C-Tunnel/releases/latest/download/ctunnel-offline-amd64.zip) · [arm64](https://github.com/CIAUB/C-Tunnel/releases/latest/download/ctunnel-offline-arm64.zip) · [armv7](https://github.com/CIAUB/C-Tunnel/releases/latest/download/ctunnel-offline-armv7.zip)
+
+```bash
+unzip -q ctunnel-offline-amd64.zip &&
+  sudo bash ctunnel-offline/install.sh
+```
+
+The bundled installer verifies SHA256SUMS locally. If unzip is unavailable, extract the matching tar.gz release asset with tar. Install required system utilities before disconnecting the host.
+
+## Operator reference
+
+<details>
+<summary>Requirements</summary>
 
 - Linux with systemd: Ubuntu 20.04+, Debian 11+ or similar
 - `amd64`, `arm64` or `armv7` (32-bit ARM)
@@ -154,127 +88,10 @@ Every tunnel gets its own `10.77.N.0/30` subnet, network interface and UDP port,
 
 `install.sh` installs `iproute2`, `iptables` and `curl` if they are missing. WireGuard tunnels also need `wireguard-tools`.
 
-## Installation
-
-One command, on **both** servers:
-
-```bash
-sudo bash -c "$(curl -sL https://raw.githubusercontent.com/CIAUB/C-Tunnel/main/install.sh)"
-```
-
-The installer always installs the latest [release](https://github.com/CIAUB/C-Tunnel/releases/latest).
-It downloads the binaries for the server's architecture, the kernel helper and the systemd units,
-checks each file against the release's `SHA256SUMS`, and installs only if every hash matches.
-A corrupt or modified download stops the install and nothing is changed.
-
-```bash
-sudo ctunnel
-```
-
-To update, choose **Update** in the menu or run the install command again. Running tunnels are kept.
-Without a version, the installer selects the latest stable GitHub release. The following command requests `v2.2.0` explicitly.
-
-```bash
-sudo bash -c "$(curl -sL https://raw.githubusercontent.com/CIAUB/C-Tunnel/main/install.sh)" v2.2.0
-```
-
-To install C-Tunnel on a peer (Kharej) server **and** immediately connect a tunnel from a setup link in one command:
-
-```bash
-sudo bash -c "$(curl -sL https://raw.githubusercontent.com/CIAUB/C-Tunnel/main/install.sh)" -- --apply-link 'ctunnel://...'
-```
-
-`bash install.sh v2.2.0` and `CTUNNEL_VERSION=v2.2.0` are also supported. An explicit argument takes precedence over the environment variable. To create a deprecated legacy protocol that was removed from new tunnels, install `v2.0.1` explicitly.
-
-## Offline installation
-
-If your server cannot reach GitHub (or has restricted internet / `apt` access), you can install or update C-Tunnel **100% offline** on **all Linux servers** (Ubuntu, Debian, CentOS, AlmaLinux, Rocky, Fedora, Arch — including SELinux Enforcing).
-
-**1. Download the offline bundle** on your PC, phone, or any server with GitHub access:
-
-- **Recommended — x86_64 / Intel / AMD:** [Download `ctunnel-offline-amd64.zip`](https://github.com/CIAUB/C-Tunnel/releases/latest/download/ctunnel-offline-amd64.zip)
-- **Other architectures / formats:** [`arm64`](https://github.com/CIAUB/C-Tunnel/releases/latest/download/ctunnel-offline-arm64.zip) · [`armv7`](https://github.com/CIAUB/C-Tunnel/releases/latest/download/ctunnel-offline-armv7.zip) · [`amd64.tar.gz` (no `unzip`/`python3`)](https://github.com/CIAUB/C-Tunnel/releases/latest/download/ctunnel-offline-amd64.tar.gz) · [Universal all-arch `.zip`](https://github.com/CIAUB/C-Tunnel/releases/latest/download/ctunnel-offline.zip)
-
-**2. Upload the file to your server** (via `scp`, Termius, WinSCP, MobaXterm, or any SFTP client):
-
-```bash
-scp ctunnel-offline-amd64.zip root@SERVER_IP:/root/
-```
-
-**3. Run one command on the server** (from the folder where you uploaded the file):
-
-```bash
-rm -rf /tmp/ctunnel-offline && (unzip -qo ctunnel-offline-amd64.zip -d /tmp 2>/dev/null || python3 -m zipfile -e ctunnel-offline-amd64.zip /tmp) && sudo bash /tmp/ctunnel-offline/install.sh && rm -rf /tmp/ctunnel-offline
-```
-
-<details>
-<summary><b>More offline options</b> (<code>.tar.gz</code>, one-line <code>--apply-link</code>, already extracted, root without <code>sudo</code>)</summary>
-
-- **Using `ctunnel-offline-amd64.tar.gz`** (uses built-in `tar`, works even when `unzip` and `python3` are missing):
-  ```bash
-  rm -rf /tmp/ctunnel-offline && tar -xzf ctunnel-offline-amd64.tar.gz -C /tmp && sudo bash /tmp/ctunnel-offline/install.sh && rm -rf /tmp/ctunnel-offline
-  ```
-- **Offline install + immediately connect a tunnel (`--apply-link`):**
-  ```bash
-  rm -rf /tmp/ctunnel-offline && (unzip -qo ctunnel-offline-amd64.zip -d /tmp 2>/dev/null || python3 -m zipfile -e ctunnel-offline-amd64.zip /tmp) && sudo bash /tmp/ctunnel-offline/install.sh --apply-link 'ctunnel://...' && rm -rf /tmp/ctunnel-offline
-  ```
-- **If you already extracted the folder manually** (or logged in as `root` without `sudo`):
-  ```bash
-  bash ctunnel-offline/install.sh
-  ```
-- **Direct `--offline` flag** (accepts any `.zip`, `.tar.gz`, or directory):
-  ```bash
-  sudo bash install.sh --offline /root/ctunnel-offline-amd64.zip
-  ```
-
 </details>
 
-> **Zero network calls & full integrity:** `install.sh` automatically detects the offline bundle, verifies every file against `SHA256SUMS`, sets SELinux contexts if present, skips `apt-get` / GitHub completely, and preserves all existing tunnels on offline updates.
-
-## Quick start
-
-**1. Iran server**, once per kharej server:
-
-```text
-sudo ctunnel  →  1) Setup Iran
-  Method              gre        (dtls-1.3 if GRE is filtered)
-  Remote server IP    203.0.113.10
-  Forward ports       443
-```
-
-The menu prints a setup link:
-
-```text
-ctunnel://eyJuYW1lIjoidDEiLCJyb2xlIjoia2hhcmVqIiwibWV0aG9kIjoiZ3JlIi...
-```
-
-**2. Kharej server:**
-
-```text
-sudo ctunnel  →  2) Setup Kharej  →  paste the link
-```
-
-or in one command:
-
-```bash
-sudo ctunnel apply-link 'ctunnel://...'
-```
-
-**3. Check it:**
-
-```bash
-sudo ctunnel status
-```
-
-```text
- NAME      METHOD       ROLE   REMOTE           TUNNEL IP      PORT   STATE    RX / TX
- t1        gre          iran   203.0.113.10     10.77.1.1      0      up       1.2 GiB / 310.4 MiB
- t2        dtls-1.3     iran   203.0.113.11     10.77.2.1      24002  up       842.7 MiB / 95.1 MiB
-```
-
-To add another kharej server, repeat step 1 with its IP. It gets `10.77.2.0/30`, the next free port and its own forwarded ports.
-
-## Choosing a method
+<details>
+<summary>Choosing a method</summary>
 
 | Situation | Recommended |
 |---|---|
@@ -392,7 +209,10 @@ Previous release results on a simulated long path (500 Mbit/s, 100 ms round trip
 
 Choose **QUIC** in the CLI or panel, use the listener setup link, and allow UDP on the tunnel's network port. TCP forwards use QUIC streams and UDP forwards preserve datagram boundaries. The MTU check reports a recommended limit for the path. Packets that exceed the datagram budget are dropped. Both peers must agree on adaptive FEC and wire settings. The generic Connection Test uses unpaired probes, so test QUIC DATAGRAM with a configured tunnel.
 
-## All methods
+</details>
+
+<details>
+<summary>All methods</summary>
 
 <details>
 <summary><b>L3 kernel</b>: 16 methods</summary>
@@ -495,59 +315,10 @@ Choose **QUIC** in the CLI or panel, use the listener setup link, and allow UDP 
 
 </details>
 
-## Web panel
+</details>
 
-Open `sudo ctunnel` → **4) Web Panel** → **Start** and use the exact URL printed by the menu. Initial startup uses HTTP with a persisted random path:
-
-```text
-http://<server-ip>:6969/panel-<random-id>/
-```
-
-Log in with the code shown in the same menu. Five wrong codes block that IP for five minutes. The terminal menu can change the port or rotate the code; rotation logs out existing sessions.
-
-The panel has four sections in the dock — **Overview**, **Connection test**, **Tunnels** and **Manage** — and every screen has its own address (`#/tunnels`, `#/t/<name>/logs`, `#/health`…), so a screen can be bookmarked or reloaded.
-
-- **Tunnels**: each card shows its state, live rate and history, and has Start/Stop, Restart, Live log, Setup link, Edit and Delete.
-- **Live log**: the tunnel's journal, coloured by level, filterable, following new lines.
-- **Manage**: health check (the same checks as the CLI, with a fix for each problem), tunnel benchmark, auto restart, built-in proxy, Telegram alerts, kernel tuning, restart all, backup download and restore, panel settings, update check and Update now.
-- **Update now**: runs the installer for the latest release in a systemd unit of its own (`ctunnel-update`), so the update finishes even though it restarts the panel; the dialog follows `/var/log/ctunnel-update.log` until it reports the result.
-- **Tunnel benchmark**: download, upload, ping, jitter and loss of every running tunnel, measured through the tunnel one at a time, with the fastest marked. The other server answers through `ctunnel-agent` (C-Tunnel 1.0 or newer).
-- **Auto restart**: restart every tunnel every 1-48 hours, shown on a 24-hour dial with a countdown. It is the same schedule as **Manage → Auto Refresh** in the terminal menu.
-- **Built-in proxy**: configure SOCKS5 or HTTP, choose where it listens, and see the forward to create on the Iran server.
-- **Appearance**: Auto, Dark or Light, in Mono or one of six colours (Ocean, Emerald, Violet, Amber, Rose, Red), kept in the browser.
-- **Backup**: one JSON file with every tunnel's settings and secret token. Restore adds the tunnels a server does not have and starts them. Keep the file private.
-
-### Failover
-
-A tunnel can have a **backup method** (tunnel form, or a setup link from a server that has one). `ctunnel-agent` on both servers pings the other end through the tunnel. When it gets no answer for 45 seconds, both servers switch to the method the clock picks for that two-minute window, so they meet on the same method without contacting each other. At the top of every hour a tunnel on its backup tries its primary again, and goes back within a minute if the primary still does not answer. Both servers need roughly correct time (NTP). Editing a tunnel puts it back on its primary method; a stopped tunnel is never switched. The card and the health check show which method runs. A layer-4 tunnel takes a layer-4 backup, and counts as down when the Kharej server holds no connection to the Iran server.
-
-### Telegram alerts
-
-Only the Kharej servers send, since Telegram is filtered in Iran. In **Manage → Telegram alerts** give a bot token from @BotFather and the chat ID (send `/start` to the bot to learn it), then **Send test**. Alerts: tunnel down for 45 seconds and back up, failover switch, restart or update (with the reason), and a daily report of each tunnel's state and traffic at a chosen time. `ctunnel-agent` sends them and answers the bot, only in the configured chat: `/status`, `/report` and `/settings`, whose buttons turn each alert on or off as the panel does. Settings are in `/etc/ctunnel/telegram.json`; the token is never shown again in the panel. Several Kharej servers can send alerts through one bot, but Telegram lets only one of them read the bot's messages, so give each server its own bot if each should answer the buttons.
-
-### Built-in proxy through a tunnel
-
-On the Kharej server, open **Manage → Built-in Proxy** in the CLI or panel. Pick SOCKS5 for TCP and UDP or HTTP for HTTP and HTTPS via CONNECT. Choose a port, a listen scope, and optional credentials. The proxy uses its own login because the transport token authenticates tunnel peers.
-
-- **Loopback only** (`bind_scope: "loopback"`) is the default when setting up a new proxy. L4 port forwarding reaches the proxy at `127.0.0.1` on the Kharej server and works with protected TCP, WS and WSS.
-- **Loopback and tunnel IPs** (`bind_scope: "tunnel"`) also listens on the Kharej server's local tunnel addresses. Choose this scope for TUN tunnels where port forwarding targets a tunnel IP. Existing proxy configurations without `bind_scope` retain this scope.
-
-On the Iran server, forward the desired port to the proxy port and point the client at the Iran server. For SOCKS5 UDP, forward TCP and UDP with the same port number on both servers. For example, `10800` and `10800=10800` both map port 10800 on Iran to port 10800 on Kharej. If proxy login is disabled, any client that reaches the forwarded port can use the proxy.
-
-The node-local configuration lives in `/etc/ctunnel/proxy.json`. The control panel reports the listener state, protocol and scope, and indicates whether credentials are set.
-
-Traffic totals on the cards and in the CLI count from when the tunnel was created and survive restarts and reboots. New tunnels are named `ir-<port>` on Iran and `kh-<port>` on Kharej unless you give a name.
-
-To try the panel on a desktop without touching its network, run `go run ./cmd/ctunnel-local` (Windows, macOS or Linux) and open `http://127.0.0.1:6969/ctunnel-local/` with login code `ctunnel-test`. Its tunnels are simulated.
-
-In **Manage → Panel settings**, customize the base path and domain. Set the paths to a valid `fullchain.pem` and matching `privkey.pem`, or upload the pair over HTTPS/loopback. A valid pair enables HTTPS automatically after a graceful listener reload. Domain DNS must already point to the server, and the panel port must be reachable. A changed address or transport requires logging in again.
-
-**Connection test** accepts the peer's `ctunnel-test://` link, measures methods separately, and offers **Deploy Best Tunnel** for a successful measured result. Deployment creates this endpoint and returns a setup link to apply on the peer. Carrier-shape tests do not replace real kernel tunnel checks.
-
-Chromium generated these screenshots from the actual UI with synthetic data, including the sample update notice. See [mobile](docs/panel-mobile.png), [settings](docs/panel-settings.png), and [changes and upgrade notes](CHANGELOG.md).
-
-
-## Command line
+<details>
+<summary>Command line</summary>
 
 | Command | Description |
 |---|---|
@@ -555,7 +326,7 @@ Chromium generated these screenshots from the actual UI with synthetic data, inc
 | `ctunnel status` | Tunnels with state and traffic |
 | `ctunnel up\|restart\|down NAME` | Control one tunnel |
 | `ctunnel set-peer NAME NEW_IP` | Change peer IP in place (`-all OLD NEW` updates all matching tunnels) |
-| `ctunnel set-profile NAME eco\|turbo\|hyper` | Switch performance profile and restart |
+| `ctunnel set-profile NAME auto\|eco\|turbo\|hyper` | Switch performance profile and restart |
 | `ctunnel link NAME` | Setup link, one-line install command, and MikroTik commands for the other side |
 | `ctunnel apply-link 'ctunnel://…'` | Create and start a tunnel from a link |
 | `ctunnel conntest-server` | Iran side of the connection test, prints a link |
@@ -571,7 +342,10 @@ Chromium generated these screenshots from the actual UI with synthetic data, inc
 | `ctunnel catalog` | List all methods |
 | `ctunnel --version` | Show the version |
 
-## Files and services
+</details>
+
+<details>
+<summary>Files and services</summary>
 
 | Path | Purpose |
 |---|---|
@@ -596,7 +370,10 @@ Logs:
 journalctl -u ctunnel@t1 -u ctunnel-engine@t1 -n 50
 ```
 
-## Troubleshooting
+</details>
+
+<details>
+<summary>Troubleshooting</summary>
 
 | Symptom | Cause and fix |
 |---|---|
@@ -606,7 +383,10 @@ journalctl -u ctunnel@t1 -u ctunnel-engine@t1 -n 50
 | Forwarded port does not answer | The service on the kharej server must listen on `0.0.0.0` or on the tunnel IP. |
 | `sit` / `ip6ip6` cannot forward ports | These carry IPv6 only. Use `6to4` instead. |
 
-## Building from source
+</details>
+
+<details>
+<summary>Building from source</summary>
 
 ```bash
 git clone https://github.com/CIAUB/C-Tunnel.git
@@ -623,6 +403,8 @@ bash scripts/build-release.sh 2.2.0   # release assets and SHA256SUMS in dist/
 
 > The UDP-Crypt methods make packets look like DTLS, QUIC, RTP and the others to simple filters. They are not full implementations of those protocols.
 
+</details>
+
 ## License
 
 C-Tunnel is free software under [AGPL-3.0](LICENSE). See [NOTICE](NOTICE) for the attribution and trademark terms.
@@ -630,11 +412,10 @@ C-Tunnel is free software under [AGPL-3.0](LICENSE). See [NOTICE](NOTICE) for th
 The Manage menu (tunnels, status, health check, exit health, metrics, auto refresh, built-in proxy, file locations) is taken from BackPack:
 **Based on BackPack by Amin Mohammadi (AminMGMT)** — https://github.com/AminMGMT/BackPack
 
+Based on C-Tunnel by CIAUB
+
+https://github.com/CIAUB/C-Tunnel
+
 ## Community
 
-- News, releases and support: Telegram channel [@CiAUB_CH](https://t.me/CiAUB_CH)
-- Bugs and feature requests: [GitHub Issues](https://github.com/CIAUB/C-Tunnel/issues)
-
-<p align="center">
-  <img src="https://capsule-render.vercel.app/api?type=waving&color=8B0000&height=100&section=footer" alt="Footer" />
-</p>
+[Telegram](https://t.me/CiAUB_CH) · [GitHub Issues](https://github.com/CIAUB/C-Tunnel/issues) · [NOWPayments](https://nowpayments.io/embeds/donation-widget?api_key=8373139c-0aec-4e38-b34c-88dd005cfc1c)
