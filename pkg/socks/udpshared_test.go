@@ -1,6 +1,7 @@
 package socks
 
 import (
+	"bytes"
 	"context"
 	"encoding/binary"
 	"fmt"
@@ -10,7 +11,7 @@ import (
 	"time"
 )
 
-func udpEcho(t *testing.T) *net.UDPAddr {
+func udpEcho(t testing.TB) *net.UDPAddr {
 	t.Helper()
 	echo, err := net.ListenUDP("udp4", &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1)})
 	if err != nil {
@@ -31,7 +32,7 @@ func udpEcho(t *testing.T) *net.UDPAddr {
 }
 
 // sharedProxy is a SOCKS5 listener on 127.0.0.1 with its UDP on the same port.
-func sharedProxy(t *testing.T) int {
+func sharedProxy(t testing.TB) int {
 	t.Helper()
 	ln, err := net.Listen("tcp4", "127.0.0.1:0")
 	if err != nil {
@@ -52,7 +53,7 @@ func sharedProxy(t *testing.T) int {
 }
 
 // associate opens a control connection and returns it with the advertised relay.
-func associate(t *testing.T, port int) (net.Conn, *net.UDPAddr) {
+func associate(t testing.TB, port int) (net.Conn, *net.UDPAddr) {
 	t.Helper()
 	tc, err := net.Dial("tcp4", fmt.Sprintf("127.0.0.1:%d", port))
 	if err != nil {
@@ -158,5 +159,57 @@ func TestSharedUDPIgnoresStrangers(t *testing.T) {
 	defer stranger.Close()
 	if err := roundTrip(t, stranger, echo, "x"); err == nil {
 		t.Fatal("relayed for a sender without an association")
+	}
+}
+
+func BenchmarkSharedUDPRoundTrip(b *testing.B) {
+	echo := udpEcho(b)
+	port := sharedProxy(b)
+	ctrl, _ := associate(b, port)
+	defer ctrl.Close()
+	client, err := net.DialUDP("udp4", nil, &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1), Port: port})
+	if err != nil {
+		b.Fatal(err)
+	}
+	defer client.Close()
+	frame := wrap(echo, string(make([]byte, 160)))
+	reply := make([]byte, len(frame)+1)
+	b.SetBytes(160)
+	b.ReportAllocs()
+	for b.Loop() {
+		if _, err := client.Write(frame); err != nil {
+			b.Fatal(err)
+		}
+		if err := client.SetReadDeadline(time.Now().Add(2 * time.Second)); err != nil {
+			b.Fatal(err)
+		}
+		n, err := client.Read(reply)
+		if err != nil || !bytes.Equal(frame, reply[:n]) {
+			b.Fatalf("echo: %d bytes, %v", n, err)
+		}
+	}
+}
+
+func TestSharedUDPAlternatingDestinations(t *testing.T) {
+	first, second := udpEcho(t), udpEcho(t)
+	port := sharedProxy(t)
+	ctrl, _ := associate(t, port)
+	defer ctrl.Close()
+	client, err := net.DialUDP("udp4", nil, &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1), Port: port})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer client.Close()
+	for _, dst := range []*net.UDPAddr{first, first, second, first} {
+		frame := wrap(dst, "game-data")
+		if _, err := client.Write(frame); err != nil {
+			t.Fatal(err)
+		}
+		client.SetReadDeadline(time.Now().Add(2 * time.Second))
+		var reply [128]byte
+		n, err := client.Read(reply[:])
+		if err != nil || !bytes.Equal(reply[:n], frame) {
+			t.Fatalf("reply for %s: %x, %v", dst, reply[:n], err)
+		}
 	}
 }

@@ -155,14 +155,8 @@ func listenWS(cfg *Config, addr string) (listener, error) {
 			// Encrypted records carry up to 16 KiB plus framing. The
 			// higher limit also bounds coalesced WebSocket messages.
 			c.SetReadLimit(64 << 10)
-			w.queueSecure(newWSConn(c))
-			return
 		}
-		select {
-		case w.conns <- newWSConn(c):
-		case <-w.done:
-			c.Close()
-		}
+		w.enqueue(newWSConn(c))
 	})
 	w.srv = &http.Server{Handler: mux, ReadHeaderTimeout: handshakeTimeout, IdleTimeout: 60 * time.Second}
 	if cfg.StreamTLS {
@@ -218,7 +212,7 @@ func NewPendingHandshakeLimit() func(net.Conn) func() {
 	}
 }
 
-func (w *wsListener) queueSecure(c net.Conn) {
+func (w *wsListener) enqueue(c net.Conn) {
 	w.queueMu.Lock()
 	defer w.queueMu.Unlock()
 	select {
@@ -468,6 +462,13 @@ func (m *managedKCPConn) Close() error {
 		m.stop()
 	}
 	return m.Conn.Close()
+}
+
+func (m *managedKCPConn) abort() {
+	if m.stop != nil {
+		m.stop()
+	}
+	abortCarrier(m.Conn)
 }
 
 type udpMuxKCPConn struct {

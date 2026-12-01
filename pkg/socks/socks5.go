@@ -13,6 +13,7 @@ package socks
 import (
 	"context"
 	"encoding/binary"
+	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -87,6 +88,9 @@ func ServeListenerUDP(ctx context.Context, ln net.Listener, auth AuthFunc, udp *
 				return nil
 			default:
 			}
+			if errors.Is(err, net.ErrClosed) {
+				return err
+			}
 			if !backoff.Fail(ctx) {
 				return nil
 			}
@@ -134,7 +138,7 @@ func handle(ctx context.Context, conn net.Conn, auth AuthFunc, udp *SharedUDP) {
 
 	// Request.
 	head := make([]byte, 4)
-	if _, err := io.ReadFull(conn, head); err != nil || head[0] != ver5 {
+	if _, err := io.ReadFull(conn, head); err != nil || head[0] != ver5 || head[2] != 0 {
 		reply(conn, 0x07)
 		return
 	}
@@ -161,11 +165,18 @@ func handle(ctx context.Context, conn net.Conn, auth AuthFunc, udp *SharedUDP) {
 		stopRemote := context.AfterFunc(ctx, func() { _ = remote.Close() })
 		defer stopRemote()
 		reply(conn, repOK)
-		// Pipe both directions with no idle deadline.
+		// Clear the handshake deadline before relaying.
 		conn.SetDeadline(time.Time{})
-		pipe(conn, remote)
+		RelayTCP(conn, remote, conn)
 
 	case cmdUDP:
+		select {
+		case udpAssociations <- struct{}{}:
+			defer func() { <-udpAssociations }()
+		default:
+			reply(conn, 0x01)
+			return
+		}
 		// The client asked to relay UDP. Its address fields here name where it
 		// will send from (often 0.0.0.0:0 = "any"); we relay datagrams directly
 		// to their destinations, so this node is the UDP exit too.
@@ -183,7 +194,7 @@ func handle(ctx context.Context, conn net.Conn, auth AuthFunc, udp *SharedUDP) {
 
 func readAuth(conn net.Conn, auth AuthFunc) bool {
 	h := make([]byte, 2)
-	if _, err := io.ReadFull(conn, h); err != nil || h[0] != 0x01 {
+	if _, err := io.ReadFull(conn, h); err != nil || h[0] != 0x01 || h[1] == 0 {
 		return false
 	}
 	user := make([]byte, int(h[1]))
@@ -191,7 +202,7 @@ func readAuth(conn net.Conn, auth AuthFunc) bool {
 		return false
 	}
 	pl := make([]byte, 1)
-	if _, err := io.ReadFull(conn, pl); err != nil {
+	if _, err := io.ReadFull(conn, pl); err != nil || pl[0] == 0 {
 		return false
 	}
 	pass := make([]byte, int(pl[0]))
@@ -220,6 +231,9 @@ func readAddr(conn net.Conn, atyp byte) (string, error) {
 		if _, err := io.ReadFull(conn, l); err != nil {
 			return "", err
 		}
+		if l[0] == 0 {
+			return "", errors.New("empty SOCKS5 domain")
+		}
 		b := make([]byte, int(l[0]))
 		if _, err := io.ReadFull(conn, b); err != nil {
 			return "", err
@@ -240,28 +254,6 @@ func hasMethod(methods []byte, m byte) bool {
 		}
 	}
 	return false
-}
-
-// pipe copies data both ways. When one direction ends it half-closes the
-// other's write side (so buffered data flushes and the peer sees a clean EOF),
-// and only returns once BOTH directions are done — avoiding truncated responses.
-func pipe(a, b net.Conn) {
-	var wg sync.WaitGroup
-	wg.Add(2)
-	cp := func(dst, src net.Conn) {
-		defer wg.Done()
-		io.Copy(dst, src)
-		closeWrite(dst)
-	}
-	go cp(a, b)
-	go cp(b, a)
-	wg.Wait()
-}
-
-func closeWrite(c net.Conn) {
-	if cw, ok := c.(interface{ CloseWrite() error }); ok {
-		cw.CloseWrite()
-	}
 }
 
 // acceptBackoff pauses an accept loop that keeps failing (closed listener, EMFILE)

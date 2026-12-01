@@ -879,41 +879,32 @@ func (r *revCarrier) dialKharej() error {
 // flowHash returns a hash of the innermost IP flow in pkt so all packets of one inner
 // connection ride the same stream. It looks through the encapsulations the carrier
 // transports (IPIP, 6in4, GRE/GRETAP, VXLAN/Geneve over UDP) up to three levels deep.
-// Unparsable packets hash to 0, which keeps them ordered on stream 0.
+// An incomplete inner header keeps the hash of the last valid outer flow.
 func flowHash(pkt []byte) uint32 {
-	h := uint32(2166136261)
-	mix := func(b []byte) {
-		for _, x := range b {
-			h ^= uint32(x)
-			h *= 16777619
-		}
-	}
-	p := pkt
-	for depth := 0; depth < 4 && len(p) >= 20; depth++ {
-		var proto byte
-		var src, dst, rest []byte
+	var addrs, ports []byte
+	var proto byte
+scan:
+	for p, depth := pkt, 0; depth < 4 && len(p) >= 20; depth++ {
+		var rest []byte
 		switch p[0] >> 4 {
 		case 4:
 			ihl := int(p[0]&0x0f) * 4
 			if ihl < 20 || len(p) < ihl {
-				return h
+				break scan
 			}
-			proto, src, dst, rest = p[9], p[12:16], p[16:20], p[ihl:]
+			proto, addrs, rest = p[9], p[12:20], p[ihl:]
 			if binary.BigEndian.Uint16(p[6:8])&0x3fff != 0 { // all fragments, including MF on the first: no ports
 				rest = nil
 			}
 		case 6:
 			if len(p) < 40 {
-				return h
+				break scan
 			}
-			proto, src, dst, rest = p[6], p[8:24], p[24:40], p[40:]
+			proto, addrs, rest = p[6], p[8:40], p[40:]
 		default:
-			return h
+			break scan
 		}
-		h = 2166136261 // only the innermost level counts
-		mix(src)
-		mix(dst)
-		mix([]byte{proto})
+		ports = nil
 		switch proto {
 		case 4, 41: // IPIP, 6in4/IP6IP6
 			p = rest
@@ -923,9 +914,9 @@ func flowHash(pkt []byte) uint32 {
 			continue
 		case 6, 17, 132:
 			if len(rest) < 4 {
-				return h
+				break scan
 			}
-			mix(rest[:4])
+			ports = rest[:4]
 			if proto == 17 && len(rest) >= 8+8+14 {
 				port := binary.BigEndian.Uint16(rest[2:4])
 				if port == 4789 || port == 6081 || port == 8472 { // VXLAN / Geneve
@@ -934,7 +925,29 @@ func flowHash(pkt []byte) uint32 {
 				}
 			}
 		}
+		break
+	}
+	const prime = 16777619
+	h := uint32(2166136261)
+	if addrs == nil {
 		return h
+	}
+	// Both address families have a multiple of four address bytes. Unroll
+	// these short fixed-width fields to keep ordinary IPv4 packets cheap.
+	mix4 := func(h uint32, b []byte) uint32 {
+		_ = b[3]
+		h = (h ^ uint32(b[0])) * prime
+		h = (h ^ uint32(b[1])) * prime
+		h = (h ^ uint32(b[2])) * prime
+		return (h ^ uint32(b[3])) * prime
+	}
+	for len(addrs) >= 4 {
+		h = mix4(h, addrs)
+		addrs = addrs[4:]
+	}
+	h = (h ^ uint32(proto)) * prime
+	if ports != nil {
+		h = mix4(h, ports)
 	}
 	return h
 }

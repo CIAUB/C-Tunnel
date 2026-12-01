@@ -279,10 +279,18 @@ func (c *kcpConn) CloseWrite() error {
 func (c *kcpConn) Close() error {
 	c.closeOnce.Do(func() {
 		close(c.done)
-		_ = c.CloseWrite()
+		// Bound graceful shutdown even if a stalled writer still holds wmu.
 		s := c.UDPSession
-		_ = c.SetReadDeadline(time.Now())
 		time.AfterFunc(kcpLinger, func() { _ = s.Close() })
+		_ = c.CloseWrite()
+		_ = c.SetReadDeadline(time.Now())
 	})
 	return nil
+}
+
+// abort wakes a blocked writer before touching the framing lock. Closing the
+// session directly also bypasses the application-level FIN and linger.
+func (c *kcpConn) abort() {
+	_ = c.UDPSession.Close()
+	c.closeOnce.Do(func() { close(c.done) })
 }

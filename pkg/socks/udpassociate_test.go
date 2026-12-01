@@ -5,6 +5,7 @@ import (
 	"encoding/binary"
 	"io"
 	"net"
+	"strconv"
 	"testing"
 	"time"
 )
@@ -103,5 +104,43 @@ func TestUDPAssociateRoundTrip(t *testing.T) {
 	}
 	if got := string(rbuf[hdr:n]); got != string(payload) {
 		t.Fatalf("echoed data = %q, want %q", got, payload)
+	}
+}
+
+func TestUDPAssociationPinsControlPeerAndPort(t *testing.T) {
+	r := udpRelay{ctrlIP: net.IPv4(192, 0, 2, 1)}
+	owner := &net.UDPAddr{IP: r.ctrlIP, Port: 32000}
+	otherIP := &net.UDPAddr{IP: net.IPv4(192, 0, 2, 2), Port: owner.Port}
+	otherPort := &net.UDPAddr{IP: owner.IP, Port: owner.Port + 1}
+	if r.acceptClient(otherIP) || r.clientAddr() != nil {
+		t.Fatal("unexpected source acquired the association")
+	}
+	if !r.acceptClient(owner) || r.acceptClient(otherPort) || !r.acceptClient(owner) {
+		t.Fatal("association did not retain its control peer's endpoint")
+	}
+}
+
+func TestUDPRelayRejectsInvalidDestinationHeaders(t *testing.T) {
+	var d udpDestination
+	for _, header := range [][]byte{
+		{1, 0, 0, atypIPv4, 192, 0, 2, 1, 0, 53},
+		{0, 1, 0, atypIPv4, 192, 0, 2, 1, 0, 53},
+		{0, 0, 0, atypHost, 0, 0, 53},
+		{0, 0, 0, atypIPv4, 192, 0, 2, 1, 0, 0},
+	} {
+		if _, _, _, ok := d.parse(header); ok || d.header != nil {
+			t.Fatalf("accepted or cached invalid destination %x", header)
+		}
+	}
+}
+
+func TestUDPFullAssociationKeepsExistingFlows(t *testing.T) {
+	r := udpRelay{flows: map[string]*udpFlow{}}
+	for i := range maxUDPFlowsPerAssociation {
+		r.flows[strconv.Itoa(i)] = &udpFlow{}
+	}
+	r.forward("127.0.0.1:53", nil, nil)
+	if len(r.flows) != maxUDPFlowsPerAssociation || r.flows["127.0.0.1:53"] != nil {
+		t.Fatal("full association admitted another destination")
 	}
 }

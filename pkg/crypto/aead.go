@@ -115,9 +115,9 @@ func NewFastAEAD(secretHex, direction string) (*FastAEAD, error) {
 		padSalt: binary.BigEndian.Uint64(ivSalt[16:24]),
 	}
 	copy(f.nonceXor[:], ivSalt[:12])
-	// Sequence numbers start at the wall clock in nanoseconds plus a monotonic epoch
-	// bump, so a restarted sender (even within the same coarse clock tick) always moves
-	// forward: the receiver's replay window accepts it, and a nonce is never reused.
+	// Start above earlier senders under normal forward-moving clocks. This is
+	// not persistent across process restarts or clock/VM rollback. Concurrent
+	// sockets with the same sending key must share their transmit instance.
 	f.txSeq.Store(uint64(time.Now().UnixNano()) + seqEpoch.Add(1<<16))
 	return f, nil
 }

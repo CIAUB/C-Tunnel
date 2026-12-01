@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/binary"
 	"errors"
+	"hash/fnv"
 	"io"
 	"net"
 	"sync"
@@ -261,5 +262,49 @@ func TestIPv4FragmentsUseSameStreamHash(t *testing.T) {
 	binary.BigEndian.PutUint16(next[6:8], 1) // nonzero offset
 	if flowHash(first) != flowHash(next) {
 		t.Fatal("fragments of one datagram routed to different TCP streams")
+	}
+}
+
+func vxlanWrap(inner []byte) []byte {
+	udp := make([]byte, 8+8+14)
+	binary.BigEndian.PutUint16(udp[2:], 4789)
+	udp[8] = 8
+	binary.BigEndian.PutUint16(udp[28:], 0x0800)
+	return ipv4(17, [4]byte{192, 0, 2, 1}, [4]byte{192, 0, 2, 2}, append(udp, inner...))
+}
+
+func TestFlowHashNestedAndIncompletePackets(t *testing.T) {
+	inner := ipv4(6, [4]byte{10, 0, 0, 1}, [4]byte{10, 0, 0, 2}, tcpSeg(40000, 443))
+	for _, tc := range []struct {
+		p      []byte
+		fields []byte
+	}{
+		{nil, nil},
+		{vxlanWrap(greWrap(inner)), []byte{10, 0, 0, 1, 10, 0, 0, 2, 6, 0x9c, 0x40, 1, 0xbb}},
+		{vxlanWrap([]byte{0x42, 0, 0}), []byte{192, 0, 2, 1, 192, 0, 2, 2, 17, 0, 0, 0x12, 0xb5}},
+		{greWrap(make([]byte, 20)), []byte{172, 31, 1, 1, 172, 31, 1, 2, 47}},
+	} {
+		want := fnv.New32a()
+		want.Write(tc.fields)
+		if got := flowHash(tc.p); got != want.Sum32() {
+			t.Fatalf("flowHash(%x) = %x, want %x", tc.p, got, want.Sum32())
+		}
+	}
+}
+
+func BenchmarkL3FlowHash(b *testing.B) {
+	inner := ipv4(6, [4]byte{10, 0, 0, 1}, [4]byte{10, 0, 0, 2}, tcpSeg(40000, 443))
+	for _, tc := range []struct {
+		name string
+		p    []byte
+	}{
+		{"IPv4", inner}, {"GRE", greWrap(inner)}, {"VXLAN", vxlanWrap(inner)}, {"VXLAN-GRE", vxlanWrap(greWrap(inner))},
+	} {
+		b.Run(tc.name, func(b *testing.B) {
+			b.ReportAllocs()
+			for b.Loop() {
+				flowHash(tc.p)
+			}
+		})
 	}
 }

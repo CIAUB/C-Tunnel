@@ -323,3 +323,84 @@ func TestCarrierMeasuresDownloadWhenUploadFails(t *testing.T) {
 		t.Fatalf("one-way carrier returned download %g, upload %g, err %v", down, up, err)
 	}
 }
+
+func TestDownloadWaitsForReceiverCredit(t *testing.T) {
+	addr, stop, err := StartServer("127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer stop()
+	for _, legacy := range []bool{false, true} {
+		t.Run(fmt.Sprintf("legacy=%t", legacy), func(t *testing.T) {
+			c, err := net.Dial("tcp", addr)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer c.Close()
+			_ = c.SetDeadline(time.Now().Add(5 * time.Second))
+			payload := make([]byte, ctSpeedBlock)
+			reply := ctSpeedAck
+			if !legacy {
+				copy(payload, "CT-SPEED/D-WINDOW/1\n")
+				reply = "CT-SPEED/1 FC\n"
+			}
+			if _, err := c.Write(append([]byte(ctSpeedMagic+"D"), payload...)); err != nil {
+				t.Fatal(err)
+			}
+			buf := make([]byte, len(reply))
+			if _, err := io.ReadFull(c, buf); err != nil || string(buf) != reply {
+				t.Fatalf("download handshake = %q, %v", buf, err)
+			}
+			if _, err := c.Write([]byte{1}); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := io.CopyN(io.Discard, c, ctUploadInitial); err != nil {
+				t.Fatal(err)
+			}
+			if !legacy {
+				_ = c.SetReadDeadline(time.Now().Add(100 * time.Millisecond))
+				n, err := c.Read(buf)
+				var timeout net.Error
+				if n != 0 || !errors.As(err, &timeout) || !timeout.Timeout() {
+					t.Fatalf("download exceeded unacknowledged window: read %d, %v", n, err)
+				}
+				_ = c.SetReadDeadline(time.Now().Add(3 * time.Second))
+				var ack [8]byte
+				binary.BigEndian.PutUint64(ack[:], ctUploadInitial)
+				if _, err := c.Write(ack[:]); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if _, err := io.CopyN(io.Discard, c, ctSpeedBlock); err != nil {
+				t.Fatal(err)
+			}
+		})
+	}
+}
+
+func TestUploadContinuesWhenAnotherHandshakeStalls(t *testing.T) {
+	ln, err := net.Listen("tcp4", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ln.Close()
+	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
+	defer cancel()
+	go func() {
+		c, err := ln.Accept()
+		if err != nil {
+			return
+		}
+		go serveSpeedOrEcho(c)
+		stalled, err := ln.Accept()
+		if err != nil {
+			return
+		}
+		defer stalled.Close()
+		_, _ = io.Copy(io.Discard, stalled)
+	}()
+	mbps, err := MeasureDirectionNLive(ctx, ln.Addr().String(), 'U', 2, 0, 150*time.Millisecond, nil)
+	if err != nil || mbps <= 0 {
+		t.Fatalf("upload with one healthy stream = %g, %v", mbps, err)
+	}
+}

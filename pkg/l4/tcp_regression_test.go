@@ -212,7 +212,7 @@ func (d *deadlineSpyTCPConn) SetReadDeadline(t time.Time) error {
 	return d.TCPConn.SetReadDeadline(t)
 }
 
-func tcpPair(t *testing.T) (*net.TCPConn, *net.TCPConn) {
+func tcpPair(t testing.TB) (*net.TCPConn, *net.TCPConn) {
 	t.Helper()
 	ln, err := net.Listen("tcp4", "127.0.0.1:0")
 	if err != nil {
@@ -254,7 +254,7 @@ func TestPipeHalfCloseSetsPeerDeadline(t *testing.T) {
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		pipe(sa, sb, &ab, &ba, nil, nil, false)
+		pipe(t.Context(), sa, sb, &ab, &ba, nil, nil, false)
 	}()
 
 	// Half-close aClient so aPipe->bPipe hits EOF and sends FIN to bServer,

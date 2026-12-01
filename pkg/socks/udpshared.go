@@ -3,6 +3,8 @@ package socks
 import (
 	"io"
 	"net"
+	"net/netip"
+	"slices"
 	"sync"
 )
 
@@ -25,7 +27,7 @@ type SharedUDP struct {
 
 	mu       sync.Mutex
 	pending  []*udpRelay
-	byClient map[string]*udpRelay
+	byClient map[netip.AddrPort]*udpRelay
 }
 
 // NewSharedUDP takes over conn; Serve reads it until it is closed.
@@ -33,42 +35,42 @@ func NewSharedUDP(conn *net.UDPConn) *SharedUDP {
 	return &SharedUDP{
 		conn:     conn,
 		port:     conn.LocalAddr().(*net.UDPAddr).Port,
-		byClient: map[string]*udpRelay{},
+		byClient: map[netip.AddrPort]*udpRelay{},
 	}
 }
 
 // Serve dispatches datagrams to their associations until the socket closes.
 func (s *SharedUDP) Serve() {
 	buf := make([]byte, 64*1024)
+	var destination udpDestination
 	for {
-		n, from, err := s.conn.ReadFromUDP(buf)
+		n, from, err := s.conn.ReadFromUDPAddrPort(buf)
 		if err != nil {
 			return
 		}
-		r := s.relayFor(from)
-		if r == nil {
-			continue // no association for this sender: not an open reflector
-		}
-		host, port, data, hdr, ok := parseUDPDatagram(buf[:n])
+		dst, data, hdr, ok := destination.parse(buf[:n])
 		if !ok {
 			continue
 		}
-		r.forward(net.JoinHostPort(host, itoa(port)), data, hdr)
+		r := s.relayFor(from)
+		if r == nil {
+			continue // no association for this sender
+		}
+		r.forward(dst, data, hdr)
 	}
 }
 
-func (s *SharedUDP) relayFor(from *net.UDPAddr) *udpRelay {
-	key := from.String()
+func (s *SharedUDP) relayFor(from netip.AddrPort) *udpRelay {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if r := s.byClient[key]; r != nil {
+	if r := s.byClient[from]; r != nil {
 		return r
 	}
 	for i, r := range s.pending {
-		if r.ctrlIP.Equal(from.IP) {
-			s.pending = append(s.pending[:i], s.pending[i+1:]...)
-			r.setClient(from)
-			s.byClient[key] = r
+		if r.ctrlIP.Equal(net.IP(from.Addr().AsSlice())) {
+			s.pending = slices.Delete(s.pending, i, i+1)
+			r.setClient(net.UDPAddrFromAddrPort(from))
+			s.byClient[from] = r
 			return r
 		}
 	}
@@ -97,7 +99,7 @@ func (s *SharedUDP) forget(r *udpRelay) {
 	s.mu.Lock()
 	for i, p := range s.pending {
 		if p == r {
-			s.pending = append(s.pending[:i], s.pending[i+1:]...)
+			s.pending = slices.Delete(s.pending, i, i+1)
 			break
 		}
 	}

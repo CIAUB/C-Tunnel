@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/binary"
+	"math/bits"
 )
 
 // TUN offload. With IFF_VNET_HDR and TUNSETOFFLOAD the kernel hands the engine
@@ -62,6 +63,18 @@ func (h vnetHdr) put(b []byte) {
 
 // csumAdd adds b to a ones'-complement sum of big-endian 16-bit words.
 func csumAdd(sum uint64, b []byte) uint64 {
+	// A carry out of bit 63 wraps to bit 0 in one's-complement arithmetic.
+	// Summing four words per iteration amortizes the loop and endian loads.
+	for len(b) >= 32 {
+		var carry uint64
+		sum, carry = bits.Add64(sum, binary.BigEndian.Uint64(b), 0)
+		sum, carry = bits.Add64(sum, binary.BigEndian.Uint64(b[8:]), carry)
+		sum, carry = bits.Add64(sum, binary.BigEndian.Uint64(b[16:]), carry)
+		sum, carry = bits.Add64(sum, binary.BigEndian.Uint64(b[24:]), carry)
+		sum += carry
+		b = b[32:]
+	}
+	sum = (sum >> 32) + uint64(uint32(sum))
 	for len(b) >= 8 {
 		v := binary.BigEndian.Uint64(b)
 		sum += v >> 32

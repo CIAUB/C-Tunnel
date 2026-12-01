@@ -129,11 +129,8 @@ func (c *Config) acceptCarrier(ctx context.Context, raw net.Conn, guard *PeerGua
 	if c.tuning().busyPoll {
 		applyBusyPoll(raw)
 	}
-	var stop func() bool
-	if c.StreamTLS {
-		stop = context.AfterFunc(ctx, func() { _ = carrierSocket(raw).Close() })
-		defer stop()
-	}
+	stop := context.AfterFunc(ctx, func() { abortCarrier(raw) })
+	defer stop()
 	if qc, ok := raw.(*quicControlConn); ok {
 		controlCtx, cancel := context.WithTimeout(ctx, handshakeTimeout)
 		err := qc.acceptControl(controlCtx)
@@ -147,7 +144,7 @@ func (c *Config) acceptCarrier(ctx context.Context, raw net.Conn, guard *PeerGua
 		return raw, [runIDLen]byte{}, nil, err
 	}
 	runID, auth, err := serverHandshakeAuth(conn, c.Token, c.Transport, guard, c.StreamTLS)
-	if err == nil && c.StreamTLS {
+	if err == nil {
 		err = ctx.Err()
 	}
 	return conn, runID, auth, err
@@ -160,6 +157,16 @@ func (c *Config) frameMuxTCP(conn net.Conn, kind byte) net.Conn {
 		return streamtls.Frame(conn)
 	}
 	return conn
+}
+
+// Cancel the underlying transport without waiting for a graceful FIN.
+func abortCarrier(conn net.Conn) {
+	raw := carrierSocket(conn)
+	if c, ok := raw.(interface{ abort() }); ok {
+		c.abort()
+		return
+	}
+	_ = raw.Close()
 }
 
 func carrierSocket(conn net.Conn) net.Conn {

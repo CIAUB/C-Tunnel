@@ -107,6 +107,21 @@ func tunnel(t *testing.T, transport, kharejToken string, target int) (int, *Stat
 	clientDone := make(chan struct{})
 	go func() { defer close(clientDone); _ = Run(ctx, kharej, nil) }()
 	t.Cleanup(func() { cancel(); <-clientDone })
+	if kharejToken == iran.Token {
+		tick := time.NewTicker(20 * time.Millisecond)
+		defer tick.Stop()
+		timeout := time.NewTimer(2 * handshakeTimeout)
+		defer timeout.Stop()
+		for st.Links.Load() == 0 {
+			select {
+			case <-tick.C:
+			case <-clientDone:
+				t.Fatal("client stopped before peer authentication")
+			case <-timeout.C:
+				t.Fatal("no authenticated carrier became available")
+			}
+		}
+	}
 	return fwd, st
 }
 
@@ -119,13 +134,26 @@ func roundTrip(t *testing.T, port int, size int, halfClose bool) {
 		t.Fatal(err)
 	}
 	defer c.Close()
-	_ = c.SetDeadline(time.Now().Add(20 * time.Second))
+	// This checks exact byte delivery, including on a busy race build.
+	// A slow stream making progress has a different failure mode from a stall.
+	const idle = 20 * time.Second
+	end := time.Now().Add(time.Minute)
+	_ = c.SetWriteDeadline(end)
 	data := make([]byte, size)
 	rand.Read(data)
 	go func() { _, _ = c.Write(data) }()
 	got := make([]byte, size)
-	if _, err := io.ReadFull(c, got); err != nil {
-		t.Fatalf("TCP echo: %v", err)
+	for received := 0; received < len(got); {
+		deadline := time.Now().Add(idle)
+		if end.Before(deadline) {
+			deadline = end
+		}
+		_ = c.SetReadDeadline(deadline)
+		n, err := c.Read(got[received:])
+		received += n
+		if err != nil && received < len(got) {
+			t.Fatalf("TCP echo after %d/%d bytes: %v", received, len(got), err)
+		}
 	}
 	if !bytes.Equal(got, data) {
 		t.Fatal("TCP echo changed the data")

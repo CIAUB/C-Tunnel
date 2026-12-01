@@ -136,3 +136,15 @@ func TestProxyCancellationClosesIdlePeers(t *testing.T) {
 		})
 	}
 }
+
+func BenchmarkHTTPProxyAuth(b *testing.B) {
+	req := httptest.NewRequest(http.MethodConnect, "http://example.test:443", nil)
+	req.Header.Set("Proxy-Authorization", "Basic dXNlcjpwYXNzOndvcmQ=")
+	p := httpProxy{auth: func(user, password string) bool { return user == "user" && password == "pass:word" }}
+	b.ReportAllocs()
+	for b.Loop() {
+		if !p.authorized(req) {
+			b.Fatal("valid credentials rejected")
+		}
+	}
+}

@@ -1382,26 +1382,9 @@ func RunOnly(ctx context.Context, l Link, progress Progress, only []string) ([]R
 			return nil, ctx.Err()
 		}
 	}
-	if udpOpen && anyProbeWanted {
-		// Poll Iran early so clean links don't sit idle for the full replyWait.
-		waitEnd := time.Now().Add(replyWait)
-		var firstIdx = -1
-		for i := range s.ps {
-			if usable(i) && wanted(s.ps[i].method) {
-				firstIdx = i
-				break
-			}
-		}
-		for firstIdx >= 0 && time.Now().Before(waitEnd) {
-			if !sleep(ctx, 80*time.Millisecond) {
-				return nil, ctx.Err()
-			}
-			v, ok := s.control(ctx, ctlPingRead, firstIdx, 0)
-			if ok && int(uint64(v)>>56) >= Probes {
-				break
-			}
-		}
-	}
+	// Give all DIRECT methods the same return window, including those whose
+	// last pong follows a faster method. Each still gets its final control read.
+	pingDeadline := time.Now().Add(replyWait)
 	for i := range s.ps {
 		if !udpOpen || !anyProbeWanted {
 			break
@@ -1409,7 +1392,7 @@ func RunOnly(ctx context.Context, l Link, progress Progress, only []string) ([]R
 		if !usable(i) || !wanted(s.ps[i].method) {
 			continue
 		}
-		v, _ := s.control(ctx, ctlPingRead, i, 0)
+		v := s.directPingResult(ctx, i, pingDeadline)
 		got := int(uint64(v) >> 56)
 		avg := float64(uint64(v)>>28&(1<<28-1)) / 1000
 		jit := float64(uint64(v)&(1<<28-1)) / 1000
@@ -1849,6 +1832,25 @@ func (s *session) control(ctx context.Context, cmd byte, idx int, dur time.Durat
 	var nonce [4]byte
 	_, _ = rand.Read(nonce[:])
 	return s.controlMsg(ctx, cmd, idx, uint16(dur/time.Millisecond), nonce, nil)
+}
+
+func (s *session) directPingResult(ctx context.Context, idx int, until time.Time) int64 {
+	v, _ := s.control(ctx, ctlPingRead, idx, 0)
+	if int(uint64(v)>>56) == Probes || !time.Now().Before(until) {
+		return v
+	}
+	wait, cancel := context.WithDeadline(ctx, until)
+	defer cancel()
+	for sleep(wait, 40*time.Millisecond) {
+		next, ok := s.control(wait, ctlPingRead, idx, 0)
+		if ok {
+			v = next
+			if int(uint64(v)>>56) == Probes {
+				break
+			}
+		}
+	}
+	return v
 }
 
 // controlMsg sends one control message with an optional payload and waits for the

@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"io"
 	"net"
+	"net/netip"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -120,6 +121,8 @@ func Run(ctx context.Context, cfg Config, st *Stats) error {
 	if st == nil {
 		st = &Stats{}
 	}
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
 	if cfg.Role == "iran" {
 		return (&server{cfg: &cfg, st: st, limDown: newRateLimiter(cfg.RateMbps), limUp: newRateLimiter(cfg.RateMbps)}).run(ctx)
 	}
@@ -584,9 +587,7 @@ func (s *server) keepPool(ctx context.Context) {
 	for {
 		select {
 		case <-ctx.Done():
-			for _, pc := range s.pool.takeAll() {
-				_ = pc.c.Close()
-			}
+			s.pool.close()
 			return
 		case <-t.C:
 		}
@@ -755,7 +756,7 @@ func (s *server) serveTCP(ctx context.Context, ln net.Listener, target int) {
 				u.Close()
 				return
 			}
-			s.carry(func() { pipe(u, st, &s.st.Down, &s.st.Up, s.limDown, s.limUp, s.cfg.StreamTLS) })
+			s.carry(func() { pipe(ctx, u, st, &s.st.Down, &s.st.Up, s.limDown, s.limUp, s.cfg.StreamTLS) })
 		}()
 	}
 }
@@ -769,6 +770,12 @@ type udpFlow struct {
 func (f *udpFlow) close() {
 	f.q.close()
 	_ = f.st.Close()
+}
+
+// abort releases an expired or canceled flow even when its carrier writer is blocked.
+func (f *udpFlow) abort() {
+	f.q.close()
+	abortCarrier(f.st)
 }
 
 func (f *udpFlow) runWriter(st *Stats) {
@@ -789,27 +796,40 @@ func (f *udpFlow) runWriter(st *Stats) {
 }
 
 func (s *server) serveUDP(ctx context.Context, pc *net.UDPConn, target int) {
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
 	var mu sync.Mutex
-	flows := map[string]*udpFlow{}
-	pending := map[string]bool{}
+	flows := map[netip.AddrPort]*udpFlow{}
+	pending := map[netip.AddrPort]bool{}
 	go func() {
 		t := time.NewTicker(30 * time.Second)
 		defer t.Stop()
 		for {
 			select {
 			case <-ctx.Done():
+				mu.Lock()
+				active := flows
+				flows = nil
+				mu.Unlock()
+				for _, f := range active {
+					f.abort()
+				}
 				return
 			case <-t.C:
 			}
 			cut := time.Now().Add(-udpIdle).UnixNano()
+			var expired []*udpFlow
 			mu.Lock()
 			for k, f := range flows {
 				if f.last.Load() < cut {
-					f.close()
 					delete(flows, k)
+					expired = append(expired, f)
 				}
 			}
 			mu.Unlock()
+			for _, f := range expired {
+				f.abort()
+			}
 		}
 	}()
 	buf := make([]byte, 65535)
@@ -821,33 +841,37 @@ func (s *server) serveUDP(ctx context.Context, pc *net.UDPConn, target int) {
 			}
 			continue
 		}
-		key := addr.String()
+		var evicted *udpFlow
 		mu.Lock()
-		f := flows[key]
-		if f == nil && !pending[key] {
+		f := flows[addr]
+		if f == nil && !pending[addr] {
 			if len(flows)+len(pending) >= maxUDPFlows {
-				evictOldestFlow(flows)
-				if len(flows)+len(pending) >= maxUDPFlows {
+				evicted = takeOldestFlow(flows)
+				if evicted == nil {
 					mu.Unlock()
 					continue
 				}
 			}
-			pending[key] = true
+			pending[addr] = true
 			first := append([]byte(nil), buf[:n]...)
 			go func() {
 				st, err := s.stream(ctx, kindUDP, target)
 				mu.Lock()
-				delete(pending, key)
+				delete(pending, addr)
 				if err != nil {
 					mu.Unlock()
 					return
 				}
+				if ctx.Err() != nil {
+					mu.Unlock()
+					abortCarrier(st)
+					return
+				}
 				f := &udpFlow{st: st, q: newDatagramBatch(s.cfg.tuning().udpQueue)}
-				f.last.Store(time.Now().UnixNano())
-				flows[key] = f
+				f.send(first)
+				flows[addr] = f
 				mu.Unlock()
 				go f.runWriter(s.st)
-				f.send(first)
 				s.carry(func() {
 					bp := dgramBufs.Get().(*[]byte)
 					defer dgramBufs.Put(bp)
@@ -864,21 +888,24 @@ func (s *server) serveUDP(ctx context.Context, pc *net.UDPConn, target int) {
 					f.close()
 				})
 				mu.Lock()
-				if flows[key] == f {
-					delete(flows, key)
+				if flows[addr] == f {
+					delete(flows, addr)
 				}
 				mu.Unlock()
 			}()
 		}
 		mu.Unlock()
+		if evicted != nil {
+			evicted.abort()
+		}
 		if f != nil {
 			f.send(buf[:n])
 		}
 	}
 }
 
-func evictOldestFlow(flows map[string]*udpFlow) {
-	var oldestKey string
+func takeOldestFlow(flows map[netip.AddrPort]*udpFlow) *udpFlow {
+	var oldestKey netip.AddrPort
 	var oldestTime int64 = 1<<63 - 1
 	for k, f := range flows {
 		if t := f.last.Load(); t < oldestTime {
@@ -886,10 +913,9 @@ func evictOldestFlow(flows map[string]*udpFlow) {
 			oldestKey = k
 		}
 	}
-	if oldestKey != "" {
-		flows[oldestKey].close()
-		delete(flows, oldestKey)
-	}
+	oldest := flows[oldestKey]
+	delete(flows, oldestKey)
+	return oldest
 }
 
 func (f *udpFlow) send(p []byte) {
@@ -898,14 +924,15 @@ func (f *udpFlow) send(p []byte) {
 }
 
 type connStack struct {
-	mu    sync.Mutex
-	items []pooledConn
+	mu     sync.Mutex
+	closed bool
+	items  []pooledConn
 }
 
 func (cs *connStack) push(pc pooledConn) bool {
 	cs.mu.Lock()
 	defer cs.mu.Unlock()
-	if len(cs.items) >= maxPool {
+	if cs.closed || len(cs.items) >= maxPool {
 		return false
 	}
 	cs.items = append(cs.items, pc)
@@ -920,6 +947,7 @@ func (cs *connStack) pop() (pooledConn, bool) {
 		return pooledConn{}, false
 	}
 	pc := cs.items[n-1]
+	cs.items[n-1] = pooledConn{}
 	cs.items = cs.items[:n-1]
 	return pc, true
 }
@@ -930,12 +958,15 @@ func (cs *connStack) len() int {
 	return len(cs.items)
 }
 
-func (cs *connStack) takeAll() []pooledConn {
+func (cs *connStack) close() {
 	cs.mu.Lock()
-	defer cs.mu.Unlock()
+	cs.closed = true
 	out := cs.items
 	cs.items = nil
-	return out
+	cs.mu.Unlock()
+	for _, pc := range out {
+		abortCarrier(pc.c)
+	}
 }
 
 // popOldestDue removes and returns up to limit oldest connections whose
@@ -955,31 +986,34 @@ func (cs *connStack) popOldestDue(gen uint64, limit int) []pooledConn {
 			kept = append(kept, pc)
 		}
 	}
+	clear(cs.items[len(kept):])
 	cs.items = kept
 	return out
 }
 
 func (cs *connStack) putUnder(pcs []pooledConn) {
-	cs.mu.Lock()
-	defer cs.mu.Unlock()
 	if len(pcs) == 0 {
 		return
 	}
-	combined := make([]pooledConn, 0, len(pcs)+len(cs.items))
-	combined = append(combined, pcs...)
-	combined = append(combined, cs.items...)
-	if len(combined) > maxPool {
-		for _, extra := range combined[:len(combined)-maxPool] {
-			_ = extra.c.Close()
-		}
-		combined = combined[len(combined)-maxPool:]
+	cs.mu.Lock()
+	// Older entries go below freshly accepted connections. Release overflow
+	// outside the pool lock so a closing carrier cannot stall other streams.
+	discard := pcs
+	if !cs.closed {
+		n := max(0, len(pcs)+len(cs.items)-maxPool)
+		discard = pcs[:n]
+		combined := make([]pooledConn, 0, len(pcs)-n+len(cs.items))
+		combined = append(combined, pcs[n:]...)
+		cs.items = append(combined, cs.items...)
 	}
-	cs.items = combined
+	cs.mu.Unlock()
+	for _, pc := range discard {
+		abortCarrier(pc.c)
+	}
 }
 
 func (cs *connStack) dropExcept(runID [runIDLen]byte) int {
 	cs.mu.Lock()
-	defer cs.mu.Unlock()
 	var zero [runIDLen]byte
 	kept := cs.items[:0]
 	var dropped []net.Conn
@@ -990,9 +1024,11 @@ func (cs *connStack) dropExcept(runID [runIDLen]byte) int {
 			kept = append(kept, pc)
 		}
 	}
+	clear(cs.items[len(kept):])
 	cs.items = kept
+	cs.mu.Unlock()
 	for _, c := range dropped {
-		_ = c.Close()
+		abortCarrier(c)
 	}
 	return len(dropped)
 }
@@ -1034,7 +1070,7 @@ func (s *server) serveLocal(ctx context.Context, ln net.Listener) {
 				u.Close()
 				return
 			}
-			s.carry(func() { pipe(u, st, &s.st.Down, &s.st.Up, s.limDown, s.limUp, s.cfg.StreamTLS) })
+			s.carry(func() { pipe(ctx, u, st, &s.st.Down, &s.st.Up, s.limDown, s.limUp, s.cfg.StreamTLS) })
 		}()
 	}
 }

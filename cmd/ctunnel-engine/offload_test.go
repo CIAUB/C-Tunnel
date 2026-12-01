@@ -9,7 +9,7 @@ import (
 
 // tsoPacket builds a TCP super-packet as the kernel hands it over with TSO:
 // partial TCP checksum, total length of the whole packet.
-func tsoPacket(t *testing.T, v6 bool, payload []byte, flags byte, seq uint32) ([]byte, vnetHdr) {
+func tsoPacket(t testing.TB, v6 bool, payload []byte, flags byte, seq uint32) ([]byte, vnetHdr) {
 	t.Helper()
 	iphlen := 20
 	if v6 {
@@ -197,5 +197,38 @@ func TestCoalesceKeepsOrderAndGaps(t *testing.T) {
 	}
 	if len(order) != 5 {
 		t.Fatalf("%d packets out, want 5", len(order))
+	}
+}
+
+func TestOffloadChecksumAgainstReference(t *testing.T) {
+	data := make([]byte, 65537)
+	rand.New(rand.NewSource(42)).Read(data)
+	for _, n := range []int{0, 1, 2, 3, 7, 8, 15, 16, 31, 32, 33, 63, 64, 65, 1349, 1500, 65535} {
+		for _, offset := range []int{0, 1} {
+			p := data[offset : offset+n]
+			var want uint64 = 0x1cafe
+			for i, b := range p {
+				if i%2 == 0 {
+					want += uint64(b) << 8
+				} else {
+					want += uint64(b)
+				}
+			}
+			if got := csumFold(csumAdd(0x1cafe, p)); got != csumFold(want) {
+				t.Fatalf("size %d offset %d: checksum %x, want %x", n, offset, got, csumFold(want))
+			}
+		}
+	}
+}
+
+func BenchmarkTUNSegment(b *testing.B) {
+	p, h := tsoPacket(b, false, make([]byte, 60<<10), tcpACK, 1)
+	scratch := make([]byte, batchPacket)
+	b.SetBytes(int64(len(p)))
+	b.ReportAllocs()
+	for b.Loop() {
+		if !segment(p, h, scratch, func([]byte) {}) {
+			b.Fatal("segment refused packet")
+		}
 	}
 }

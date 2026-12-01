@@ -4,6 +4,7 @@
 package socks
 
 import (
+	"bytes"
 	"encoding/binary"
 	"io"
 	"net"
@@ -31,13 +32,26 @@ import (
 // client avoids anyway.
 
 // udpIdle is how long an idle outbound flow is kept before being reclaimed.
-const udpIdle = 60 * time.Second
+const (
+	udpIdle                   = 60 * time.Second
+	maxUDPFlowsPerAssociation = 128
+)
+
+// Each association owns a TCP control connection. Each outbound flow owns
+// another socket, a reply goroutine and a 64 KiB buffer until it expires.
+var udpAssociations = make(chan struct{}, 256)
+var udpOutboundFlows = make(chan struct{}, 512)
 
 // handleUDPAssociate opens a relay socket, tells the client where to send, and
 // relays until the control connection (conn) closes.
 func handleUDPAssociate(conn net.Conn) {
 	// Bind the relay on the same IP the control connection arrived on (loopback
 	// for the built-in proxy), port chosen by the kernel.
+	peer, ok := conn.RemoteAddr().(*net.TCPAddr)
+	if !ok || len(peer.IP) == 0 {
+		reply(conn, 0x01)
+		return
+	}
 	localIP := net.IPv4zero
 	if la, ok := conn.LocalAddr().(*net.TCPAddr); ok {
 		localIP = la.IP
@@ -62,7 +76,7 @@ func handleUDPAssociate(conn net.Conn) {
 		relay.Close()
 	}()
 
-	r := &udpRelay{relay: relay, flows: map[string]*udpFlow{}}
+	r := &udpRelay{relay: relay, ctrlIP: peer.IP, flows: map[string]*udpFlow{}}
 	defer r.closeAll()
 	r.serve()
 }
@@ -87,10 +101,11 @@ func udpBindReply(a *net.UDPAddr) []byte {
 type udpRelay struct {
 	relay  *net.UDPConn
 	client *net.UDPAddr // learned from the first datagram; guarded by mu
-	ctrlIP net.IP       // where the control connection came from (SharedUDP)
+	ctrlIP net.IP       // where the control connection came from
 
-	mu    sync.Mutex
-	flows map[string]*udpFlow // keyed by destination
+	mu     sync.Mutex
+	flows  map[string]*udpFlow // keyed by destination
+	closed bool                // control connection has ended
 }
 
 type udpFlow struct {
@@ -100,23 +115,17 @@ type udpFlow struct {
 
 func (r *udpRelay) serve() {
 	buf := make([]byte, 64*1024)
+	var destination udpDestination
 	for {
 		n, from, err := r.relay.ReadFromUDP(buf)
 		if err != nil {
 			return
 		}
-		// The first sender is taken to be the client; datagrams from anyone else
-		// are ignored, so the relay cannot be used as an open reflector.
-		if c := r.clientAddr(); c == nil {
-			r.setClient(from)
-		} else if from.Port != c.Port || !from.IP.Equal(c.IP) {
+		dst, data, hdr, ok := destination.parse(buf[:n])
+		if !ok || !r.acceptClient(from) {
 			continue
 		}
-		host, port, data, hdr, ok := parseUDPDatagram(buf[:n])
-		if !ok {
-			continue
-		}
-		r.forward(net.JoinHostPort(host, strconv.Itoa(port)), data, hdr)
+		r.forward(dst, data, hdr)
 	}
 }
 
@@ -125,19 +134,36 @@ func (r *udpRelay) serve() {
 func (r *udpRelay) forward(dst string, data, header []byte) {
 	r.mu.Lock()
 	f := r.flows[dst]
+	if r.closed || (f == nil && len(r.flows) >= maxUDPFlowsPerAssociation) {
+		r.mu.Unlock()
+		return
+	}
 	r.mu.Unlock()
 
 	if f == nil {
+		select {
+		case udpOutboundFlows <- struct{}{}:
+		default:
+			return
+		}
 		raddr, err := net.ResolveUDPAddr("udp", dst)
 		if err != nil || !Target(raddr.IP) {
+			<-udpOutboundFlows
 			return // unresolvable, or refused: see policy.go
 		}
 		out, err := net.DialUDP("udp", nil, raddr)
 		if err != nil {
+			<-udpOutboundFlows
 			return
 		}
-		f = &udpFlow{out: out, header: header}
+		f = &udpFlow{out: out, header: bytes.Clone(header)}
 		r.mu.Lock()
+		if r.closed {
+			r.mu.Unlock()
+			out.Close()
+			<-udpOutboundFlows
+			return
+		}
 		r.flows[dst] = f
 		r.mu.Unlock()
 		go r.pumpReplies(dst, f)
@@ -157,6 +183,7 @@ func (r *udpRelay) pumpReplies(dst string, f *udpFlow) {
 		delete(r.flows, dst)
 		r.mu.Unlock()
 		f.out.Close()
+		<-udpOutboundFlows
 	}()
 
 	buf := make([]byte, 64*1024)
@@ -183,6 +210,20 @@ func (r *udpRelay) clientAddr() *net.UDPAddr {
 	return r.client
 }
 
+// A dedicated relay learns the source port from a valid datagram sent by
+// the peer that owns its TCP control connection.
+func (r *udpRelay) acceptClient(from *net.UDPAddr) bool {
+	if !r.ctrlIP.Equal(from.IP) {
+		return false
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.client == nil {
+		r.client = from
+	}
+	return r.client.Port == from.Port && r.client.Zone == from.Zone
+}
+
 func (r *udpRelay) setClient(a *net.UDPAddr) {
 	r.mu.Lock()
 	r.client = a
@@ -192,15 +233,36 @@ func (r *udpRelay) setClient(a *net.UDPAddr) {
 func (r *udpRelay) closeAll() {
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	r.closed = true
 	for _, f := range r.flows {
 		f.out.Close()
 	}
 }
 
+// A receive loop often sees many consecutive datagrams for the same endpoint.
+// Cache only the decoded address. Association and flow policy still run per packet.
+type udpDestination struct {
+	header  []byte
+	address string
+}
+
+func (d *udpDestination) parse(packet []byte) (string, []byte, []byte, bool) {
+	if len(d.header) != 0 && bytes.HasPrefix(packet, d.header) {
+		return d.address, packet[len(d.header):], packet[:len(d.header)], true
+	}
+	host, port, data, header, ok := parseUDPDatagram(packet)
+	if !ok {
+		return "", nil, nil, false
+	}
+	d.header = append(d.header[:0], header...)
+	d.address = net.JoinHostPort(host, strconv.Itoa(port))
+	return d.address, data, header, true
+}
+
 // parseUDPDatagram splits a client datagram into destination and payload, and
 // returns the SOCKS5 header (RSV/FRAG/ATYP/ADDR/PORT) to prepend on replies.
 func parseUDPDatagram(b []byte) (host string, port int, data, header []byte, ok bool) {
-	if len(b) < 4 || b[2] != 0x00 { // RSV, and FRAG must be 0 (no fragments)
+	if len(b) < 4 || b[0] != 0 || b[1] != 0 || b[2] != 0 { // RSV, and FRAG must be 0 (no fragments)
 		return
 	}
 	atyp := b[3]
@@ -224,7 +286,7 @@ func parseUDPDatagram(b []byte) (host string, port int, data, header []byte, ok 
 		}
 		l := int(b[pos])
 		pos++
-		if len(b) < pos+l+2 {
+		if l == 0 || len(b) < pos+l+2 {
 			return
 		}
 		host = string(b[pos : pos+l])
@@ -233,10 +295,11 @@ func parseUDPDatagram(b []byte) (host string, port int, data, header []byte, ok 
 		return
 	}
 	port = int(binary.BigEndian.Uint16(b[pos : pos+2]))
+	if port == 0 {
+		return
+	}
 	pos += 2
-	header = append([]byte(nil), b[:pos]...) // everything before DATA
+	header = b[:pos] // borrowed until the next packet read
 	data = b[pos:]
 	return host, port, data, header, true
 }
-
-func itoa(n int) string { return strconv.Itoa(n) }

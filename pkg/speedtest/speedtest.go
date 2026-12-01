@@ -24,6 +24,8 @@ const (
 	DefaultSpeedPort = 7711
 	ctSpeedMagic     = "CT-SPEED/1\n"
 	ctSpeedAck       = "CT-SPEED/1 OK\n"
+	ctSpeedAckWindow = "CT-SPEED/1 FC\n"
+	ctSpeedWindowTag = "CT-SPEED/D-WINDOW/1\n"
 	ctEchoMagic      = "CT-ECHO/01\n"
 	ctSpeedStreams   = 8
 	ctSpeedBlock     = 32 << 10
@@ -132,7 +134,14 @@ func serveSpeedOrEcho(c net.Conn) {
 	if _, err := io.ReadFull(c, payload); err != nil {
 		return
 	}
-	if _, err := io.WriteString(c, ctSpeedAck); err != nil {
+	// Older clients send a random block and expect the original ACK. Older
+	// responders ignore the opt-in prefix and keep their original reply.
+	windowed := direction[0] == 'D' && bytes.HasPrefix(payload, []byte(ctSpeedWindowTag))
+	reply := ctSpeedAck
+	if windowed {
+		reply = ctSpeedAckWindow
+	}
+	if _, err := io.WriteString(c, reply); err != nil {
 		return
 	}
 	var start [1]byte
@@ -140,56 +149,64 @@ func serveSpeedOrEcho(c net.Conn) {
 		return
 	}
 	_ = c.SetDeadline(time.Now().Add(30 * time.Second))
+	if windowed {
+		sendWithACKs(context.Background(), c, payload, ctUploadInitial, nil)
+		return
+	}
 	if direction[0] == 'D' {
 		for {
 			if _, err := c.Write(payload); err != nil {
 				return
 			}
 		}
-	} else {
-		// Batch upload byte acknowledgements every 5ms so fast links do not spend
-		// half their CPU writing an 8-byte ACK per 32 KB read, then flush the
-		// final total when the stream ends.
-		var total atomic.Uint64
-		stopAck, ackDone := make(chan struct{}), make(chan struct{})
-		go func() {
-			defer close(ackDone)
-			tk := time.NewTicker(ctSpeedAckEvery)
-			defer tk.Stop()
-			var sent uint64
-			var ack [8]byte
-			for {
-				select {
-				case <-stopAck:
-					return
-				case <-tk.C:
-				}
-				if n := total.Load(); n != sent {
-					binary.BigEndian.PutUint64(ack[:], n)
-					if _, err := c.Write(ack[:]); err != nil {
-						return
-					}
-					sent = n
-				}
-			}
-		}()
-		buf := make([]byte, ctSpeedBlock)
+	}
+	receiveWithACKs(c, nil)
+}
+
+func receiveWithACKs(c net.Conn, account func(uint64)) {
+	// Coalesce cumulative acknowledgements on fast links and flush the final
+	// count when the stream ends.
+	var total atomic.Uint64
+	stopAck, ackDone := make(chan struct{}), make(chan struct{})
+	go func() {
+		defer close(ackDone)
+		tk := time.NewTicker(ctSpeedAckEvery)
+		defer tk.Stop()
+		var sent uint64
+		var ack [8]byte
 		for {
-			n, err := c.Read(buf)
-			if n > 0 {
-				total.Add(uint64(n))
+			select {
+			case <-stopAck:
+				return
+			case <-tk.C:
 			}
-			if err != nil {
-				break
+			if n := total.Load(); n != sent {
+				binary.BigEndian.PutUint64(ack[:], n)
+				if _, err := c.Write(ack[:]); err != nil {
+					return
+				}
+				sent = n
 			}
 		}
-		close(stopAck)
-		<-ackDone
-		var finalAck [8]byte
-		binary.BigEndian.PutUint64(finalAck[:], total.Load())
-		_, _ = c.Write(finalAck[:])
-		return
+	}()
+	buf := make([]byte, ctSpeedBlock)
+	for {
+		n, err := c.Read(buf)
+		if n > 0 {
+			total.Add(uint64(n))
+			if account != nil {
+				account(uint64(n))
+			}
+		}
+		if err != nil {
+			break
+		}
 	}
+	close(stopAck)
+	<-ackDone
+	var finalAck [8]byte
+	binary.BigEndian.PutUint64(finalAck[:], total.Load())
+	_, _ = c.Write(finalAck[:])
 }
 
 // SpeedStats holds sustained and whole-second peak throughput for both directions.
@@ -292,8 +309,11 @@ func runDirectionN(parent context.Context, targetAddr string, dir byte, numStrea
 		numStreams = ctSpeedStreams
 	}
 	ctx, cancel := context.WithCancel(parent)
-	defer cancel()
 	var wg sync.WaitGroup
+	defer func() {
+		cancel()
+		wg.Wait()
+	}()
 	var received atomic.Uint64
 	firstData := make(chan struct{})
 	account := func(n uint64) {
@@ -304,7 +324,7 @@ func runDirectionN(parent context.Context, targetAddr string, dir byte, numStrea
 	var connsMu sync.Mutex
 	var conns []net.Conn
 	ready := make(chan error, numStreams)
-	start := make(chan struct{})
+	initialFlight := uint64(max(ctSpeedBlock, ctUploadInitial/numStreams))
 	dialer := net.Dialer{Timeout: 3 * time.Second, Control: tcpmss.ControlBBR}
 
 	for i := 0; i < numStreams; i++ {
@@ -327,26 +347,29 @@ func runDirectionN(parent context.Context, targetAddr string, dir byte, numStrea
 			}
 			payload := make([]byte, ctSpeedBlock)
 			_, _ = rand.Read(payload)
+			if dir == 'D' {
+				copy(payload, ctSpeedWindowTag)
+			}
 			_ = c.SetDeadline(time.Now().Add(8 * time.Second))
 			_, err = c.Write(append([]byte(ctSpeedMagic+string(dir)), payload...))
 			ack := make([]byte, len(ctSpeedAck))
 			if err == nil {
 				_, err = io.ReadFull(c, ack)
 			}
-			if err == nil && string(ack) != ctSpeedAck {
+			windowed := dir == 'D' && string(ack) == ctSpeedAckWindow
+			if err == nil && string(ack) != ctSpeedAck && !windowed {
 				err = errors.New("speed handshake mismatch")
 			}
 			ready <- err
 			if err != nil {
 				return
 			}
-			select {
-			case <-start:
-			case <-ctx.Done():
-				return
-			}
 			_ = c.SetDeadline(time.Now().Add(warmup + duration + ctSpeedDataStart))
 			if _, err := c.Write([]byte{1}); err != nil {
+				return
+			}
+			if windowed {
+				receiveWithACKs(c, account)
 				return
 			}
 			if dir == 'D' {
@@ -366,26 +389,20 @@ func runDirectionN(parent context.Context, targetAddr string, dir byte, numStrea
 					}
 				}
 			} else {
-				measureUpload(ctx, c, payload, account)
+				sendWithACKs(ctx, c, payload, initialFlight, account)
 			}
 		}()
 	}
 
-	readyOK := 0
-	var lastErr error
+	// Begin on the first usable stream. Other streams join as their handshakes
+	// finish, so a slow tunnel stream cannot hold the healthy ones idle.
 	for i := 0; i < numStreams; i++ {
-		if err := <-ready; err != nil {
-			lastErr = err
-		} else {
-			readyOK++
+		if err := <-ready; err == nil {
+			break
+		} else if i == numStreams-1 {
+			return 0, 0, err
 		}
 	}
-	if readyOK == 0 {
-		cancel()
-		wg.Wait()
-		return 0, 0, lastErr
-	}
-	close(start)
 
 	// The handshake confirms the control path. Start timing only when the
 	// destination actually delivers data or acknowledges upload bytes.
@@ -395,21 +412,17 @@ func runDirectionN(parent context.Context, targetAddr string, dir byte, numStrea
 		startup.Stop()
 	case <-ctx.Done():
 		startup.Stop()
-		wg.Wait()
 		return 0, 0, ctx.Err()
 	case <-startup.C:
-		cancel()
-		wg.Wait()
 		return 0, 0, errors.New("speed test timed out waiting for confirmed data")
 	}
 
 	readLive := received.Load
 	if dir == 'U' && !isLoopbackTarget(targetAddr) {
-		connsMu.Lock()
-		snapConns := append([]net.Conn(nil), conns...)
-		connsMu.Unlock()
 		readLive = func() uint64 {
-			if acked, ok := sumTCPAcked(snapConns); ok && acked > 0 {
+			connsMu.Lock()
+			defer connsMu.Unlock()
+			if acked, ok := sumTCPAcked(conns); ok && acked > 0 {
 				return acked
 			}
 			return received.Load()
@@ -435,8 +448,6 @@ func runDirectionN(parent context.Context, targetAddr string, dir byte, numStrea
 	}
 	total := received.Load() - baseline
 	elapsed := time.Since(t0).Seconds()
-	cancel()
-	wg.Wait()
 	if elapsed <= 0 {
 		return 0, 0, errors.New("zero elapsed time")
 	}
@@ -456,7 +467,7 @@ func runDirectionN(parent context.Context, targetAddr string, dir byte, numStrea
 // Keep a bounded flight of bytes awaiting the destination's ACK. Starting
 // with a small flight leaves room for feedback on busy tunneled connections.
 // The flight grows with confirmed traffic so it can fill a high-BDP link.
-func measureUpload(parent context.Context, c net.Conn, payload []byte, account func(uint64)) {
+func sendWithACKs(parent context.Context, c net.Conn, payload []byte, initialFlight uint64, account func(uint64)) {
 	ctx, cancel := context.WithCancel(parent)
 	progress := make(chan struct{}, 1)
 	var confirmed, offered atomic.Uint64
@@ -467,7 +478,7 @@ func measureUpload(parent context.Context, c net.Conn, payload []byte, account f
 		block := uint64(len(payload))
 		for ctx.Err() == nil {
 			ack := confirmed.Load()
-			window := ctUploadInitial + min(ack, ctUploadMax-ctUploadInitial)
+			window := initialFlight + min(ack, ctUploadMax-initialFlight)
 			if sent-ack+block > window {
 				select {
 				case <-ctx.Done():
@@ -505,7 +516,9 @@ func measureUpload(parent context.Context, c net.Conn, payload []byte, account f
 			case progress <- struct{}{}:
 			default:
 			}
-			account(n - prior)
+			if account != nil {
+				account(n - prior)
+			}
 			prior = n
 		}
 	}

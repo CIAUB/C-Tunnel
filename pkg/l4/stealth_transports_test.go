@@ -6,6 +6,7 @@ import (
 	"io"
 	"net"
 	"strconv"
+	"syscall"
 	"testing"
 	"time"
 
@@ -205,7 +206,7 @@ func TestDPIKCPLeavesSingleSocketAndFECSequencesIndependent(t *testing.T) {
 			if err := cfg.check(); err != nil {
 				t.Fatal(err)
 			}
-			if cfg.dpiTX != nil {
+			if cfg.sharedTX != nil {
 				t.Fatal("packet sequence unexpectedly shared")
 			}
 		})
@@ -254,5 +255,39 @@ func TestGameDUPAcceptsBothDialedSockets(t *testing.T) {
 		if string(got[:n]) != payload || addr.String() != sender.LocalAddr().String() {
 			t.Fatalf("got %q from %s, want %q from %s", got[:n], addr, payload, sender.LocalAddr())
 		}
+	}
+}
+
+func TestLegacyStealthSocketsShareOnlySendCipher(t *testing.T) {
+	for _, transport := range []string{"stealth-tcp", "stealth-ws"} {
+		t.Run(transport, func(t *testing.T) {
+			cfg := Config{Role: "iran", Transport: transport, Token: catalog.GenerateToken(), Port: 1}
+			if err := cfg.check(); err != nil {
+				t.Fatal(err)
+			}
+			first, err := newStealthRecordConn(nil, &cfg)
+			if err != nil {
+				t.Fatal(err)
+			}
+			second, err := newStealthRecordConn(nil, &cfg)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if first.tx != second.tx || first.rx == second.rx {
+				t.Fatal("sockets must share their send sequence and own their receive window")
+			}
+		})
+	}
+}
+
+func TestDPIKCPUsesFramedPacketIO(t *testing.T) {
+	var packet net.PacketConn = &dpiPacketConn{}
+	if _, ok := packet.(syscall.Conn); ok {
+		t.Fatal("KCP must not access the raw socket behind the framing layer")
+	}
+	if _, ok := packet.(interface {
+		ReadMsgUDP([]byte, []byte) (int, int, int, *net.UDPAddr, error)
+	}); ok {
+		t.Fatal("KCP must read through the framed packet connection")
 	}
 }

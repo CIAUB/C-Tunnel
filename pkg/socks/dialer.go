@@ -42,6 +42,12 @@ func Negotiate(conn net.Conn, user, pass, host string, port int) error {
 
 // NegotiateWithin bounds the handshake by the caller's remaining dial budget.
 func NegotiateWithin(conn net.Conn, user, pass, host string, port int, timeout time.Duration) error {
+	if len(host) == 0 || len(host) > 255 || port < 1 || port > 65535 {
+		return fmt.Errorf("socks5: invalid destination host or port")
+	}
+	if (user == "") != (pass == "") || len(user) > 255 || len(pass) > 255 {
+		return fmt.Errorf("socks5: username and password must both be 1-255 bytes")
+	}
 	if timeout <= 0 {
 		timeout = 20 * time.Second
 	}
@@ -82,7 +88,7 @@ func NegotiateWithin(conn net.Conn, user, pass, host string, port int, timeout t
 		if _, err := io.ReadFull(conn, ar); err != nil {
 			return err
 		}
-		if ar[1] != 0x00 {
+		if ar[0] != 0x01 || ar[1] != 0x00 {
 			return fmt.Errorf("socks5: authentication failed")
 		}
 	}
@@ -101,6 +107,9 @@ func NegotiateWithin(conn net.Conn, user, pass, host string, port int, timeout t
 	head := make([]byte, 4)
 	if _, err := io.ReadFull(conn, head); err != nil {
 		return err
+	}
+	if head[0] != ver5 || head[2] != 0 {
+		return fmt.Errorf("socks5: invalid CONNECT reply")
 	}
 	if head[1] != repOK {
 		return fmt.Errorf("socks5: connect failed (code %d)", head[1])
@@ -122,6 +131,9 @@ func NegotiateWithin(conn net.Conn, user, pass, host string, port int, timeout t
 		l := make([]byte, 1)
 		if _, err := io.ReadFull(conn, l); err != nil {
 			return fmt.Errorf("socks5: reading the bound address length: %w", err)
+		}
+		if l[0] == 0 {
+			return fmt.Errorf("socks5: empty bound domain")
 		}
 		skip = int(l[0]) + 2
 	default:

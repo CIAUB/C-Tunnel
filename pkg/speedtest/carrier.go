@@ -263,8 +263,8 @@ func MeasureCarrierPayloadLive(ctx context.Context, addr string, prefix []byte, 
 }
 
 func carrierDirection(parent context.Context, addr string, dir byte, prefix []byte, warmup, duration time.Duration, onSample func(dir byte, mbps float64)) (float64, error) {
-	ctx, cancel := context.WithCancel(parent)
-	defer cancel()
+	ctx, cancel := context.WithCancelCause(parent)
+	defer cancel(nil)
 	var conns []net.Conn
 	for i := 0; i < CarrierStreams; i++ {
 		c, err := dialCarrier(ctx, addr, dir, prefix)
@@ -282,11 +282,17 @@ func carrierDirection(parent context.Context, addr string, dir byte, prefix []by
 		}
 	}()
 	var got atomic.Uint64
-	var failed atomic.Bool
+	firstData := make(chan struct{})
+	account := func(n uint64) {
+		if n > 0 && got.Add(n) == n {
+			close(firstData)
+		}
+	}
+	streamErr := fmt.Errorf("carrier %c stream failed or returned no verified payload", dir)
 	var wg sync.WaitGroup
-	defer func() { cancel(); wg.Wait() }()
+	defer func() { cancel(nil); wg.Wait() }()
 	for _, c := range conns {
-		_ = c.SetDeadline(time.Now().Add(warmup + duration + 3*time.Second))
+		_ = c.SetDeadline(time.Now().Add(warmup + duration + ctSpeedDataStart))
 		wg.Add(1)
 		go func(c net.Conn) {
 			defer wg.Done()
@@ -296,36 +302,55 @@ func carrierDirection(parent context.Context, addr string, dir byte, prefix []by
 				for {
 					n, err := readRecord(c, buf)
 					if err != nil || !bytes.HasPrefix(buf[:n], prefix) {
-						if ctx.Err() == nil {
-							failed.Store(true)
-						}
+						cancel(streamErr)
 						return
 					}
-					got.Add(uint64(n - len(prefix)))
+					account(uint64(n - len(prefix)))
 				}
 			}
 			body := make([]byte, carrierRecord)
 			_, _ = rand.Read(body)
 			copy(body, prefix)
+			var offered atomic.Uint64
 			go func() {
-				for ctx.Err() == nil && writeRecord(c, body) == nil {
+				for ctx.Err() == nil {
+					// Account before writing: a peer can ACK while Write returns.
+					offered.Add(uint64(len(body) - len(prefix)))
+					if writeRecord(c, body) != nil {
+						return
+					}
 				}
 			}()
 			var prior uint64
 			for {
 				n, err := readRecord(c, buf)
 				if err != nil || n != 8 {
-					if ctx.Err() == nil {
-						failed.Store(true)
-					}
+					cancel(streamErr)
 					return
 				}
-				if v := binary.BigEndian.Uint64(buf[:8]); v > prior {
-					got.Add(v - prior)
+				v := binary.BigEndian.Uint64(buf[:8])
+				if v > offered.Load() {
+					cancel(streamErr)
+					return
+				}
+				if v > prior {
+					account(v - prior)
 					prior = v
 				}
 			}
 		}(c)
+	}
+	// Writing the hello establishes TCP, but the carrier can still be waiting
+	// to produce its first record or acknowledge uploaded payload.
+	startup := time.NewTimer(ctSpeedDataStart)
+	defer startup.Stop()
+
+	select {
+	case <-firstData:
+	case <-ctx.Done():
+		return 0, context.Cause(ctx)
+	case <-startup.C:
+		return 0, streamErr
 	}
 	readLive := got.Load
 	if dir == 'U' {
@@ -341,7 +366,7 @@ func carrierDirection(parent context.Context, addr string, dir byte, prefix []by
 			onSample(dir, mbps)
 		}
 	}) {
-		return 0, ctx.Err()
+		return 0, context.Cause(ctx)
 	}
 	base, t0 := got.Load(), time.Now()
 	if !sampleWindow(ctx, duration, readLive, func(mbps float64) {
@@ -349,13 +374,16 @@ func carrierDirection(parent context.Context, addr string, dir byte, prefix []by
 			onSample(dir, mbps)
 		}
 	}) {
-		return 0, ctx.Err()
+		return 0, context.Cause(ctx)
 	}
 	total, el := got.Load()-base, time.Since(t0).Seconds()
-	cancel()
+	cancel(nil)
 	wg.Wait()
-	if failed.Load() || total == 0 {
-		return 0, fmt.Errorf("carrier %c stream failed or returned no verified payload", dir)
+	if cause := context.Cause(ctx); cause != context.Canceled {
+		return 0, cause
+	}
+	if total == 0 {
+		return 0, streamErr
 	}
 	finalMbps := float64(total) * 8 / el / 1e6
 	if onSample != nil {
@@ -373,7 +401,7 @@ func sumTCPAcked(conns []net.Conn) (uint64, bool) {
 	var total uint64
 	anyOK := false
 	for _, c := range conns {
-		if n, ok := tcpAcked(c); ok {
+		if _, n, ok := tcpmss.TCPByteCounts(c); ok {
 			total += n
 			anyOK = true
 		}

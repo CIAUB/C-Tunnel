@@ -36,7 +36,7 @@ func TestProtectedPipeResetsTCPOnMissingFIN(t *testing.T) {
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		pipe(local, protected, &up, &down, nil, nil, true)
+		pipe(t.Context(), local, protected, &up, &down, nil, nil, true)
 	}()
 	// The carrier disappears without sending the protected end-of-stream marker.
 	_ = peer.Close()
@@ -230,8 +230,9 @@ func TestStreamTLSEdge(t *testing.T) {
 	}
 	const childEndpoint = "CTUNNEL_TEST_STREAM_EDGE"
 	if edge := os.Getenv(childEndpoint); edge != "" {
-		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-		defer cancel()
+		// Use the real dial/handshake deadlines. A shorter outer deadline also
+		// charged the child for loading its certificate roots on a busy runner.
+		ctx := t.Context()
 		cfg := Config{
 			Role: "kharej", Transport: "wss", Port: 1, RemoteIP: "192.0.2.1",
 			Token: testToken, StreamTLS: true, StreamEdge: edge, StreamPin: os.Getenv("CTUNNEL_TEST_STREAM_PIN"),
@@ -286,11 +287,12 @@ func TestStreamTLSEdge(t *testing.T) {
 		Role: "iran", Transport: "wss", Port: originPort, Token: testToken,
 		StreamTLS: true, StreamIdentityPath: identity, StreamEdge: edgeHost,
 	}, "listening")
+	rootsDir := t.TempDir()
 	runDialer := func(certPath, pin string) ([]byte, error) {
 		t.Helper()
 		// Isolate the system roots cache and SSL_CERT_FILE from the other tests.
 		cmd := exec.Command(os.Args[0], "-test.run", "^TestStreamTLSEdge$")
-		cmd.Env = []string{childEndpoint + "=" + edgeHost, "CTUNNEL_TEST_STREAM_PIN=" + pin, "SSL_CERT_FILE=" + certPath}
+		cmd.Env = []string{childEndpoint + "=" + edgeHost, "CTUNNEL_TEST_STREAM_PIN=" + pin, "SSL_CERT_FILE=" + certPath, "SSL_CERT_DIR=" + rootsDir}
 		return cmd.CombinedOutput()
 	}
 
@@ -477,4 +479,29 @@ func halfCloseBackend(t *testing.T) int {
 
 func loopbackAddress(port int) string {
 	return net.JoinHostPort("127.0.0.1", strconv.Itoa(port))
+}
+
+func TestWebSocketQueueOwnsOnlyAcceptedCapacity(t *testing.T) {
+	w := &wsListener{conns: make(chan net.Conn, 1), done: make(chan struct{})}
+	queued, peer := net.Pipe()
+	defer queued.Close()
+	defer peer.Close()
+	w.enqueue(queued)
+	checkClosed := func() {
+		t.Helper()
+		c, remote := net.Pipe()
+		defer c.Close()
+		defer remote.Close()
+		w.enqueue(c)
+		remote.SetReadDeadline(time.Now().Add(time.Second))
+		if _, err := remote.Read(make([]byte, 1)); err != io.EOF {
+			t.Fatalf("unclaimed socket: got %v, want EOF", err)
+		}
+	}
+	checkClosed() // full queue
+	if got := <-w.conns; got != queued {
+		t.Fatal("pending socket was replaced")
+	}
+	close(w.done)
+	checkClosed() // listener stopped with room in the queue
 }

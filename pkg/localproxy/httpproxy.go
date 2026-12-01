@@ -12,7 +12,6 @@ import (
 	"net"
 	"net/http"
 	"strings"
-	"sync"
 	"time"
 
 	"ctunnel/pkg/socks"
@@ -64,20 +63,17 @@ func (p *httpProxy) authorized(r *http.Request) bool {
 	if p.auth == nil {
 		return true
 	}
-	parts := strings.SplitN(r.Header.Get("Proxy-Authorization"), " ", 2)
-	if len(parts) != 2 || !strings.EqualFold(parts[0], "Basic") ||
-		len(parts[1]) > base64.StdEncoding.EncodedLen(2*255+1) {
+	scheme, credentials, ok := strings.Cut(r.Header.Get("Proxy-Authorization"), " ")
+	if !ok || !strings.EqualFold(scheme, "Basic") ||
+		len(credentials) > base64.StdEncoding.EncodedLen(2*255+1) {
 		return false
 	}
-	raw, err := base64.StdEncoding.DecodeString(parts[1])
+	raw, err := base64.StdEncoding.DecodeString(credentials)
 	if err != nil {
 		return false
 	}
-	up := strings.SplitN(string(raw), ":", 2)
-	if len(up) != 2 {
-		return false
-	}
-	return p.auth(up[0], up[1])
+	user, password, ok := strings.Cut(string(raw), ":")
+	return ok && p.auth(user, password)
 }
 
 // handleConnect tunnels raw bytes to the requested host (HTTPS and anything
@@ -112,7 +108,7 @@ func (p *httpProxy) handleConnect(w http.ResponseWriter, r *http.Request) {
 	if err := buffered.Flush(); err != nil {
 		return
 	}
-	pipe(client, dst, buffered.Reader)
+	socks.RelayTCP(client, dst, buffered.Reader)
 }
 
 // handleHTTP forwards a plain (non-CONNECT) HTTP request and streams the reply.
@@ -150,28 +146,6 @@ func stripHopHeaders(header http.Header) {
 	} {
 		header.Del(name)
 	}
-}
-
-// pipe copies both directions and returns when both are done, half-closing so
-// buffered data flushes cleanly. The first client bytes may already be buffered
-// by net/http before the CONNECT handler takes over the socket.
-func pipe(client, upstream net.Conn, buffered io.Reader) {
-	var wg sync.WaitGroup
-	wg.Add(2)
-	cp := func(dst net.Conn, src io.Reader) {
-		defer wg.Done()
-		if _, err := io.Copy(dst, src); err != nil {
-			_ = client.Close()
-			_ = upstream.Close()
-			return
-		}
-		if cw, ok := dst.(interface{ CloseWrite() error }); ok {
-			cw.CloseWrite()
-		}
-	}
-	go cp(client, upstream)
-	go cp(upstream, buffered)
-	wg.Wait()
 }
 
 // newForwardTransport forwards plain HTTP requests under the same destination

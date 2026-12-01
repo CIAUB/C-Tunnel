@@ -47,17 +47,6 @@ func directionalAEADLabels(transport, role string) (string, string) {
 	return txDir, rxDir
 }
 
-func directionalAEADs(token, transport, role string) (tx, rx *crypto.FastAEAD, err error) {
-	txDir, rxDir := directionalAEADLabels(transport, role)
-	if tx, err = crypto.NewFastAEAD(token, txDir); err != nil {
-		return nil, nil, err
-	}
-	if rx, err = crypto.NewFastAEAD(token, rxDir); err != nil {
-		return nil, nil, err
-	}
-	return tx, rx, nil
-}
-
 // stealthRecordConn wraps a stream net.Conn (TCP or WebSocket) with TLS 1.3
 // ApplicationData record framing [0x17, 0x03, 0x03, len(2B)] + AES-256-GCM.
 type stealthRecordConn struct {
@@ -75,15 +64,19 @@ type stealthRecordConn struct {
 
 const stealthMaxChunk = 16000
 
-func newStealthRecordConn(c net.Conn, token, transport, role string, padding int) (net.Conn, error) {
-	tx, rx, err := directionalAEADs(token, transport, role)
+func newStealthRecordConn(c net.Conn, cfg *Config) (*stealthRecordConn, error) {
+	if cfg.sharedTX == nil {
+		return nil, errors.New("missing stealth stream send cipher")
+	}
+	_, rxDir := directionalAEADLabels(cfg.Transport, cfg.Role)
+	rx, err := crypto.NewFastAEAD(cfg.Token, rxDir)
 	if err != nil {
 		return nil, err
 	}
-	pad := uint8(min(max(padding, 0), 64))
+	pad := uint8(min(max(cfg.Padding, 0), 64))
 	return &stealthRecordConn{
 		Conn:    c,
-		tx:      tx,
+		tx:      cfg.sharedTX,
 		rx:      rx,
 		padding: pad,
 		wbuf:    make([]byte, 0, 5+stealthMaxChunk+128),
@@ -163,7 +156,7 @@ func (l *stealthTCPListener) Accept() (net.Conn, error) {
 	if err != nil {
 		return nil, err
 	}
-	sc, err := newStealthRecordConn(c, l.cfg.Token, l.cfg.Transport, l.cfg.Role, l.cfg.Padding)
+	sc, err := newStealthRecordConn(c, l.cfg)
 	if err != nil {
 		_ = c.Close()
 		return nil, err
@@ -179,7 +172,7 @@ func dialStealthTCP(ctx context.Context, cfg *Config, addr string) (net.Conn, er
 	if err != nil {
 		return nil, err
 	}
-	sc, err := newStealthRecordConn(c, cfg.Token, cfg.Transport, cfg.Role, cfg.Padding)
+	sc, err := newStealthRecordConn(c, cfg)
 	if err != nil {
 		_ = c.Close()
 		return nil, err
@@ -205,7 +198,7 @@ func (l *stealthWSListener) Accept() (net.Conn, error) {
 	if err != nil {
 		return nil, err
 	}
-	sc, err := newStealthRecordConn(c, l.cfg.Token, l.cfg.Transport, l.cfg.Role, l.cfg.Padding)
+	sc, err := newStealthRecordConn(c, l.cfg)
 	if err != nil {
 		_ = c.Close()
 		return nil, err
@@ -220,7 +213,7 @@ func dialStealthWS(ctx context.Context, cfg *Config, addr string) (net.Conn, err
 	if err != nil {
 		return nil, err
 	}
-	sc, err := newStealthRecordConn(c, cfg.Token, cfg.Transport, cfg.Role, cfg.Padding)
+	sc, err := newStealthRecordConn(c, cfg)
 	if err != nil {
 		_ = c.Close()
 		return nil, err
@@ -233,7 +226,9 @@ func dialStealthWS(ctx context.Context, cfg *Config, addr string) (net.Conn, err
 // redundant dual-send deduplication (game-dup), exposing a clean net.PacketConn
 // for kcp-go with zero TUN interfaces.
 type dpiPacketConn struct {
-	*net.UDPConn
+	// KCP must call our framed ReadFrom and WriteTo. Exposing the raw UDP
+	// socket methods instead makes its Linux batch path skip these hooks.
+	net.PacketConn
 	tx, rx  *crypto.FastAEAD
 	framer  *dpi.Framer
 	padding uint8
@@ -257,7 +252,7 @@ type dpiPacketConn struct {
 func newDPIPacketConn(uc *net.UDPConn, cfg *Config) (*dpiPacketConn, error) {
 	const bufSize = 4096
 	txDir, rxDir := directionalAEADLabels(cfg.Transport, cfg.Role)
-	tx := cfg.dpiTX
+	tx := cfg.sharedTX
 	if tx == nil {
 		var err error
 		tx, err = crypto.NewFastAEAD(cfg.Token, txDir)
@@ -277,16 +272,16 @@ func newDPIPacketConn(uc *net.UDPConn, cfg *Config) (*dpiPacketConn, error) {
 	isFEC := hasDPIKCPFEC(cfg.Transport)
 	isDUP := cfg.Transport == "game-dup"
 	pc := &dpiPacketConn{
-		UDPConn: uc,
-		tx:      tx,
-		rx:      rx,
-		framer:  fr,
-		padding: pad,
-		isFEC:   isFEC,
-		isDUP:   isDUP,
-		txOut:   make([]byte, bufSize),
-		rxBuf:   make([]byte, bufSize),
-		rxPlain: make([]byte, 0, bufSize),
+		PacketConn: uc,
+		tx:         tx,
+		rx:         rx,
+		framer:     fr,
+		padding:    pad,
+		isFEC:      isFEC,
+		isDUP:      isDUP,
+		txOut:      make([]byte, bufSize),
+		rxBuf:      make([]byte, bufSize),
+		rxPlain:    make([]byte, 0, bufSize),
 	}
 	if isFEC {
 		pc.fecEnc = &dpi.FECEncoder{}
@@ -316,7 +311,7 @@ func (c *dpiPacketConn) WriteTo(p []byte, addr net.Addr) (int, error) {
 	case c.isFEC:
 		group, shard := c.fecEnc.Next()
 		dpi.PutRUDPHeader(frame[:8], group, shard, len(ct))
-		if _, err := c.UDPConn.WriteTo(frame, addr); err != nil {
+		if _, err := c.PacketConn.WriteTo(frame, addr); err != nil {
 			return 0, err
 		}
 		if cap(c.parityBuf) < len(ct)+16 {
@@ -329,19 +324,19 @@ func (c *dpiPacketConn) WriteTo(p []byte, addr net.Addr) (int, error) {
 			pf := c.parityOut[:8+len(parity)]
 			dpi.PutRUDPHeader(pf[:8], pGroup, dpi.ShardParity, len(parity))
 			copy(pf[8:], parity)
-			_, _ = c.UDPConn.WriteTo(pf, addr)
+			_, _ = c.PacketConn.WriteTo(pf, addr)
 		}
 	case c.isDUP:
 		c.framer.PutHeader(frame[:hlen], len(ct))
-		if _, err := c.UDPConn.WriteTo(frame, addr); err != nil {
+		if _, err := c.PacketConn.WriteTo(frame, addr); err != nil {
 			return 0, err
 		}
 		if len(p) <= 300 {
-			_, _ = c.UDPConn.WriteTo(frame, addr)
+			_, _ = c.PacketConn.WriteTo(frame, addr)
 		}
 	default:
 		c.framer.PutHeader(frame[:hlen], len(ct))
-		if _, err := c.UDPConn.WriteTo(frame, addr); err != nil {
+		if _, err := c.PacketConn.WriteTo(frame, addr); err != nil {
 			return 0, err
 		}
 	}
@@ -361,7 +356,7 @@ func (c *dpiPacketConn) ReadFrom(b []byte) (int, net.Addr, error) {
 	}
 
 	for {
-		n, addr, err := c.UDPConn.ReadFrom(c.rxBuf)
+		n, addr, err := c.PacketConn.ReadFrom(c.rxBuf)
 		if err != nil {
 			return 0, nil, err
 		}

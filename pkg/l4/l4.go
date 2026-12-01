@@ -8,6 +8,7 @@
 package l4
 
 import (
+	"context"
 	"crypto/hmac"
 	"crypto/rand"
 	"crypto/sha256"
@@ -111,7 +112,7 @@ type Config struct {
 	QUICCongestion string
 	FECMode        string
 	streamConfig   *tls.Config
-	dpiTX          *crypto.FastAEAD
+	sharedTX       *crypto.FastAEAD
 	// RateMbps caps per-direction throughput on this L4 tunnel (0 = unlimited).
 	RateMbps int
 	// Padding sets max random padding bytes for Stealth/Gaming/UDP-Crypt transports.
@@ -214,15 +215,19 @@ func (c *Config) check() error {
 			c.Conns = prof.pckConns
 		}
 	}
-	if c.Conns > 1 && c.isDialer() && isDPIUDPTransport(c.Transport) && !hasDPIKCPFEC(c.Transport) {
-		// Concurrent sockets send to one listener replay window.
-		// FEC still needs separate listener groups per peer before enabling this.
+	// Legacy stream sockets share a directional key, so they must allocate
+	// send sequences together. Each ordered stream keeps its own replay window.
+	legacyStream := !c.StreamTLS && (c.Transport == "stealth-tcp" || c.Transport == "stealth-ws")
+	// Concurrent DPI sockets send to one listener replay window. FEC still
+	// needs separate listener groups per peer before sharing these sessions.
+	multiDPI := c.Conns > 1 && c.isDialer() && isDPIUDPTransport(c.Transport) && !hasDPIKCPFEC(c.Transport)
+	if legacyStream || multiDPI {
 		txDir, _ := directionalAEADLabels(c.Transport, c.Role)
 		tx, err := crypto.NewFastAEAD(c.Token, txDir)
 		if err != nil {
 			return err
 		}
-		c.dpiTX = tx
+		c.sharedTX = tx
 	}
 	if c.Logf == nil {
 		c.Logf = func(string, ...any) {}
@@ -409,7 +414,12 @@ const (
 
 var copyBufs = sync.Pool{New: func() any { b := make([]byte, 64<<10); return &b }}
 
-func pipe(a, b net.Conn, ab, ba *atomic.Int64, limAB, limBA *rateLimiter, protected bool) {
+func pipe(ctx context.Context, a, b net.Conn, ab, ba *atomic.Int64, limAB, limBA *rateLimiter, protected bool) {
+	stop := context.AfterFunc(ctx, func() {
+		abortCarrier(a)
+		abortCarrier(b)
+	})
+	defer stop()
 	var abort sync.Once
 	transfer := func(dst, src net.Conn, count *atomic.Int64, limit *rateLimiter) {
 		err := copyCounted(dst, src, count, limit, protected)
@@ -426,8 +436,8 @@ func pipe(a, b net.Conn, ab, ba *atomic.Int64, limAB, limBA *rateLimiter, protec
 						_ = tcp.Close()
 					}
 				}
-				_ = carrierSocket(a).Close()
-				_ = carrierSocket(b).Close()
+				abortCarrier(a)
+				abortCarrier(b)
 			})
 			return
 		}
@@ -446,24 +456,35 @@ func pipe(a, b net.Conn, ab, ba *atomic.Int64, limAB, limBA *rateLimiter, protec
 }
 
 func copyCounted(dst net.Conn, src net.Conn, n *atomic.Int64, lim *rateLimiter, protected bool) error {
-	bp := copyBufs.Get().(*[]byte)
-	defer copyBufs.Put(bp)
-	chunk := int64(copyChunk)
-	if lim != nil && chunk > 64<<10 {
-		chunk = 64 << 10
+	var w io.Writer = dst
+	if _, tcp := dst.(*net.TCPConn); tcp {
+		switch src.(type) {
+		case *net.TCPConn, *net.UnixConn:
+			// TCPConn.ReadFrom can splice a socket through a LimitedReader.
+		default:
+			// Its generic fallback allocates another buffer for every chunk.
+			// A framed source needs userspace reads, so use our pooled buffer.
+			w = struct{ io.Writer }{dst}
+		}
+	}
+	var buf []byte
+	if _, fast := w.(io.ReaderFrom); !fast {
+		bp := copyBufs.Get().(*[]byte)
+		defer copyBufs.Put(bp)
+		buf = *bp
 	}
 	lr := &io.LimitedReader{R: src}
 	for {
 		_ = src.SetReadDeadline(time.Now().Add(streamIdle))
-		lr.N = chunk
-		m, err := io.CopyBuffer(dst, lr, *bp)
+		lr.N = copyChunk
+		m, err := io.CopyBuffer(w, lr, buf)
 		if m > 0 {
 			n.Add(m)
 			if err == nil || !protected {
 				lim.Wait(m)
 			}
 		}
-		if err != nil || m < chunk {
+		if err != nil || m < copyChunk {
 			return err
 		}
 	}
@@ -493,7 +514,30 @@ func (m muxStream) Read(p []byte) (int, error) {
 	}
 }
 
-func (m muxStream) Write(p []byte) (int, error)        { return m.s.Write(p) }
+func (m muxStream) Write(p []byte) (int, error) {
+	if len(p) == 0 {
+		return m.s.Write(p)
+	}
+	// smux can return on a deadline or session close while its send loop
+	// still holds a queued frame. Only a successful write releases the copy.
+	buf := copyBufs.Get().(*[]byte)
+	var total int
+	for len(p) > 0 {
+		n := copy(*buf, p)
+		written, err := m.s.Write((*buf)[:n])
+		total += written
+		if err != nil {
+			return total, err
+		}
+		if written != n {
+			return total, io.ErrShortWrite
+		}
+		p = p[n:]
+	}
+	copyBufs.Put(buf)
+	return total, nil
+}
+
 func (m muxStream) Close() error                       { return m.s.Close() }
 func (m muxStream) LocalAddr() net.Addr                { return m.s.LocalAddr() }
 func (m muxStream) RemoteAddr() net.Addr               { return m.s.RemoteAddr() }

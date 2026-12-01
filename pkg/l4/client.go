@@ -146,6 +146,28 @@ func dialAndHandshake(ctx context.Context, cfg *Config, guard *PeerGuard, runID 
 		return cfg.wrapStreamTLS(ctx, conn, false)
 	}
 
+	handshake := func(conn net.Conn, id [runIDLen]byte, legacy bool) (*sessionAuth, error) {
+		stop := context.AfterFunc(ctx, func() { abortCarrier(conn) })
+		var auth *sessionAuth
+		var err error
+		if legacy {
+			err = clientHandshake(conn, cfg.Token, id)
+		} else {
+			var key [32]byte
+			if guard != nil {
+				key = guard.key
+			} else {
+				key = deriveAuthKey(cfg.Token)
+			}
+			auth, err = clientHandshakeV3(conn, key, cfg.Transport, id)
+		}
+		stop()
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
+		return auth, err
+	}
+
 	var zero [runIDLen]byte
 	// Prefer legacy immediately only if we already fell back in this run and peer isn't strict/pinned.
 	if !cfg.StreamTLS && guard != nil && !guard.Strict() {
@@ -158,7 +180,7 @@ func dialAndHandshake(ctx context.Context, cfg *Config, guard *PeerGuard, runID 
 			if fb == 1 {
 				id = zero
 			}
-			if err := clientHandshake(conn, cfg.Token, id); err != nil {
+			if _, err := handshake(conn, id, true); err != nil {
 				conn.Close()
 				return nil, nil, err
 			}
@@ -170,18 +192,7 @@ func dialAndHandshake(ctx context.Context, cfg *Config, guard *PeerGuard, runID 
 	if err != nil {
 		return nil, nil, err
 	}
-	key := deriveAuthKey(cfg.Token)
-	if guard != nil {
-		key = guard.key
-	}
-	if cfg.StreamTLS {
-		stop := context.AfterFunc(ctx, func() { _ = carrierSocket(conn).Close() })
-		defer stop()
-	}
-	auth, err := clientHandshakeV3(conn, key, cfg.Transport, runID)
-	if err == nil && cfg.StreamTLS {
-		err = ctx.Err()
-	}
+	auth, err := handshake(conn, runID, false)
 	if err == nil {
 		if guard != nil {
 			guard.Proved()
@@ -197,7 +208,7 @@ func dialAndHandshake(ctx context.Context, cfg *Config, guard *PeerGuard, runID 
 		if err2 != nil {
 			return nil, nil, err2
 		}
-		if err2 = clientHandshake(c2, cfg.Token, runID); err2 == nil {
+		if _, err2 = handshake(c2, runID, true); err2 == nil {
 			if guard != nil {
 				if runID == zero {
 					guard.fallback.Store(1)
@@ -214,7 +225,7 @@ func dialAndHandshake(ctx context.Context, cfg *Config, guard *PeerGuard, runID 
 			if err3 != nil {
 				return nil, nil, err3
 			}
-			if err3 = clientHandshake(c3, cfg.Token, zero); err3 == nil {
+			if _, err3 = handshake(c3, zero, true); err3 == nil {
 				if guard != nil {
 					guard.fallback.Store(1)
 				}
@@ -258,7 +269,7 @@ func (c *client) admitDirect(ctx context.Context, conn net.Conn, ip string) {
 			}
 			_ = conn.SetReadDeadline(time.Time{})
 			stop()
-			c.serve(conn, kind, port)
+			c.serve(ctx, conn, kind, port)
 			c.st.Links.Add(-1)
 			return
 		}
@@ -286,7 +297,7 @@ func (c *client) admitDirect(ctx context.Context, conn net.Conn, ip string) {
 				stream.Close()
 				return
 			}
-			c.serve(stream, kind, port)
+			c.serve(ctx, stream, kind, port)
 		}()
 	}
 	stop()
@@ -358,7 +369,7 @@ func (c *client) poolWorker(ctx context.Context, burst bool) {
 			c.idle.Add(-1)
 			c.busy.Add(1)
 			go func() {
-				c.serve(conn, kind, port)
+				c.serve(ctx, conn, kind, port)
 				c.busy.Add(-1)
 				c.st.Links.Add(-1)
 			}()
@@ -405,7 +416,7 @@ func (c *client) muxWorker(ctx context.Context) {
 					stream.Close()
 					return
 				}
-				c.serve(stream, kind, port)
+				c.serve(ctx, stream, kind, port)
 			}()
 		}
 		stop()
@@ -446,10 +457,11 @@ func (c *client) backendTargets(port int) []string {
 	return targets
 }
 
-func (c *client) dialBackendTCP(port int) (net.Conn, error) {
+func (c *client) dialBackendTCP(ctx context.Context, port int) (net.Conn, error) {
 	var lastErr error
+	dialer := net.Dialer{Timeout: 2 * time.Second}
 	for _, addr := range c.backendTargets(port) {
-		conn, err := net.DialTimeout("tcp", addr, 2*time.Second)
+		conn, err := dialer.DialContext(ctx, "tcp", addr)
 		if err == nil {
 			return conn, nil
 		}
@@ -476,9 +488,11 @@ func (c *client) dialBackendUDP(port int) (net.Conn, error) {
 	return nil, lastErr
 }
 
-func (c *client) serve(st net.Conn, kind byte, port int) {
+func (c *client) serve(ctx context.Context, st net.Conn, kind byte, port int) {
 	c.lastPeer.Store(time.Now().UnixNano())
 	if kind == kindEcho {
+		stop := context.AfterFunc(ctx, func() { abortCarrier(st) })
+		defer stop()
 		defer st.Close()
 		_ = st.SetDeadline(time.Now().Add(5 * time.Second))
 		var buf [16]byte
@@ -492,14 +506,14 @@ func (c *client) serve(st net.Conn, kind byte, port int) {
 	}
 	switch kind {
 	case kindTCP:
-		local, err := c.dialBackendTCP(port)
+		local, err := c.dialBackendTCP(ctx, port)
 		if err != nil {
 			c.logErr("backend tcp port %d unreachable: %v", port, err)
 			st.Close()
 			return
 		}
 		st = c.cfg.frameMuxTCP(st, kind)
-		pipe(st, local, &c.st.Down, &c.st.Up, c.limDown, c.limUp, c.cfg.StreamTLS)
+		pipe(ctx, st, local, &c.st.Down, &c.st.Up, c.limDown, c.limUp, c.cfg.StreamTLS)
 	case kindUDP:
 		local, err := c.dialBackendUDP(port)
 		if err != nil {
@@ -507,6 +521,9 @@ func (c *client) serve(st net.Conn, kind byte, port int) {
 			st.Close()
 			return
 		}
+		carrier := st
+		stop := context.AfterFunc(ctx, func() { abortCarrier(carrier); _ = local.Close() })
+		defer stop()
 		datagrams, err := quicDatagramFlow(st, false)
 		if err != nil {
 			_ = local.Close()
