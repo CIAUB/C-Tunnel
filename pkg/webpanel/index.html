@@ -9,10 +9,10 @@
 <style>
 /* Layout, meters, dock and tunnel cards follow BackPack's web panel
    (internal/webui/panel) by Amin Mohammadi (AminMGMT), AGPL-3.0 — see NOTICE. */
-:root{--ac:var(--tx);--ac-tx:var(--bg);--tint:0%;--ok:#22c55e;--wr:#f59e0b;--er:#ef4444;--spring:cubic-bezier(.32,.72,0,1);--r:14px;--r-lg:22px;--sans:-apple-system,BlinkMacSystemFont,"SF Pro Text","Segoe UI",system-ui,sans-serif;--mono:ui-monospace,"SF Mono","Cascadia Mono",Consolas,monospace}
-:root,:root[data-theme=dark]{color-scheme:dark;--bg:#070707;--s1:#111;--s2:#181818;--s3:#1f1f1f;--ln:rgba(255,255,255,.08);--ln2:rgba(255,255,255,.15);--ln3:rgba(255,255,255,.3);--tx:#fafafa;--tx2:#dcdcdc;--mu:#8e8e8e;--dim:#5e5e5e;--field:#0c0c0c;--sunk:rgba(255,255,255,.05);--lift:0 22px 50px -24px rgba(0,0,0,.95);--wash:.14}
-:root[data-theme=light]{color-scheme:light;--bg:#f2f2f2;--s1:#fff;--s2:#fafafa;--s3:#f0f0f0;--ln:rgba(0,0,0,.09);--ln2:rgba(0,0,0,.16);--ln3:rgba(0,0,0,.34);--tx:#0a0a0a;--tx2:#2e2e2e;--mu:#666;--dim:#a3a3a3;--field:#fff;--sunk:rgba(0,0,0,.045);--lift:0 22px 46px -26px rgba(0,0,0,.32);--wash:.1}
-@media(prefers-color-scheme:light){:root[data-theme=auto]{color-scheme:light;--bg:#f2f2f2;--s1:#fff;--s2:#fafafa;--s3:#f0f0f0;--ln:rgba(0,0,0,.09);--ln2:rgba(0,0,0,.16);--ln3:rgba(0,0,0,.34);--tx:#0a0a0a;--tx2:#2e2e2e;--mu:#666;--dim:#a3a3a3;--field:#fff;--sunk:rgba(0,0,0,.045);--lift:0 22px 46px -26px rgba(0,0,0,.32);--wash:.1}}
+:root{--ac:var(--tx);--ac-tx:var(--bg);--tint:0%;--ok:#22c55e;--wr:#f59e0b;--er:#ef4444;--spring:cubic-bezier(.32,.72,0,1);--r:9px;--r-lg:14px;--sans:-apple-system,BlinkMacSystemFont,"SF Pro Text","Segoe UI",system-ui,sans-serif;--mono:ui-monospace,"SF Mono","Cascadia Mono",Consolas,monospace}
+:root,:root[data-theme=dark]{color-scheme:dark;--bg:#191c1f;--s1:#212529;--s2:#272c30;--s3:#32383d;--ln:#383f44;--ln2:#535d64;--ln3:#86939c;--tx:#f2f5f6;--tx2:#dce3e6;--mu:#b0bbc0;--dim:#9aa7ae;--ok:#65d6ac;--wr:#f0bd70;--er:#ff9c97;--field:#1a1e21;--sunk:rgba(237,245,248,.06);--lift:0 16px 48px rgba(8,12,14,.34);--wash:.04}
+:root[data-theme=light]{color-scheme:light;--bg:#f3f5f5;--s1:#fff;--s2:#f6f8f8;--s3:#e8eeee;--ln:#d4dddc;--ln2:#acb9b9;--ln3:#788787;--tx:#192423;--tx2:#354341;--mu:#536360;--dim:#5d6c69;--ok:#087653;--wr:#855708;--er:#aa3531;--field:#fff;--sunk:rgba(32,56,53,.05);--lift:0 16px 48px rgba(26,42,40,.14);--wash:.035}
+@media(prefers-color-scheme:light){:root[data-theme=auto]{color-scheme:light;--bg:#f3f5f5;--s1:#fff;--s2:#f6f8f8;--s3:#e8eeee;--ln:#d4dddc;--ln2:#acb9b9;--ln3:#788787;--tx:#192423;--tx2:#354341;--mu:#536360;--dim:#5d6c69;--ok:#087653;--wr:#855708;--er:#aa3531;--field:#fff;--sunk:rgba(32,56,53,.05);--lift:0 16px 48px rgba(26,42,40,.14);--wash:.035}}
 /* colour themes: an accent on top of the light/dark mode */
 :root[data-accent=ocean]{--ac:#60a5fa;--ac-tx:#06101f;--tint:7%}:root[data-accent=emerald]{--ac:#34d399;--ac-tx:#03140d;--tint:7%}:root[data-accent=violet]{--ac:#a78bfa;--ac-tx:#10082a;--tint:7%}:root[data-accent=amber]{--ac:#fb923c;--ac-tx:#1c0c02;--tint:7%}:root[data-accent=rose]{--ac:#f472b6;--ac-tx:#22061a;--tint:7%}:root[data-accent=red]{--ac:#f87171;--ac-tx:#220404;--tint:7%}
 :root[data-theme=light][data-accent=ocean]{--ac:#2563eb;--ac-tx:#fff;--tint:5%}:root[data-theme=light][data-accent=emerald]{--ac:#047857;--ac-tx:#fff;--tint:5%}:root[data-theme=light][data-accent=violet]{--ac:#7c3aed;--ac-tx:#fff;--tint:5%}:root[data-theme=light][data-accent=amber]{--ac:#c2410c;--ac-tx:#fff;--tint:5%}:root[data-theme=light][data-accent=rose]{--ac:#be185d;--ac-tx:#fff;--tint:5%}:root[data-theme=light][data-accent=red]{--ac:#dc2626;--ac-tx:#fff;--tint:5%}
@@ -552,6 +552,78 @@ details[open] summary{margin-bottom:12px}
 @media(max-width:1023px){.ct-cards{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:820px){.ct-body{grid-template-columns:minmax(0,1fr)}.ct-dial{padding:10px 14px 12px}.ct-dial-svg{max-width:196px}}
 @media(max-width:767px){.scope-tabs,.mode-switch{grid-template-columns:minmax(0,1fr)}.proto-search{max-width:none;width:100%;margin-left:0}.ct-console{padding:14px}.ct-mcell{padding:11px 12px}.ct-mval b{font-size:19px}.test-actions{width:100%}.test-actions .btn{flex:1 1 140px;min-height:44px}}
+/* Persistent section navigation and compact server metrics. */
+.shell{max-width:1440px;padding:0 clamp(16px,3.2vw,52px) 32px;gap:0}
+.top{position:relative;min-height:74px;margin:0;padding:12px 0;background:none;backdrop-filter:none}
+.top .brand h1{font-size:19px;line-height:1.15;letter-spacing:-.035em}
+.top .host-meta{margin-top:3px;font:12px/1.25 var(--mono);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.top .host-meta span{display:inline;color:inherit;font:inherit}
+.workspace{display:grid;grid-template-columns:180px minmax(0,1fr);gap:clamp(22px,3.4vw,56px);align-items:start;padding:28px 0 48px}
+.rail{position:sticky;top:24px;display:grid;gap:18px;min-width:0}
+.dock{position:static;display:grid;justify-self:stretch;gap:4px;padding:0;background:none;border:0;box-shadow:none}
+.dock button{min-height:44px;justify-content:flex-start;gap:10px;border-radius:8px}
+.dock button[aria-selected=true]{background:var(--s3);color:var(--tx);box-shadow:inset 3px 0 var(--ac)}
+#sync-status{justify-self:start;margin:0;border-top:1px solid var(--ln);padding:12px 8px 0;width:100%;font-size:12px;font-variant-numeric:tabular-nums}
+#panel-content{min-width:0}
+.skip-link{position:fixed;z-index:80;top:8px;left:8px;transform:translateY(-160%);padding:10px 14px;border:1px solid var(--ln3);border-radius:6px;background:var(--s1)}
+.skip-link:not(:focus-visible){clip-path:inset(50%)}
+.skip-link:focus-visible{transform:none}
+.view{gap:20px}
+.vhead h2{font-size:clamp(25px,2.3vw,34px);letter-spacing:-.045em;line-height:1.14;text-wrap:balance}
+.resource-grid{display:grid;grid-template-columns:2fr 1fr;gap:12px}
+.resource-grid .meters{grid-template-columns:repeat(4,minmax(0,1fr))}
+.resource-grid .meters.net{grid-template-columns:repeat(2,minmax(0,1fr))}
+.resource-grid .meter{border-top:0;padding:14px;gap:7px}
+.resource-grid .meter+.meter{border-left:1px solid var(--ln)}
+.m-head{display:grid;grid-template-columns:auto 1fr;align-items:baseline}
+.m-head span{grid-column:1/-1;grid-row:1;margin:0;font-weight:600}
+.m-head b{font-size:clamp(21px,2vw,29px);line-height:1.2}
+.bars{border:0;height:25px;gap:2px;padding-top:3px}
+.bars i{opacity:.74}
+.m-sub{font:12px/1.45 var(--mono);white-space:normal;overflow-wrap:anywhere}
+.tile span{white-space:normal}
+.traffic-heading{font-size:14px;font-weight:600;letter-spacing:-.01em;margin-bottom:8px}
+.ov-grid>.hero{padding:clamp(16px,2vw,26px)}
+.ov-grid>.hero>.chart{height:124px;background:repeating-linear-gradient(to top,var(--ln) 0 1px,transparent 1px 25%)}
+.legend{align-items:center}.legend small{margin-left:auto;font-size:inherit}
+.chart-line.tx{stroke-dasharray:5 3}.legend span:nth-child(2)::before{height:2px;vertical-align:middle}
+.foot-links{padding-top:18px;border-top:1px solid var(--ln)}
+.btn,input,select,textarea{border-radius:8px}
+button,a,input,select,summary{touch-action:manipulation}
+dialog{overscroll-behavior:contain;scroll-padding-block:12px 80px}
+#u-state:empty{display:none}
+.tun .wash{display:none}
+@media(max-width:1170px){
+  .resource-grid{grid-template-columns:minmax(0,1fr)}
+}
+@media(max-width:850px){
+  .workspace{display:block;padding-top:0}
+  .rail{top:0;z-index:20;background:var(--bg);padding:6px 0 8px;gap:0;margin-bottom:20px;border-bottom:1px solid var(--ln)}
+  .dock{display:grid;grid-template-columns:repeat(4,minmax(0,1fr))}
+  .dock button{justify-content:center;padding:0 3px;gap:5px}
+  .dock button[aria-selected=true]{box-shadow:inset 0 -2px var(--ac)}
+  .dock .lbl,.dock button[aria-selected=true] .lbl{position:static;width:auto;height:auto;clip:auto;white-space:normal;line-height:1.15}
+  #sync-status{margin:3px 0 0;border:0;padding:0;text-align:right;font-size:11px}
+  #panel-content{scroll-margin-top:90px}
+  #panel-content :focus-visible{scroll-margin-top:92px}
+}
+@media(max-width:560px){
+  .shell{padding-inline:12px}
+  .top{min-height:64px;gap:5px}
+  .top .brand{gap:7px}
+  .top .brand h1{font-size:16px}
+  .top .btn{padding:0;width:44px;min-height:44px}
+  .top .tg{display:none}
+  .top .update-pill{min-height:44px}
+  .top .update-pill{padding:0 7px;font-size:11px}
+  .dock button{flex-direction:column;min-height:48px;font-size:11px}
+  .resource-grid{gap:8px}
+  .resource-grid .meters{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .resource-grid .meters:not(.net) .meter:nth-child(3){border-left:0}
+  .resource-grid .meters:not(.net) .meter:nth-child(n+3){border-top:1px solid var(--ln)}
+  .view{gap:14px}.hero-top .chips{gap:4px}.hero-top .chip{font-size:11px;padding:0 8px}
+  .vhead .acts .btn{white-space:normal}
+}
 </style>
 </head>
 <body>
@@ -602,16 +674,31 @@ details[open] summary{margin-bottom:12px}
 </main>
 
 <div id="app" class="shell" hidden>
+  <button class="skip-link" id="skip-main" type="button">Skip to section content</button>
   <header class="top">
-    <div class="brand"><div class="logo"><svg aria-hidden="true"><use href="#i-logo"/></svg></div><div><b id="h-host">C-Tunnel</b><span id="h-ver" class="num">—</span></div></div>
+    <div class="brand"><div class="logo"><svg aria-hidden="true"><use href="#i-logo"/></svg></div><div><h1>C-Tunnel</h1><span class="host-meta"><span id="h-host">Server</span> · <span id="h-ver" class="num">—</span></span></div></div>
     <button id="update-pill" class="update-pill" type="button" hidden>Update <b id="update-version"></b></button>
     <button id="theme-btn" class="btn" type="button" aria-label="Appearance: follow the system"><svg aria-hidden="true"><use href="#i-contrast"/></svg><span class="lbl">Auto</span></button>
     <a class="btn icon tg" href="https://t.me/CiAUB_CH" target="_blank" rel="noopener noreferrer" aria-label="Telegram channel"><svg aria-hidden="true"><use href="#i-tg"/></svg></a>
     <button id="btn-logout" class="btn icon" type="button" aria-label="Log out"><svg aria-hidden="true"><use href="#i-exit"/></svg></button>
   </header>
 
-  <div class="rule">Server</div>
-  <section class="card meters" aria-label="Resource usage">
+  <div class="workspace">
+  <aside class="rail">
+  <nav class="dock" role="tablist" aria-label="Sections">
+    <button id="nav-overview" type="button" role="tab" aria-selected="true" aria-controls="view-overview" data-go="#/"><svg aria-hidden="true"><use href="#i-grid"/></svg><span class="lbl">Overview</span></button>
+    <button id="nav-test" type="button" role="tab" aria-selected="false" aria-controls="view-test" data-go="#/test"><svg aria-hidden="true"><use href="#i-gauge"/></svg><span class="lbl">Connection test</span></button>
+    <button id="nav-tunnels" type="button" role="tab" aria-selected="false" aria-controls="view-tunnels" data-go="#/tunnels"><svg aria-hidden="true"><use href="#i-pulse"/></svg><span class="lbl">Tunnels</span></button>
+    <button id="nav-manage" type="button" role="tab" aria-selected="false" aria-controls="view-manage" data-go="#/manage"><svg aria-hidden="true"><use href="#i-sliders"/></svg><span class="lbl">Manage</span></button>
+  </nav>
+  <span id="sync-status">Connecting…</span>
+  </aside>
+  <main id="panel-content" tabindex="-1">
+  <section id="view-overview" class="view" role="tabpanel" aria-labelledby="nav-overview">
+    <div class="vhead"><h2>Server overview</h2></div>
+    <div id="ov-alerts" class="alerts" aria-live="polite"></div>
+    <div class="resource-grid">
+<section class="card meters" aria-label="Resource usage">
     <div class="meter" data-m="cpu"><div class="m-head"><b class="num">0</b><small>%</small><span>Processor</span></div><div class="bars" aria-hidden="true"></div><div class="m-sub"></div></div>
     <div class="meter" data-m="mem"><div class="m-head"><b class="num">0</b><small>%</small><span>Memory</span></div><div class="bars" aria-hidden="true"></div><div class="m-sub"></div></div>
     <div class="meter" data-m="disk"><div class="m-head"><b class="num">0</b><small>%</small><span>Disk</span></div><div class="bars" aria-hidden="true"></div><div class="m-sub"></div></div>
@@ -621,22 +708,11 @@ details[open] summary{margin-bottom:12px}
     <div class="meter" data-m="rx"><div class="m-head"><b class="num">0</b><small>b/s</small><span>Download</span></div><div class="bars" aria-hidden="true"></div><div class="m-sub"></div></div>
     <div class="meter" data-m="tx"><div class="m-head"><b class="num">0</b><small>b/s</small><span>Upload</span></div><div class="bars" aria-hidden="true"></div><div class="m-sub"></div></div>
   </section>
-
-  <nav class="dock" role="tablist" aria-label="Sections">
-    <button id="nav-overview" type="button" role="tab" aria-selected="true" aria-controls="view-overview" data-go="#/"><svg aria-hidden="true"><use href="#i-grid"/></svg><span class="lbl">Overview</span></button>
-    <button id="nav-test" type="button" role="tab" aria-selected="false" aria-controls="view-test" data-go="#/test"><svg aria-hidden="true"><use href="#i-gauge"/></svg><span class="lbl">Connection test</span></button>
-    <button id="nav-tunnels" type="button" role="tab" aria-selected="false" aria-controls="view-tunnels" data-go="#/tunnels"><svg aria-hidden="true"><use href="#i-pulse"/></svg><span class="lbl">Tunnels</span></button>
-    <button id="nav-manage" type="button" role="tab" aria-selected="false" aria-controls="view-manage" data-go="#/manage"><svg aria-hidden="true"><use href="#i-sliders"/></svg><span class="lbl">Manage</span></button>
-  </nav>
-  <span id="sync-status" role="status">Connecting…</span>
-
-  <section id="view-overview" class="view" role="tabpanel" aria-labelledby="nav-overview">
-    <div id="ov-alerts" class="alerts" aria-live="polite"></div>
-    <div class="rule">This server</div>
+    </div>
     <div id="ov-grid" class="ov-grid">
       <article class="card hero">
         <div class="hero-top">
-          <div><b id="agg-total" class="num">0 B</b><p>cumulative traffic across all tunnels (preserved across restarts, reboots, and backups)</p></div>
+          <div><h3 class="traffic-heading">Tunnel traffic</h3><b id="agg-total" class="num">0 B</b><p>Total transferred across all tunnels</p></div>
           <div class="chips">
             <span class="chip"><span class="dot"></span><span id="agg-rx">0 b/s</span>&nbsp;down</span>
             <span class="chip"><span class="dot"></span><span id="agg-tx">0 b/s</span>&nbsp;up</span>
@@ -647,14 +723,14 @@ details[open] summary{margin-bottom:12px}
           <path id="master-rx-area" class="area rx"></path><path id="master-tx-area" class="area tx"></path>
           <path id="master-rx-line" class="chart-line rx"></path><path id="master-tx-line" class="chart-line tx"></path>
         </svg>
-        <div class="legend"><span>Download</span><span>Upload</span></div>
+        <div class="legend"><span>Download</span><span>Upload</span><small>Last 4 minutes</small></div>
       </article>
       <div id="ov-sponsor" class="ov-sponsor" hidden></div>
       <div class="card tiles">
-        <button class="tile" type="button" data-go="#/health"><svg aria-hidden="true"><use href="#i-pulse"/></svg><div><b>Health check</b><span>What this server would trip over</span></div></button>
+        <button class="tile" type="button" data-go="#/health"><svg aria-hidden="true"><use href="#i-pulse"/></svg><div><b>Health check</b><span>Service status and diagnostics</span></div></button>
         <button class="tile" type="button" data-go="#/settings"><svg aria-hidden="true"><use href="#i-gear"/></svg><div><b>Panel settings</b><span>Address, domain and HTTPS</span></div></button>
-        <button class="tile" type="button" data-go="#/manage"><svg aria-hidden="true"><use href="#i-box"/></svg><div><b>Backup &amp; restore</b><span>Every tunnel in one file</span></div></button>
-        <button class="tile" type="button" data-go="#/add"><svg aria-hidden="true"><use href="#i-plus"/></svg><div><b>Add tunnel</b><span>Build this server's end</span></div></button>
+        <button class="tile" type="button" data-go="#/manage"><svg aria-hidden="true"><use href="#i-box"/></svg><div><b>Backup &amp; restore</b><span>Export or import tunnel configurations</span></div></button>
+        <button class="tile" type="button" data-go="#/add"><svg aria-hidden="true"><use href="#i-plus"/></svg><div><b>Add tunnel</b><span>Configure a local endpoint</span></div></button>
       </div>
       <div class="card facts">
         <div class="fact"><div class="k">Host</div><div id="f-host" class="v">—</div></div>
@@ -955,6 +1031,8 @@ details[open] summary{margin-bottom:12px}
     </div>
   </section>
 
+  </main>
+  </div>
   <footer class="foot-links">
     <a href="https://github.com/CIAUB/C-Tunnel" target="_blank" rel="noopener noreferrer"><svg aria-hidden="true"><use href="#i-gh"/></svg>GitHub</a>
     <a href="https://t.me/CiAUB_CH" target="_blank" rel="noopener noreferrer"><svg aria-hidden="true"><use href="#i-tg"/></svg>Telegram</a>
@@ -984,7 +1062,7 @@ details[open] summary{margin-bottom:12px}
         <span id="proto-cur-badge" class="proto-tag v2">REVERSE</span>
       </div>
       <div class="proto-top">
-        <div id="proto-tabs" class="proto-tabs" role="tablist" aria-label="Protocol family filter"></div>
+        <div id="proto-tabs" class="proto-tabs" role="group" aria-label="Protocol family filter"></div>
         <input id="proto-search" class="proto-search" type="search" placeholder="Search protocol (xgre, stealth-ws, game…)" aria-label="Search protocol" autocomplete="off">
       </div>
       <div id="proto-grid" class="proto-grid" role="listbox" aria-label="Protocols"></div>
@@ -1005,9 +1083,10 @@ details[open] summary{margin-bottom:12px}
       </div>
       <div id="stream-options" class="stack" hidden>
         <div class="grid2">
-          <div><label for="f-stream-padding" id="f-stream-padding-l">Early TCP chunk variation (0–256)</label><input id="f-stream-padding" type="number" min="0" max="256" placeholder="0" disabled></div>
-          <div><label for="f-stream-jitter">Optional handshake jitter (0–25 ms)</label><input id="f-stream-jitter" type="number" min="0" max="25" placeholder="0" disabled></div>
+          <div><label for="f-stream-padding" id="f-stream-padding-l">Early TCP chunk variation (0–256)</label><input id="f-stream-padding" type="number" min="0" max="256" placeholder="0" aria-describedby="stream-cost" disabled></div>
+          <div><label for="f-stream-jitter">Optional handshake jitter (0–25 ms)</label><input id="f-stream-jitter" type="number" min="0" max="25" placeholder="0" aria-describedby="stream-cost" disabled></div>
         </div>
+        <p class="hint" id="stream-cost">Padding can add bytes to encrypted WebSocket traffic. Early TCP chunk variation can add writes. In a loopback benchmark, a 25 ms jitter cap added about 18–21 ms to the median first response. Latency on your network may differ.</p>
         <div id="stream-edge-wrap" hidden>
           <label for="f-stream-edge">WSS reverse proxy (optional)</label><input id="f-stream-edge" class="num" maxlength="259" placeholder="edge.example.com:443" autocomplete="off" aria-describedby="stream-edge-help" disabled>
           <p class="hint" id="stream-edge-help">Public DNS hostname and optional port of the WSS reverse proxy.</p>
@@ -1079,7 +1158,7 @@ details[open] summary{margin-bottom:12px}
       <summary>Advanced — empty fields are set automatically</summary>
       <div class="stack" id="adv-stack">
         <div class="grid2">
-          <div><label for="f-name">Name (max 10)</label><input id="f-name" maxlength="10" placeholder="ir-&lt;port&gt;" pattern="[a-z0-9][a-z0-9-]*"></div>
+          <div><label for="f-name">Name (max 10)</label><input id="f-name" maxlength="10" placeholder="ir-&lt;port&gt;" pattern="[a-z0-9][a-z0-9\-]*"></div>
           <div><label for="f-local">This server IP</label><input id="f-local" class="num"><div class="ip-choices" id="f-ips"></div></div>
         </div>
         <div id="port-wrap"><label for="f-port" id="f-port-l">Port (UDP or Reverse TCP)</label><input id="f-port" type="number" min="0" max="65535"></div>
@@ -1169,7 +1248,7 @@ details[open] summary{margin-bottom:12px}
   <form id="settings-form" class="dbody" novalidate>
     <div class="dhead"><div><h3 id="settings-title">Panel settings</h3><p>Saving a path, domain or transport change opens the new panel address.</p></div><button class="btn icon sm" type="button" data-close aria-label="Close"><svg aria-hidden="true"><use href="#i-x"/></svg></button></div>
     <div id="settings-error" class="form-error" role="alert" tabindex="-1" hidden></div>
-    <div class="grid2"><div><label for="p-path">Base path</label><input id="p-path" class="mono" required pattern="/[A-Za-z0-9][A-Za-z0-9_-]{5,63}" autocomplete="off"></div><div><label for="p-domain">Custom domain</label><input id="p-domain" class="mono" placeholder="panel.example.com" autocomplete="off"></div></div>
+    <div class="grid2"><div><label for="p-path">Base path</label><input id="p-path" class="mono" required pattern="/[A-Za-z0-9][A-Za-z0-9_\-]{5,63}" autocomplete="off"></div><div><label for="p-domain">Custom domain</label><input id="p-domain" class="mono" placeholder="panel.example.com" autocomplete="off"></div></div>
     <p class="hint">Use a hostname without a scheme, port or path. Point its DNS record to this server before saving.</p>
     <div><label for="p-mode">Transport</label><select id="p-mode"><option value="http">HTTP</option><option value="https">HTTPS — custom certificate</option></select></div>
     <section id="p-tls" class="stack" hidden>
@@ -1316,7 +1395,8 @@ details[open] summary{margin-bottom:12px}
       <div class="copy-row"><input id="u-command" class="mono" readonly value="sudo bash -c &quot;$(curl -sL https://raw.githubusercontent.com/CIAUB/C-Tunnel/main/install.sh)&quot;"><button id="u-copy" class="btn" type="button">Copy</button></div></div>
     <p class="hint">The installer verifies the release checksum and restarts the panel. Update the Iran server before the Kharej servers.</p>
     <pre id="u-log" class="out" hidden></pre>
-    <div class="dfoot"><span id="u-state" class="note"></span><button class="btn ghost" type="button" data-close>Close</button><a id="u-link" class="btn" target="_blank" rel="noopener noreferrer" hidden>Open release</a><button id="u-run" class="btn primary" type="button">Update now</button></div>
+    <p id="u-state" class="hint" role="status"></p>
+    <div class="dfoot"><button class="btn ghost" type="button" data-close>Close</button><a id="u-link" class="btn" target="_blank" rel="noopener noreferrer" hidden>Open release</a><button id="u-run" class="btn primary" type="button">Update now</button></div>
   </div>
 </dialog>
 
@@ -1571,10 +1651,12 @@ function renderAlerts(tunnels) {
   const failed = tunnels.filter(t => tunnelState(t).cls === "bad").length;
   const pending = tunnels.filter(t => t.pending_peer_identity).length;
   const noLink = tunnels.filter(t => t.state === "no link" && !t.pending_peer_identity).length;
+  const awaiting = tunnels.filter(t => !t.pending_peer_identity && t.state === "awaiting peer").length;
   const stopped = tunnels.filter(t => tunnelState(t).cls === "off" && !(t.quota && t.quota.stopped)).length;
   if (qStopped) add("bad", qStopped + (qStopped === 1 ? " tunnel stopped by traffic quota" : " tunnels stopped by traffic quota"), "#/tunnels");
   if (failed) add("bad", failed + (failed === 1 ? " tunnel has failed" : " tunnels have failed"), "#/tunnels");
   if (pending) add("warn", pending + (pending === 1 ? " tunnel waiting for listener link" : " tunnels waiting for listener links"), "#/tunnels");
+  if (awaiting) add("warn", awaiting + (awaiting === 1 ? " tunnel awaiting peer" : " tunnels awaiting peer"), "#/tunnels");
   if (noLink) add("warn", noLink + (noLink === 1 ? " tunnel runs without a link" : " tunnels run without a link"), "#/tunnels");
   if (stopped) add("", stopped + " stopped", "#/tunnels");
   if (!tunnels.length) add("", "No tunnels yet — add one", "#/add");
@@ -1587,6 +1669,7 @@ function tunnelState(t) {
   if (t.pending_peer_identity) return { cls: "warn", label: "Waiting for listener link" };
   switch (t.state) {
     case "up": return { cls: "up", label: "Connected" };
+    case "awaiting peer": return { cls: "warn", label: "Awaiting peer" };
     case "no link": return { cls: "warn", label: "No link" };
     case "activating": case "reloading": return { cls: "warn", label: "Starting" };
     case "inactive": case "deactivating": return { cls: "off", label: "Stopped" };
@@ -1994,12 +2077,26 @@ function setView(view) {
   currentView = view;
   for (const v of ["overview", "test", "tunnels", "manage"]) {
     $("view-" + v).hidden = v !== view;
+    $("nav-" + v).tabIndex = v === view ? 0 : -1;
     $("nav-" + v).setAttribute("aria-selected", String(v === view));
   }
   if (view === "tunnels") renderTunnels();
   if (view === "manage") loadManageExtras(); else stopCountdown();
   if (view === "test") setTestMode(testMode); else stopTestPoll();
 }
+$("skip-main").onclick = () => $("panel-content").focus();
+function navigateTabs(event) {
+  const tab = event.target.closest('[role="tab"]');
+  if (!tab || !["ArrowRight", "ArrowLeft", "ArrowDown", "ArrowUp", "Home", "End"].includes(event.key)) return;
+  const tabs = Array.from(tab.closest('[role="tablist"]').querySelectorAll('[role="tab"]'));
+  const index = tabs.indexOf(tab);
+  const dir = ["ArrowRight", "ArrowDown"].includes(event.key) ? 1 : -1;
+  const next = event.key === "Home" ? 0 : event.key === "End" ? tabs.length - 1 : (index + dir + tabs.length) % tabs.length;
+  event.preventDefault();
+  tabs[next].focus();
+  tabs[next].click();
+}
+document.querySelectorAll('[role="tablist"]').forEach(list => list.addEventListener("keydown", navigateTabs));
 function openRouteDialog(id) {
   routeDialog = $(id);
   if (!routeDialog.open) routeDialog.showModal();
@@ -3026,8 +3123,9 @@ $("tg-test").onclick = async e => {
   finally { btn.disabled = false; btn.removeAttribute("aria-busy"); }
 };
 $("tg-remove").onclick = async e => {
+  const btn = e.currentTarget;
   if (!(await confirmAction("Remove Telegram alerts?", "The bot token and chat ID are deleted from this server; no more alerts are sent from it.", "Remove"))) return;
-  await saveTelegram(e.currentTarget, { remove: true }, () => toast("Telegram alerts removed", true));
+  await saveTelegram(btn, { remove: true }, () => toast("Telegram alerts removed", true));
 };
 function drawDial(hours, now) {
   const svg = $("ar-dial"), ns = "http://www.w3.org/2000/svg";
@@ -3173,7 +3271,7 @@ function showUpdateLog(st) {
   box.hidden = !st.log; box.textContent = st.log || "";
   box.scrollTop = box.scrollHeight;
 }
-async function pollUpdate(from, startedAt) {
+async function pollUpdate(startedAt) {
   let st = null;
   try { st = await api("/api/self-update", { timeout: 8000 }); } catch (_) { /* the panel is restarting */ }
   if (st) {
@@ -3182,23 +3280,31 @@ async function pollUpdate(from, startedAt) {
       clearInterval(updatePoll); updatePoll = null;
       $("u-run").disabled = false; $("u-run").removeAttribute("aria-busy");
       if (st.ok) { $("u-state").textContent = "Updated. Reloading…"; toast("Updated", true); setTimeout(() => location.reload(), 2500); }
-      else { $("u-state").textContent = "The update failed; the installed version is unchanged."; toast("Update failed"); }
+      else {
+        const details = ["Update failed."];
+        if (st.stage) details.push("Stage: " + st.stage + ".");
+        if (st.disk_version) details.push("Version on disk: " + st.disk_version + ".");
+        if (st.failed_service) details.push("Failed service: " + st.failed_service + ".");
+        details.push("Review the update log before retrying.");
+        $("u-state").textContent = details.join(" ");
+        toast("Update failed");
+      }
       return;
     }
   }
   $("u-state").textContent = st ? "Updating… " + Math.round((Date.now() - startedAt) / 1000) + " s" : "Waiting for the panel to restart…";
-  if (Date.now() - startedAt > 16 * 60 * 1000) { clearInterval(updatePoll); updatePoll = null; $("u-state").textContent = "No result after 16 minutes; see /var/log/ctunnel-update.log"; $("u-run").disabled = false; }
+  if (Date.now() - startedAt > 16 * 60 * 1000) { clearInterval(updatePoll); updatePoll = null; $("u-state").textContent = "No result after 16 minutes; see /var/log/ctunnel-update.log"; $("u-run").disabled = false; $("u-run").removeAttribute("aria-busy"); }
 }
 $("u-run").onclick = async () => {
   if (!(await confirmAction("Update this server now?", "The latest release is installed here and the tunnels and the panel restart; traffic stops for a few seconds.", "Update now"))) return;
   const btn = $("u-run");
   btn.disabled = true; btn.setAttribute("aria-busy", "true");
   try {
-    const r = await api("/api/self-update", { method: "POST" });
+    await api("/api/self-update", { method: "POST" });
     const startedAt = Date.now();
     $("u-state").textContent = "Updating…";
     clearInterval(updatePoll);
-    updatePoll = setInterval(() => pollUpdate(r.from, startedAt), 1500);
+    updatePoll = setInterval(() => pollUpdate(startedAt), 1500);
   } catch (err) {
     btn.disabled = false; btn.removeAttribute("aria-busy");
     $("u-state").textContent = err.message; toast(err.message);
@@ -3279,11 +3385,17 @@ function testBadge(r) {
   if (r.phase === "speed") return ["SPEED…", "warn", "Measuring bidirectional throughput"];
   if (r.phase === "wait") return ["WAIT", "idle", "Queued"];
   if (r.skipped) return ["SKIP", "warn", r.skipped];
+  const download = directionStatus(r.download_status, r.down_mbps);
+  const upload = directionStatus(r.upload_status, r.up_mbps);
+  if (download === "failed" && upload === "failed") return ["FAILED", "bad", r.error || "Both throughput measurements failed"];
+  if (download === "failed" || upload === "failed") return ["PARTIAL", "warn", r.error || "Bidirectional throughput has not been confirmed"];
   if (r.error) return ["ERROR", "bad", r.error];
   if (!r.sent) return ["WAIT", "idle", ""];
   if (!r.received) return ["BLOCKED", "bad", "no echo came back"];
   if (r.received < r.sent) return ["LOSSY", "warn", (r.sent - r.received) + " probes lost"];
-  return ["PASSED", "ok", ""];
+  if (download === "ok" && upload === "ok") return ["PASSED", "ok", ""];
+  if (download === "not_measured" && upload === "not_measured") return ["ECHO ONLY", "idle", "Throughput was not measured"];
+  return ["PARTIAL", "warn", "Bidirectional throughput has not been confirmed"];
 }
 function mbps(v) { return v > 0 ? Number(v).toFixed(1) + " Mbps" : "—"; }
 function stripPrefix(m) { return (m || "").replace(/^(frp\+|rev\+|turbo\+|direct\+)/, ""); }
@@ -3388,11 +3500,12 @@ function renderProbeLeds(sent, recv, isEcho) {
 
 function startLiveAnimation() {
   if (liveRAF) return;
+  const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
   const step = (now) => {
     const dt = Math.min(100, now - (liveState.lastAt || now));
     liveState.lastAt = now;
-    const kText = 1 - Math.exp(-dt / 180);
-    const kDial = 1 - Math.exp(-dt / 260);
+    const kText = reducedMotion ? 1 : 1 - Math.exp(-dt / 180);
+    const kDial = reducedMotion ? 1 : 1 - Math.exp(-dt / 260);
     liveState.dispDl += (liveState.targetDl - liveState.dispDl) * kText;
     liveState.dispUl += (liveState.targetUl - liveState.dispUl) * kText;
     liveState.dispRtt += (liveState.targetRtt - liveState.dispRtt) * kText;
@@ -3411,7 +3524,7 @@ function startLiveAnimation() {
       liveState.dispUl === liveState.targetUl &&
       liveState.dispRtt === liveState.targetRtt &&
       liveState.dialMbps === liveState.targetDial;
-    if (liveState.running || !settled) {
+    if (!reducedMotion && (liveState.running || !settled)) {
       liveRAF = requestAnimationFrame(step);
     } else {
       liveRAF = 0;
@@ -3602,7 +3715,7 @@ function pickBestRow(rows, mode) {
   let best = null, bestScore = -1;
   for (const r of rows || []) {
     if (mode && r.mode !== mode) continue;
-    if (r.skipped || r.error || !r.sent || r.received < r.sent || !(r.down_mbps > 0) || !(r.up_mbps > 0)) continue;
+    if (testBadge(r)[0] !== "PASSED" || !(r.down_mbps > 0) || !(r.up_mbps > 0)) continue;
     const score = (r.down_mbps + r.up_mbps) / (1 + ((r.rtt_ms || 0) + (r.jitter_ms || 0)) / 20);
     if (score > bestScore) { bestScore = score; best = r; }
   }
@@ -3617,9 +3730,10 @@ function renderGraphicalSummary(box, rows, bestSettings) {
   box.replaceChildren();
   if (!rows || !rows.length) { box.hidden = true; return; }
   box.hidden = false;
-  const passed = rows.filter(r => !r.skipped && !r.error && r.sent > 0 && r.received === r.sent).length;
+  const passed = rows.filter(r => testBadge(r)[0] === "PASSED").length;
+  const partial = rows.filter(r => ["PARTIAL", "ECHO ONLY"].includes(testBadge(r)[0])).length;
   const lossy = rows.filter(r => !r.skipped && !r.error && r.received > 0 && r.received < r.sent).length;
-  const blocked = rows.filter(r => !r.skipped && (r.error || (r.sent > 0 && !r.received))).length;
+  const blocked = rows.filter(r => ["ERROR", "FAILED", "BLOCKED"].includes(testBadge(r)[0])).length;
   const bestDir = pickBestRow(rows, "DIRECT");
   const bestRev = pickBestRow(rows, "REVERSE");
   box.appendChild(makeMetricCard(
@@ -3644,13 +3758,21 @@ function renderGraphicalSummary(box, rows, bestSettings) {
   box.appendChild(makeMetricCard(
     "Carrier Health Breakdown",
     passed + " Passed",
-    lossy + " Lossy · " + blocked + " Blocked · " + rows.length + " Total",
+    partial + " Incomplete · " + lossy + " Lossy · " + blocked + " Blocked · " + rows.length + " Total",
     passed > 0 ? "win" : ""
   ));
 }
-function speedCell(val, maxMbps, isUp) {
+function directionStatus(status, rate) {
+  if (status === "ok" && !(rate > 0)) return "failed";
+  return status || (rate > 0 ? "ok" : "not_measured");
+}
+function speedCell(val, maxMbps, isUp, status) {
   const td = el("td", "num ct-SpeedCell");
-  if (!(val > 0)) { td.textContent = "—"; return td; }
+  const measured = directionStatus(status, val);
+  if (measured !== "ok") {
+    td.textContent = measured === "failed" ? "Failed" : "Not measured";
+    return td;
+  }
   const wrap = el("div", "sbar-wrap");
   const bar = el("div", "sbar" + (isUp ? " up" : ""));
   const fill = el("i");
@@ -3723,7 +3845,7 @@ function renderTestRows(box, rows, opts = {}) {
     tr.appendChild(probeCell);
     const rttText = r.rtt_ms > 0 ? Number(r.rtt_ms).toFixed(1) + " ms" + (r.jitter_ms > 0 ? " ±" + Number(r.jitter_ms).toFixed(1) : "") : "—";
     const peakVal = Math.max(r.down_peak_mbps || 0, r.up_peak_mbps || 0, r.down_mbps || 0, r.up_mbps || 0);
-    tr.append(el("td", "num mono", rttText), speedCell(r.down_mbps, maxSpeed, false), speedCell(r.up_mbps, maxSpeed, true), el("td", "num mono", peakVal > 0 ? mbps(peakVal) : "—"));
+    tr.append(el("td", "num mono", rttText), speedCell(r.down_mbps, maxSpeed, false, r.download_status), speedCell(r.up_mbps, maxSpeed, true, r.upload_status), el("td", "num mono", peakVal > 0 ? mbps(peakVal) : "—"));
     if (opts.allowDeploy) {
       const actCell = el("td");
       if (!r.skipped && !r.error && r.sent > 0 && r.received > 0) {
@@ -3789,6 +3911,8 @@ function setTestMode(mode) {
   testMode = mode;
   const iran = mode === "iran";
   $("t-iran-panel").hidden = !iran; $("test-form").hidden = iran;
+  $("t-mode-iran").tabIndex = iran ? 0 : -1;
+  $("t-mode-kharej").tabIndex = iran ? -1 : 0;
   $("t-mode-iran").setAttribute("aria-selected", String(iran));
   $("t-mode-kharej").setAttribute("aria-selected", String(!iran));
   stopTestPoll();

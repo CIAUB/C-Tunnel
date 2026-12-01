@@ -5,8 +5,11 @@ import (
 	"net"
 	"os"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
+
+	"ctunnel/pkg/l4"
 )
 
 func TestPackL4RoundTrip(t *testing.T) {
@@ -171,5 +174,67 @@ func TestPortsSkipBusyPorts(t *testing.T) {
 		if !portFree(c.n, c.p) {
 			t.Fatalf("%s %d is not free", c.n, c.p)
 		}
+	}
+}
+
+func TestPartialL4ResultAcrossPeerVersions(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 8*time.Second)
+	defer cancel()
+	responder, err := Serve(ctx, 0, NewToken())
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, port, _ := net.SplitHostPort(responder.UDPAddr)
+	client := &session{host: net.ParseIP("127.0.0.1"), ctl: make(chan []byte, 16), token: responder.token}
+	client.udpDst = &net.UDPAddr{IP: client.host, Port: atoiOr(port)}
+	client.udp, err = net.ListenUDP("udp4", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer client.udp.Close()
+	go client.receive(client.udp)
+
+	for _, tc := range []struct {
+		name             string
+		v1, v2           uint64
+		upload, download float64
+	}{
+		{"legacy-v1", packL4(l4Done, Probes, 4, 2, 0, 12), 0, 0, 12},
+		{"legacy-v2", 0, packL4V2(l4Done, l4PhaseDownload, Probes, 4, 2, 12.5, 0), 12.5, 0},
+		{"current-responder", 0, 0, 0, 9.5},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if tc.name == "current-responder" {
+				st := &l4.Stats{}
+				responder.l4.mu.Lock()
+				responder.l4.stats = st
+				responder.l4.mu.Unlock()
+				responder.setL4Result(st, l4Done, l4PhaseUpload, Probes, 4, 2, 0, 9.5)
+				// Earlier clients only know the state flag.
+				if state, _, _, _, _, _ := unpackL4(responder.controlL4(ctlL4Read, 0, 0, nil, "")); state != l4Failed {
+					t.Fatal("legacy client would see success")
+				}
+				if state, _, _, _, _, _, _ := unpackL4V2(responder.controlL4(ctlL4ReadV2, 0, 0, nil, "")); state != l4Failed {
+					t.Fatal("v2 client would see success")
+				}
+			} else {
+				responder.l4.mu.Lock()
+				responder.l4.result, responder.l4.resultV2 = tc.v1, tc.v2
+				responder.l4.mu.Unlock()
+			}
+			var counter byte
+			next := func() [4]byte { counter++; return [4]byte{counter} }
+			row := client.pollL4Result(ctx, Result{Method: "tcp", Sent: Probes}, nil, next, nil)
+			if row.Received != Probes || row.RTTms != 4 || row.Status() != "unstable" || row.UpMbps != tc.upload || row.DownMbps != tc.download {
+				t.Fatalf("lost partial measurement: %+v", row)
+			}
+			upStatus, downStatus := "ok", "failed"
+			if tc.upload == 0 {
+				upStatus, downStatus = "failed", "ok"
+			}
+			if row.UploadStatus != upStatus || row.DownloadStatus != downStatus || !strings.Contains(Verdict("peer", []Result{row}), "FAILED") {
+				t.Fatalf("direction statuses not reported: %+v", row)
+			}
+		})
 	}
 }

@@ -3,6 +3,7 @@ package health
 import (
 	"net"
 	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"testing"
@@ -94,5 +95,58 @@ func TestL4IranWithoutForwardsWarns(t *testing.T) {
 	}
 	if !foundWarn {
 		t.Fatalf("expected Warn check for Iran L4 TCP tunnel with no forwarded ports; got %+v", checks)
+	}
+}
+
+func TestHealthSeparatesLocalSessionsFromPeerVerification(t *testing.T) {
+	oldRun, oldDir := tunnel.Run, tunnel.L4Dir
+	t.Cleanup(func() { tunnel.Run, tunnel.L4Dir = oldRun, oldDir })
+	tunnel.Run = func(string, ...string) (string, error) { return "active", nil }
+	tunnel.L4Dir = t.TempDir()
+	tc := catalog.TunnelConfig{Name: "peer", Method: "tcp", Role: "kharej"}
+	dir := filepath.Join(tunnel.L4Dir, tunnel.Dev(tc.Name))
+	if err := os.Mkdir(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "links"), []byte("3"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	var local, peer Check
+	for _, c := range tunnelChecksFor(t.TempDir(), tc) {
+		switch c.Name {
+		case "State":
+			local = c
+		case "Peer through tunnel":
+			peer = c
+		}
+	}
+	if local.Level != OK || !strings.Contains(local.Detail, "local engine reports 3") || peer.Level != Warn || peer.Detail != "awaiting peer verification" {
+		t.Fatalf("stale engine counter: local=%+v peer=%+v", local, peer)
+	}
+}
+
+func TestHealthPeerPingNeedsRepliesOnSelectedTunnel(t *testing.T) {
+	old := tunnel.Run
+	t.Cleanup(func() { tunnel.Run = old })
+	for _, tc := range []struct {
+		text   string
+		level  Level
+		detail string
+	}{
+		{"ping: device not found", Warn, "could not measure"},
+		{"3 packets transmitted, 3 received, 0% packet loss", OK, "answers"},
+		{"3 packets transmitted, 1 received, 66.7% packet loss", Warn, "66.7% loss"},
+		{"3 packets transmitted, 0 received, 100% packet loss", Fail, "does not answer"},
+	} {
+		tunnel.Run = func(cmd string, args ...string) (string, error) {
+			if cmd != "ping" || !strings.Contains(strings.Join(args, " "), "-I ct-peer ") {
+				t.Fatalf("probe route %s %v", cmd, args)
+			}
+			return tc.text, nil
+		}
+		c := pingCheck("test", "ct-peer", "10.0.0.2")
+		if c.Level != tc.level || !strings.Contains(c.Detail, tc.detail) {
+			t.Fatalf("ping %q: %+v", tc.text, c)
+		}
 	}
 }

@@ -4,7 +4,9 @@ After=network-online.target
 Wants=network-online.target
 
 [Service]
-Type=simple
+Type=notify
+NotifyAccess=main
+TimeoutStartSec=15s
 ExecStart=/usr/local/bin/ctunnel proxy-serve
 Restart=on-failure
 RestartSec=3

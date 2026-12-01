@@ -55,7 +55,7 @@ func row(r Result) string {
 	case "wait":
 		done = 0
 	}
-	return fmt.Sprintf(rowFormat, dot(r), modeTag(r), r.Method, label(r), fmt.Sprintf("%d/%d", done, Probes), mbps(r.DownMbps), mbps(r.UpMbps))
+	return fmt.Sprintf(rowFormat, dot(r), modeTag(r), r.Method, label(r), fmt.Sprintf("%d/%d", done, Probes), directionCell(r.DownloadStatus, r.DownMbps, r.Phase), directionCell(r.UploadStatus, r.UpMbps, r.Phase))
 }
 
 // skippedLine folds the methods that could not run into one line.
@@ -78,6 +78,18 @@ func skippedLine(rows []Result) string {
 		return ""
 	}
 	return "⚪ skipped: " + strings.Join(parts, ", ")
+}
+
+func directionCell(status string, rate float64, phase string) string {
+	if phase == "" {
+		switch directionStatus(status, rate) {
+		case directionFailed:
+			return "FAILED"
+		case directionNotMeasured:
+			return "unmeasured"
+		}
+	}
+	return mbps(rate)
 }
 
 func mbps(v float64) string {
@@ -185,7 +197,7 @@ func Verdict(title string, rows []Result) string {
 			peak := max(max(r.DownPeakMbps, r.UpPeakMbps), max(r.DownMbps, r.UpMbps))
 			fmt.Fprintf(&b, "%s %-8s %-17s %-14s %-5s %-11s %-11s %-11s %s\n", dot(r), modeTag(r), r.Method,
 				fmt.Sprintf("%.1f ms ±%.1f", r.RTTms, r.JitterMs), fmt.Sprintf("%d%%", r.LossPct()),
-				mbps(r.DownMbps), mbps(r.UpMbps), mbps(peak), mbps(r.Total()))
+				directionCell(r.DownloadStatus, r.DownMbps, ""), directionCell(r.UploadStatus, r.UpMbps, ""), mbps(peak), mbps(r.Total()))
 			if r.Error != "" {
 				fmt.Fprintf(&b, "   %s\n", r.Error)
 			}

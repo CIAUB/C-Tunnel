@@ -62,6 +62,14 @@ func Listen(ctx context.Context, addr string) (net.Listener, error) {
 // 127.0.0.1 is an error; a tunnel IP that cannot be bound is logged once and
 // retried on the next refresh.
 func ServeAll(ctx context.Context, port int, hosts func() []string, serve func(context.Context, net.Listener)) error {
+	return ServePrepared(ctx, port, hosts, func(lctx context.Context, ln net.Listener) (func(), error) {
+		return func() { serve(lctx, ln) }, nil
+	})
+}
+
+// ServePrepared is ServeAll with synchronous per-listener setup. On a setup
+// error it cancels the listener context and closes the newly bound socket.
+func ServePrepared(ctx context.Context, port int, hosts func() []string, prepare func(context.Context, net.Listener) (func(), error)) error {
 	active := map[string]context.CancelFunc{}
 	failed := map[string]bool{}
 	var wg sync.WaitGroup
@@ -94,6 +102,17 @@ func ServeAll(ctx context.Context, port int, hosts func() []string, serve func(c
 				continue
 			}
 			ln, err := Listen(ctx, net.JoinHostPort(h, strconv.Itoa(port)))
+			var run func()
+			if err == nil {
+				lctx, cancel := context.WithCancel(ctx)
+				run, err = prepare(lctx, ln)
+				if err == nil {
+					active[h] = cancel
+				} else {
+					cancel()
+					_ = ln.Close()
+				}
+			}
 			if err != nil {
 				if h == "127.0.0.1" {
 					return err
@@ -105,13 +124,7 @@ func ServeAll(ctx context.Context, port int, hosts func() []string, serve func(c
 				continue
 			}
 			delete(failed, h)
-			lctx, cancel := context.WithCancel(ctx)
-			active[h] = cancel
-			wg.Add(1)
-			go func() {
-				defer wg.Done()
-				serve(lctx, ln)
-			}()
+			wg.Go(run)
 			log.Printf("listening on %s:%d", h, port)
 		}
 		return nil

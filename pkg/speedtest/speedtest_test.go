@@ -290,3 +290,36 @@ func TestEmptyCarrierRecordRejected(t *testing.T) {
 		t.Fatal("empty record accepted")
 	}
 }
+
+func TestCarrierMeasuresDownloadWhenUploadFails(t *testing.T) {
+	ln, err := net.Listen("tcp4", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ln.Close()
+	prefix := []byte("one-way-fixture")
+	go func() {
+		for {
+			c, err := ln.Accept()
+			if err != nil {
+				return
+			}
+			go func() {
+				defer c.Close()
+				_ = c.SetDeadline(time.Now().Add(5 * time.Second))
+				var hello [1024]byte
+				if _, err := readRecord(c, hello[:]); err != nil || hello[0] != 'D' {
+					return
+				}
+				body := make([]byte, carrierRecord)
+				copy(body, prefix)
+				for writeRecord(c, body) == nil {
+				}
+			}()
+		}
+	}()
+	down, up, err := MeasureCarrierPayload(t.Context(), ln.Addr().String(), prefix, 0, 150*time.Millisecond)
+	if err == nil || up != 0 || down <= 0 {
+		t.Fatalf("one-way carrier returned download %g, upload %g, err %v", down, up, err)
+	}
+}

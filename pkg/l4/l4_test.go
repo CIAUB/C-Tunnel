@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/rand"
+	"fmt"
 	"io"
 	"net"
 	"strconv"
@@ -71,18 +72,41 @@ func services(t *testing.T) int {
 // tunnel starts both ends of transport and returns the Iran-side forwarded port.
 func tunnel(t *testing.T, transport, kharejToken string, target int) (int, *Stats) {
 	t.Helper()
-	ctx, cancel := context.WithCancel(context.Background())
 	tunPort, fwd := freePort(t), freePort(t)
-	st := &Stats{}
+	for fwd == tunPort {
+		fwd = freePort(t)
+	}
 	iran := Config{Role: "iran", Transport: transport, Port: tunPort, Token: testToken,
 		Forwards: []Forward{{Listen: fwd, Target: target}}, Logf: t.Logf}
 	kharej := Config{Role: "kharej", Transport: transport, Port: tunPort, RemoteIP: "127.0.0.1",
 		Token: kharejToken, Pool: 4, Conns: 2, Logf: t.Logf}
-	done1, done2 := make(chan struct{}), make(chan struct{})
-	go func() { defer close(done1); _ = Run(ctx, iran, st) }()
-	time.Sleep(200 * time.Millisecond)
-	go func() { defer close(done2); _ = Run(ctx, kharej, nil) }()
-	t.Cleanup(func() { cancel(); <-done1; <-done2 })
+	ctx, cancel := context.WithCancel(context.Background())
+	ready := make(chan struct{})
+	serverDone := make(chan struct{})
+	st := &Stats{}
+	iran.Logf = func(format string, args ...any) {
+		t.Logf(format, args...)
+		if strings.Contains(format, "listening on") {
+			close(ready)
+		}
+	}
+	go func() {
+		defer close(serverDone)
+		if err := Run(ctx, iran, st); err != nil {
+			t.Errorf("Iran engine: %v", err)
+		}
+	}()
+	t.Cleanup(func() { cancel(); <-serverDone })
+	select {
+	case <-ready:
+	case <-serverDone:
+		t.Fatal("Iran engine stopped before binding its forwarded ports")
+	case <-time.After(15 * time.Second):
+		t.Fatal("Iran engine did not bind its forwarded ports")
+	}
+	clientDone := make(chan struct{})
+	go func() { defer close(clientDone); _ = Run(ctx, kharej, nil) }()
+	t.Cleanup(func() { cancel(); <-clientDone })
 	return fwd, st
 }
 
@@ -324,4 +348,92 @@ func TestProfileTuningScalingAndCrossTierInterop(t *testing.T) {
 	go func() { _ = Run(ctx, kharej, nil) }()
 	time.Sleep(250 * time.Millisecond)
 	roundTrip(t, fwd, 256<<10, false)
+}
+
+func TestUDPForwardRecoversWhileTCPConnectionStaysOpen(t *testing.T) {
+	target, tunPort, fwd := services(t), freePort(t), freePort(t)
+	busy, err := net.ListenUDP("udp", &net.UDPAddr{Port: fwd})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer busy.Close()
+	ctx, cancel := context.WithCancel(context.Background())
+	iran := Config{Role: "iran", Transport: "tcpmux", Port: tunPort, Token: testToken,
+		Forwards: []Forward{{Listen: fwd, Target: target}}}
+	kharej := Config{Role: "kharej", Transport: "tcpmux", Port: tunPort, RemoteIP: "127.0.0.1", Token: testToken}
+	stats := &Stats{}
+	stopIran, stopKharej := make(chan struct{}), make(chan struct{})
+	go func() { defer close(stopIran); _ = Run(ctx, iran, stats) }()
+	go func() { defer close(stopKharej); _ = Run(ctx, kharej, nil) }()
+	t.Cleanup(func() { cancel(); <-stopIran; <-stopKharej })
+	for deadline := time.Now().Add(7 * time.Second); stats.Links.Load() == 0; {
+		if time.Now().After(deadline) {
+			t.Fatal("tunnel did not connect")
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	addr := net.JoinHostPort("127.0.0.1", strconv.Itoa(fwd))
+	tcp, err := net.Dial("tcp", addr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tcp.Close()
+	echo := func(c net.Conn, msg string) error {
+		if _, err := io.WriteString(c, msg); err != nil {
+			return err
+		}
+		buf := make([]byte, len(msg))
+		if _, err := io.ReadFull(c, buf); err != nil {
+			return err
+		}
+		if string(buf) != msg {
+			return fmt.Errorf("echo = %q, want %q", buf, msg)
+		}
+		return nil
+	}
+	_ = tcp.SetDeadline(time.Now().Add(15 * time.Second))
+	if err := echo(tcp, "before"); err != nil {
+		t.Fatal(err)
+	}
+	if err := busy.Close(); err != nil {
+		t.Fatal(err)
+	}
+	udp, err := net.Dial("udp", addr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer udp.Close()
+	for deadline := time.Now().Add(forwardRetryEvery + 2*time.Second); ; {
+		_ = udp.SetDeadline(time.Now().Add(200 * time.Millisecond))
+		if err := echo(udp, "recovered"); err == nil {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("UDP forwarding did not recover after port was released")
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	if err := echo(tcp, "after"); err != nil {
+		t.Fatalf("existing TCP flow: %v", err)
+	}
+}
+
+func TestPeerVerificationNeedsRecentTrafficAndLiveSession(t *testing.T) {
+	c := client{st: &Stats{}}
+	now := time.Now()
+	c.st.Links.Store(2)
+	if c.recentPeer(now) {
+		t.Fatal("link count alone verified the peer")
+	}
+	c.lastPeer.Store(now.UnixNano())
+	if !c.recentPeer(now.Add(time.Second)) {
+		t.Fatal("fresh handshake ignored")
+	}
+	if c.recentPeer(now.Add(time.Minute)) {
+		t.Fatal("silent peer remained verified")
+	}
+	c.st.Links.Store(0)
+	if c.recentPeer(now) {
+		t.Fatal("closed session still verified")
+	}
 }

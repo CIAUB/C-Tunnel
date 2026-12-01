@@ -1,8 +1,11 @@
 package webpanel
 
 import (
+	"reflect"
+	"sync"
 	"time"
 
+	"ctunnel/pkg/catalog"
 	"ctunnel/pkg/tunnel"
 )
 
@@ -189,4 +192,61 @@ func (s *Server) currentTelemetry(views []tunnelView, now time.Time) telemetryVi
 		}
 	}
 	return out
+}
+
+// Overview refreshes every four seconds, often from several browsers at once.
+// Keep one bounded batch of probes in flight. GETs only read its recent results.
+type peerStatusCache struct {
+	mu      sync.Mutex
+	rows    map[string]*peerSample
+	running bool
+}
+
+type peerSample struct {
+	config   catalog.TunnelConfig
+	method   string
+	verified bool
+	at       time.Time
+}
+
+func (p *peerStatusCache) apply(configs []catalog.TunnelConfig, states []tunnel.Status, verify func([]catalog.TunnelConfig, []tunnel.Status, func(int, bool))) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	current := make(map[string]*peerSample, len(configs))
+	var pending []catalog.TunnelConfig
+	var local []tunnel.Status
+	var samples []*peerSample
+	for i, tc := range configs {
+		state := states[i]
+		if !state.Up() {
+			continue
+		}
+		sample := p.rows[tc.Name]
+		if sample == nil || sample.method != state.Method || !reflect.DeepEqual(tc, sample.config) {
+			sample = &peerSample{config: tc, method: state.Method}
+		}
+		current[tc.Name] = sample
+		age := time.Since(sample.at)
+		states[i].LinkUp = sample.verified && age < 12*time.Second
+		if !p.running && age >= 4*time.Second {
+			pending = append(pending, tc)
+			local = append(local, state)
+			samples = append(samples, sample)
+		}
+	}
+	p.rows = current
+	if len(pending) == 0 {
+		return
+	}
+	p.running = true
+	go func() {
+		verify(pending, local, func(i int, ok bool) {
+			p.mu.Lock()
+			samples[i].verified, samples[i].at = ok, time.Now()
+			p.mu.Unlock()
+		})
+		p.mu.Lock()
+		p.running = false
+		p.mu.Unlock()
+	}()
 }

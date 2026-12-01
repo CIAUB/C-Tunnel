@@ -308,6 +308,18 @@ fi''')
             (fixture/'SHA256SUMS').write_text(content)
             r=subprocess.run(['bash','-c',code],env=env,capture_output=True,text=True)
             self.assertEqual(r.returncode,expected,r.stderr)
+    def test_failed_engine_after_binary_replacement_identifies_stage_and_disk_version(self):
+        script = (ROOT/'install.sh').read_text()
+        cleanup = script[script.index('install_stage=preflight'):script.index('# bash -c SCRIPT VERSION')]
+        restart = script[script.index('install_stage=list-engines'):script.index('failed_service=ctunnel-panel.service')]
+        self.tool('ctunnel', 'echo "ctunnel 2.2.0"')
+        self.tool('systemctl', 'if [[ "$1" == list-units ]]; then echo "ctunnel-engine@demo.service loaded active running"; else exit 8; fi')
+        cleanup = cleanup.replace('/usr/local/bin/ctunnel version', 'ctunnel version')
+        run = subprocess.run(['bash', '-c', 'set -euo pipefail\ndie() { exit 1; }\n' + cleanup + restart],
+                             env=self.env, capture_output=True, text=True)
+        self.assertNotEqual(run.returncode, 0)
+        self.assertIn('CTUNNEL_FAILURE restart-service 2.2.0 ctunnel-engine@demo.service', run.stderr)
+
     def test_atomic_replace_preserves_running_inode(self):
         src=self.d/'new'; src.write_text('new version')
         dst=self.d/'target'; dst.write_text('old version')

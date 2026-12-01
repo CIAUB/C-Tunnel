@@ -11,6 +11,7 @@ import (
 	"net"
 	"os"
 	"os/exec"
+	"regexp"
 	"strconv"
 	"strings"
 	"sync"
@@ -230,10 +231,13 @@ func tunnelChecks(storeDir string) []Check {
 	// and keep the report in tunnel order.
 	per := make([][]Check, len(st.Tunnels))
 	var wg sync.WaitGroup
+	limit := make(chan struct{}, 12)
 	for i, t := range st.Tunnels {
+		limit <- struct{}{}
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
+			defer func() { <-limit }()
 			per[i] = tunnelChecksFor(storeDir, t)
 		}()
 	}
@@ -249,12 +253,12 @@ func tunnelChecksFor(storeDir string, t catalog.TunnelConfig) []Check {
 	g := "Tunnel: " + t.Name + " (" + MethodLabel(t) + ", " + t.Role + ")"
 	var out []Check
 	s := tunnel.GetStatus(t)
-	l4 := t.InterfaceLess()
+	l4 := tunnel.Effective(t).InterfaceLess()
 	switch {
 	case l4 && s.Up():
-		out = append(out, Check{Group: g, Name: "State", Level: OK, Detail: fmt.Sprintf("running, %d connection(s) to the other server", tunnel.L4Links(t.Name))})
+		out = append(out, Check{Group: g, Name: "State", Level: OK, Detail: fmt.Sprintf("service active, local engine reports %d session(s)", tunnel.L4Links(t.Name))})
 	case l4 && s.Service == "active":
-		out = append(out, Check{Group: g, Name: "State", Level: Fail, Detail: "service runs but the other server is not connected",
+		out = append(out, Check{Group: g, Name: "State", Level: Fail, Detail: "service active, local engine reports no sessions",
 			Fix: "check that both servers use the same transport, port and token, and that the Iran port is open; Live Log shows the Kharej server's errors"})
 	case s.Up():
 		out = append(out, Check{Group: g, Name: "State", Level: OK, Detail: "running, interface up"})
@@ -262,6 +266,14 @@ func tunnelChecksFor(storeDir string, t catalog.TunnelConfig) []Check {
 		out = append(out, Check{Group: g, Name: "State", Level: Fail, Detail: "service runs but " + tunnel.Dev(t.Name) + " is down", Fix: "Manage → Manage Tunnels → " + t.Name + " → Live Log"})
 	default:
 		out = append(out, Check{Group: g, Name: "State", Level: Fail, Detail: s.Service, Fix: "Manage → Manage Tunnels → " + t.Name + " → Start, then Live Log if it stops"})
+	}
+
+	if l4 && s.Up() {
+		peer := Check{Group: g, Name: "Peer through tunnel", Level: Warn, Detail: "awaiting peer verification"}
+		if tunnel.VerifiedPeer(t, s) {
+			peer.Level, peer.Detail = OK, "peer verified by the tunnel engine"
+		}
+		out = append(out, peer)
 	}
 
 	if _, err := os.Stat(storeDir + "/tunnels/" + t.Name + ".env"); err != nil {
@@ -284,7 +296,7 @@ func tunnelChecksFor(storeDir string, t catalog.TunnelConfig) []Check {
 			}
 		}
 		if t.TunRemote4 != "" {
-			out = append(out, pingCheck(g, t.TunRemote4))
+			out = append(out, pingCheck(g, tunnel.Dev(t.Name), t.TunRemote4))
 		}
 	}
 
@@ -399,14 +411,21 @@ func isRefused(err error) bool {
 	return errors.Is(err, syscall.ECONNREFUSED)
 }
 
-func pingCheck(g, ip string) Check {
-	out, _ := tunnel.Run("ping", "-c", "3", "-i", "0.3", "-W", "2", "-q", ip)
+var pingLoss = regexp.MustCompile(`([0-9]+(?:\.[0-9]+)?)% packet loss`)
+
+func pingCheck(g, device, ip string) Check {
+	out, _ := tunnel.Run("ping", "-4", "-n", "-I", device, "-c", "3", "-i", "0.3", "-W", "2", "-q", ip)
+	match := pingLoss.FindStringSubmatch(out)
+	if len(match) != 2 {
+		return Check{Group: g, Name: "Peer through tunnel", Level: Warn, Detail: "could not measure replies from " + ip}
+	}
+	loss, _ := strconv.ParseFloat(match[1], 64)
 	switch {
-	case strings.Contains(out, " 0% packet loss"):
+	case loss == 0:
 		return Check{Group: g, Name: "Peer through tunnel", Level: OK, Detail: ip + " answers"}
-	case strings.Contains(out, "100% packet loss") || out == "":
+	case loss >= 100:
 		return Check{Group: g, Name: "Peer through tunnel", Level: Fail, Detail: ip + " does not answer", Fix: "check the other server: same method, port and secret token; Health Check there too"}
 	default:
-		return Check{Group: g, Name: "Peer through tunnel", Level: Warn, Detail: ip + " answers with loss", Fix: "Connection Test: try a method that passes cleanly, or rudp-fec"}
+		return Check{Group: g, Name: "Peer through tunnel", Level: Warn, Detail: ip + " answers with " + match[1] + "% loss", Fix: "Connection Test: try a method that passes cleanly, or rudp-fec"}
 	}
 }

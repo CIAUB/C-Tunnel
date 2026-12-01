@@ -91,7 +91,7 @@ func TestFilterTunnels(t *testing.T) {
 	}
 
 	summary := TunnelSummaryLine(entries)
-	if !strings.Contains(summary, "Total 3") || !strings.Contains(summary, "Up 2") || !strings.Contains(summary, "Stopped 1") {
+	if !strings.Contains(summary, "Total 3") || !strings.Contains(summary, "Up 2") || !strings.Contains(summary, "Stopped 1") || !strings.Contains(summary, "Awaiting peer 0") {
 		t.Fatalf("unexpected summary: %q", summary)
 	}
 }

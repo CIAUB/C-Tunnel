@@ -3,6 +3,7 @@ package webpanel
 import (
 	"net/http"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -83,5 +84,33 @@ func TestUpdateScriptEndsWithAResultLine(t *testing.T) {
 		if !strings.Contains(s, want) {
 			t.Fatalf("script lacks %q:\n%s", want, s)
 		}
+	}
+}
+
+func TestPartialUpgradeReturnsActualDiskVersionAndService(t *testing.T) {
+	stubUpdate(t)
+	for _, sample := range []struct{ log, stage, version, service string }{
+		{"CTUNNEL_FAILURE restart-service 2.2.0 ctunnel-proxy.service\n== update failed (exit 1)\n", "restart-service", "2.2.0", "ctunnel-proxy.service"},
+		{"CTUNNEL_FAILURE download-installer 2.1.1 -\n== update failed (exit 22)\n", "download-installer", "2.1.1", ""},
+	} {
+		if err := os.WriteFile(updateLog, []byte(sample.log), 0600); err != nil {
+			t.Fatal(err)
+		}
+		st := readUpdateStatus()
+		if st.OK || !st.Done || st.Stage != sample.stage || st.DiskVersion != sample.version || st.FailedService != sample.service {
+			t.Fatalf("partial failure not preserved: %+v", st)
+		}
+	}
+}
+
+func TestUpdateReportsTempFileFailure(t *testing.T) {
+	stubUpdate(t)
+	t.Setenv("TMPDIR", filepath.Join(t.TempDir(), "missing"))
+	if err := exec.Command("bash", "-c", updateScript("CIAUB/C-Tunnel")).Run(); err == nil {
+		t.Fatal("update unexpectedly succeeded")
+	}
+	st := readUpdateStatus()
+	if !st.Done || st.OK || st.Stage != "prepare-installer" || st.DiskVersion == "" {
+		t.Fatalf("missing terminal failure: %+v", st)
 	}
 }

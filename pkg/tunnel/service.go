@@ -57,6 +57,10 @@ func systemctl(args ...string) error {
 // Save normalizes tc against the store, then persists it to state.json and its env file.
 // An existing instance is stopped before its env file is replaced.
 func Save(st *catalog.Store, tc *catalog.TunnelConfig) error {
+	return save(st, tc, false)
+}
+
+func save(st *catalog.Store, tc *catalog.TunnelConfig, restoring bool) error {
 	name := SanitizeName(tc.Name)
 	var others []catalog.TunnelConfig
 	for _, t := range st.Tunnels {
@@ -68,11 +72,17 @@ func Save(st *catalog.Store, tc *catalog.TunnelConfig) error {
 		return err
 	}
 	if tc.StreamTLS && IsPassivePeer(*tc) {
-		pin, err := streamtls.EnsureIdentity(streamtls.IdentityPath(st.Dir))
-		if err != nil {
-			return fmt.Errorf("prepare listener identity: %w", err)
+		if restoring {
+			if err := checkRestoreIdentity(st.Dir, *tc); err != nil {
+				return err
+			}
+		} else {
+			pin, err := streamtls.EnsureIdentity(streamtls.IdentityPath(st.Dir))
+			if err != nil {
+				return fmt.Errorf("prepare listener identity: %w", err)
+			}
+			tc.StreamPin = pin
 		}
-		tc.StreamPin = pin
 	}
 	// Stop the old service before replacing its env file. systemd reads that file
 	// from ExecStop/ExecStopPost, so a rewrite first would tear down the new config

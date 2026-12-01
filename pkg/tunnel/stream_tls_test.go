@@ -4,6 +4,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"os"
 	"strings"
 	"testing"
 
@@ -160,5 +161,65 @@ func TestQUICDatagramSetup(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestRestoreChecksListenerIdentityBeforeAnyTunnel(t *testing.T) {
+	for _, missing := range []bool{false, true} {
+		dir := t.TempDir()
+		listener := iranTunnel("wssmux", "203.0.113.2")
+		listener.Name, listener.StreamTLS, listener.StreamPin = "pinned", true, strings.Repeat("f", 64)
+		other := iranTunnel("tcp", "203.0.113.8")
+		other.Name = "first"
+		if !missing {
+			if _, err := streamtls.EnsureIdentity(streamtls.IdentityPath(dir)); err != nil {
+				t.Fatal(err)
+			}
+		}
+		data, err := json.Marshal(BackupFile{Format: BackupFormatV2, Tunnels: []catalog.TunnelConfig{other, listener}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, err = RestoreBackup(dir, data, true)
+		if err == nil || !strings.Contains(err.Error(), "listener identity") {
+			t.Fatalf("missing=%v, error=%v", missing, err)
+		}
+		store, err := catalog.LoadStore(dir)
+		if err != nil || len(store.Tunnels) != 0 {
+			t.Fatalf("partially restored: %v, %v", store, err)
+		}
+		if missing {
+			if _, err := os.Stat(streamtls.IdentityPath(dir)); !errors.Is(err, os.ErrNotExist) {
+				t.Fatalf("generated identity during preflight: %v", err)
+			}
+		}
+	}
+}
+
+func TestRestoreMatchingListenerPreservesPin(t *testing.T) {
+	oldRun := Run
+	Run = func(string, ...string) (string, error) { return "", nil }
+	t.Cleanup(func() { Run = oldRun })
+	dir := t.TempDir()
+	pin, err := streamtls.EnsureIdentity(streamtls.IdentityPath(dir))
+	if err != nil {
+		t.Fatal(err)
+	}
+	tc := iranTunnel("wssmux", "203.0.113.2")
+	tc.Name, tc.StreamTLS, tc.StreamPin = "paired", true, pin
+	data, err := json.Marshal(BackupFile{Format: BackupFormatV2, Tunnels: []catalog.TunnelConfig{tc}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	res, err := RestoreBackup(dir, data, false)
+	if err != nil || len(res.Created) != 1 || len(res.Failed) != 0 {
+		t.Fatalf("restore failed: %+v, %v", res, err)
+	}
+	st, err := catalog.LoadStore(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, ok := st.Find(tc.Name); !ok || got.StreamPin != pin {
+		t.Fatal("paired identity not preserved")
 	}
 }

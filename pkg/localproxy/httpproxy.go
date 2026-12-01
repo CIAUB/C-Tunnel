@@ -16,7 +16,6 @@ import (
 	"time"
 
 	"ctunnel/pkg/socks"
-	"ctunnel/pkg/tunlisten"
 )
 
 // A minimal HTTP proxy: CONNECT for HTTPS (and any TCP the client tunnels
@@ -24,28 +23,22 @@ import (
 // proxy for clients that speak HTTP-proxy instead — browsers, and tools that
 // only take an http_proxy setting.
 
-// serveHTTP runs the HTTP proxy on the selected listeners until ctx is cancelled.
-func serveHTTP(ctx context.Context, port int, hosts func() []string, auth socks.AuthFunc) error {
-	transport := newForwardTransport()
-	defer transport.CloseIdleConnections()
-	handler := &httpProxy{auth: auth, transport: transport}
-	return tunlisten.ServeAll(ctx, port, hosts, func(lctx context.Context, ln net.Listener) {
-		srv := &http.Server{
-			Handler:           handler,
-			BaseContext:       func(net.Listener) context.Context { return lctx },
-			ReadHeaderTimeout: 10 * time.Second,
-			IdleTimeout:       60 * time.Second,
-		}
-		stop := context.AfterFunc(lctx, func() {
-			_ = ln.Close()
-			_ = srv.Close()
-		})
-		defer stop()
-		defer srv.Close()
-		if err := srv.Serve(ln); err != nil && !errors.Is(err, http.ErrServerClosed) && lctx.Err() == nil {
-			log.Printf("http proxy on %s stopped: %v", ln.Addr(), err)
-		}
+func (p *httpProxy) serveListener(lctx context.Context, ln net.Listener) {
+	srv := &http.Server{
+		Handler:           p,
+		BaseContext:       func(net.Listener) context.Context { return lctx },
+		ReadHeaderTimeout: 10 * time.Second,
+		IdleTimeout:       60 * time.Second,
+	}
+	stop := context.AfterFunc(lctx, func() {
+		_ = ln.Close()
+		_ = srv.Close()
 	})
+	defer stop()
+	defer srv.Close()
+	if err := srv.Serve(ln); err != nil && !errors.Is(err, http.ErrServerClosed) && lctx.Err() == nil {
+		log.Printf("http proxy on %s stopped: %v", ln.Addr(), err)
+	}
 }
 
 type httpProxy struct {

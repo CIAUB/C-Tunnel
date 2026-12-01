@@ -61,6 +61,7 @@ type Server struct {
 	responder      *testResponder
 	jobMu          sync.Mutex
 	jobs           map[string]*linkTestJob
+	peers          peerStatusCache
 	telemetryMu    sync.Mutex
 	telemetry      *telemetryState
 	versionMu      sync.Mutex
@@ -561,7 +562,7 @@ func state(s tunnel.Status) string {
 	case s.Up():
 		return "up"
 	case s.Service == "active":
-		return "no link"
+		return "awaiting peer"
 	default:
 		return s.Service
 	}
@@ -575,6 +576,7 @@ func (s *Server) handleOverview(w http.ResponseWriter, r *http.Request) {
 	}
 	views := make([]tunnelView, 0, len(st.Tunnels))
 	statuses := tunnel.GetStatuses(st.Tunnels)
+	s.peers.apply(st.Tunnels, statuses, tunnel.VerifyPeers)
 	for i, t := range st.Tunnels {
 		t.Profile = catalog.EffectiveProfile(t)
 		link, _ := catalog.EncodeSetupLink(t)

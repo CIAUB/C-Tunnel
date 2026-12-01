@@ -1,6 +1,7 @@
 package webpanel
 
 import (
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -82,5 +83,50 @@ func TestOverviewReadsBackgroundHistoryWithoutSampling(t *testing.T) {
 		if h := got.Tunnels["ir-1"].RXHistory; h[len(h)-1] != 8 {
 			t.Fatalf("load %d: last sample %v, want 8 Mbps", i, h[len(h)-1])
 		}
+	}
+}
+
+func TestOverviewSharesPendingPeerCheck(t *testing.T) {
+	var cache peerStatusCache
+	configs := []catalog.TunnelConfig{{Name: "sample", Method: "tcp", RemoteIP: "192.0.2.1"}}
+	local := func() []tunnel.Status { return []tunnel.Status{{Service: "active", LinkUp: true, Method: "tcp"}} }
+	var calls atomic.Int32
+	started, allow := make(chan struct{}), make(chan struct{})
+	check := func(_ []catalog.TunnelConfig, _ []tunnel.Status, record func(int, bool)) {
+		if calls.Add(1) == 1 {
+			close(started)
+		}
+		<-allow
+		record(0, true)
+	}
+	states := local()
+	cache.apply(configs, states, check)
+	if states[0].LinkUp {
+		t.Fatal("unverified peer shown online")
+	}
+	<-started
+	for range 10 {
+		cache.apply(configs, local(), check)
+	}
+	close(allow)
+	for deadline := time.Now().Add(time.Second); ; {
+		states = local()
+		cache.apply(configs, states, check)
+		if states[0].LinkUp {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("completed check not published")
+		}
+		time.Sleep(time.Millisecond)
+	}
+	if calls.Load() != 1 {
+		t.Fatalf("launched %d duplicate checks", calls.Load())
+	}
+	configs[0].RemoteIP = "192.0.2.2"
+	states = local()
+	cache.apply(configs, states, check)
+	if states[0].LinkUp {
+		t.Fatal("reconfigured peer reused an old verification")
 	}
 }

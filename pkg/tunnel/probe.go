@@ -66,7 +66,7 @@ func ProbeAlive(tc catalog.TunnelConfig) bool {
 	// L3 / L2 tunnel: wake up idle carrier / ARP / WireGuard endpoint first.
 	if eff.TunRemote4 != "" {
 		wakeTunnel(eff.TunRemote4)
-		if _, _, ok := probeTCPEcho(net.JoinHostPort(eff.TunRemote4, strconv.Itoa(agentBenchPort)), 2, 1500*time.Millisecond); ok {
+		if _, _, _, ok := probeTCPEcho(net.JoinHostPort(eff.TunRemote4, strconv.Itoa(agentBenchPort)), 2, 1500*time.Millisecond); ok {
 			return true
 		}
 		if res := pingIP(eff.TunRemote4, false, 3, 1500*time.Millisecond); res.OK {
@@ -110,8 +110,8 @@ func measurePingFor(eff catalog.TunnelConfig) PingResult {
 		if res, ok := pingTarget(target, 1200*time.Millisecond); ok {
 			return res
 		}
-		if rtt, jit, ok := measureL4Probe(eff.Name, 3, 1200*time.Millisecond); ok {
-			return PingResult{OK: true, RTTMs: rtt, JitterMs: jit, LossPct: 0, Probe: "l4-stream"}
+		if rtt, jit, loss, ok := measureL4Probe(eff.Name, 3, 1200*time.Millisecond); ok {
+			return PingResult{OK: true, RTTMs: rtt, JitterMs: jit, LossPct: loss, Probe: "l4-stream"}
 		}
 		if ip := net.ParseIP(strings.TrimSpace(eff.RemoteIP)); ip != nil && !ip.IsUnspecified() && eff.Port > 0 && isTCPDialableL4(eff.Method) {
 			if rtt, jit, loss, ok := probeTCPConnect(net.JoinHostPort(ip.String(), strconv.Itoa(eff.Port)), 3, 1200*time.Millisecond); ok {
@@ -127,8 +127,8 @@ func measurePingFor(eff catalog.TunnelConfig) PingResult {
 		return res
 	}
 	if eff.TunRemote4 != "" {
-		if rtt, jit, ok := probeTCPEcho(net.JoinHostPort(eff.TunRemote4, strconv.Itoa(agentBenchPort)), 3, 1000*time.Millisecond); ok {
-			return PingResult{OK: true, RTTMs: rtt, JitterMs: jit, LossPct: 0, Probe: "tunnel-echo"}
+		if rtt, jit, loss, ok := probeTCPEcho(net.JoinHostPort(eff.TunRemote4, strconv.Itoa(agentBenchPort)), 3, 1000*time.Millisecond); ok {
+			return PingResult{OK: true, RTTMs: rtt, JitterMs: jit, LossPct: loss, Probe: "tunnel-echo"}
 		}
 	}
 	return PingResult{LossPct: 100}
@@ -163,10 +163,10 @@ func wakeTunnel(ip string) {
 	}
 }
 
-func probeTCPEcho(addr string, count int, timeout time.Duration) (rttMs, jitterMs float64, ok bool) {
+func probeTCPEcho(addr string, count int, timeout time.Duration) (rttMs, jitterMs, lossPct float64, ok bool) {
 	c, err := net.DialTimeout("tcp", addr, timeout)
 	if err != nil {
-		return 0, 0, false
+		return 0, 0, 100, false
 	}
 	defer c.Close()
 	if tc, ok := c.(*net.TCPConn); ok {
@@ -174,7 +174,7 @@ func probeTCPEcho(addr string, count int, timeout time.Duration) (rttMs, jitterM
 	}
 	_ = c.SetDeadline(time.Now().Add(timeout * time.Duration(max(count, 1))))
 	if _, err := io.WriteString(c, echoHeader); err != nil {
-		return 0, 0, false
+		return 0, 0, 100, false
 	}
 	var samples []float64
 	var msg, reply [24]byte
@@ -190,10 +190,10 @@ func probeTCPEcho(addr string, count int, timeout time.Duration) (rttMs, jitterM
 		samples = append(samples, float64(time.Since(t0).Microseconds())/1000.0)
 	}
 	if len(samples) == 0 {
-		return 0, 0, false
+		return 0, 0, 100, false
 	}
 	avg, jit := statsFloat(samples)
-	return avg, jit, true
+	return avg, jit, 100 * (1 - float64(len(samples))/float64(max(count, 1))), true
 }
 
 func probeTCPConnect(addr string, count int, timeout time.Duration) (rttMs, jitterMs, lossPct float64, ok bool) {
@@ -218,11 +218,11 @@ func probeTCPConnect(addr string, count int, timeout time.Duration) (rttMs, jitt
 }
 
 func probeL4Echo(name string, timeout time.Duration) bool {
-	_, _, ok := measureL4Probe(name, 1, timeout)
+	_, _, _, ok := measureL4Probe(name, 1, timeout)
 	return ok
 }
 
-func measureL4Probe(name string, count int, timeout time.Duration) (rttMs, jitterMs float64, ok bool) {
+func measureL4Probe(name string, count int, timeout time.Duration) (rttMs, jitterMs, lossPct float64, ok bool) {
 	sock := filepath.Join(L4Dir, Dev(name), "probe.sock")
 	var samples []float64
 	for i := 0; i < max(count, 1); i++ {
@@ -242,10 +242,10 @@ func measureL4Probe(name string, count int, timeout time.Duration) (rttMs, jitte
 		}
 	}
 	if len(samples) == 0 {
-		return 0, 0, false
+		return 0, 0, 100, false
 	}
 	avg, jit := statsFloat(samples)
-	return avg, jit, true
+	return avg, jit, 100 * (1 - float64(len(samples))/float64(max(count, 1))), true
 }
 
 var (

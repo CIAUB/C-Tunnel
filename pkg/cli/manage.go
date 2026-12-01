@@ -143,7 +143,7 @@ func changePeerMenu() {
 			Pause()
 			return
 		}
-		statuses := tunnel.GetStatuses(st.Tunnels)
+		statuses := tunnel.DisplayStatuses(st.Tunnels)
 		entries := BuildTunnelEntries(st.Tunnels, statuses)
 		groups := GroupTunnels(entries)
 		title, _ := peerMenuOptionFor(st.Tunnels)
@@ -283,7 +283,7 @@ func manageTunnels() {
 			Pause()
 			return
 		}
-		statuses := tunnel.GetStatuses(st.Tunnels)
+		statuses := tunnel.DisplayStatuses(st.Tunnels)
 		allEntries := BuildTunnelEntries(st.Tunnels, statuses)
 		shown, filterLabel, _ := FilterTunnels(allEntries, filter)
 		groups := GroupTunnels(shown)
@@ -893,11 +893,11 @@ func tunnelMetrics() {
 		Pause()
 		return
 	}
+	statuses := tunnel.DisplayStatuses(st.Tunnels)
 	before := map[string]ifStats{}
 	for _, t := range st.Tunnels {
 		before[t.Name] = readIfStats(tunnel.Dev(t.Name))
 	}
-	statuses := tunnel.GetStatuses(st.Tunnels)
 	time.Sleep(time.Second)
 	groups := GroupTunnels(BuildTunnelEntries(st.Tunnels, statuses))
 	for _, g := range groups {

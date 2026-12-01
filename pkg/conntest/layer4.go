@@ -293,23 +293,33 @@ func (r *Responder) startCarrierDirect(remoteIP string, remotePort int, prefix [
 	return nil
 }
 
+// Existing readers treat l4Failed as a failed row. Updated readers also use
+// its echo count and rates to recover the successful direction of a partial run.
+func (r *Responder) setL4Result(st *l4.Stats, state, phase, recv int, rtt, jitter, down, up float64) {
+	v1State, v2State := state, state
+	if state == l4Done {
+		if recv == 0 || down < 1 || up < 1 {
+			v1State = l4Failed
+		}
+		if recv == 0 || math.Round(down*10) == 0 || math.Round(up*10) == 0 {
+			v2State = l4Failed
+		}
+	}
+	r.l4.mu.Lock()
+	defer r.l4.mu.Unlock()
+	if r.l4.stats == st {
+		r.l4.result = packL4(v1State, recv, rtt, jitter, down, up)
+		r.l4.resultV2 = packL4V2(v2State, phase, recv, rtt, jitter, down, up)
+	}
+}
+
 func (r *Responder) measureCarrierDirect(ctx context.Context, done chan struct{}, st *l4.Stats, addr string, prefix []byte) {
 	defer close(done)
-	set := func(state, phase, recv int, rttMs, jitMs, downMbps, upMbps float64) {
-		v1 := packL4(state, recv, rttMs, jitMs, downMbps, upMbps)
-		v2 := packL4V2(state, phase, recv, rttMs, jitMs, downMbps, upMbps)
-		r.l4.mu.Lock()
-		if r.l4.stats == st {
-			r.l4.result = v1
-			r.l4.resultV2 = v2
-		}
-		r.l4.mu.Unlock()
-	}
 	mctx, cancel := context.WithTimeout(ctx, l4Measure)
 	defer cancel()
 	rtts := speedtest.CarrierPayloadRTTLive(mctx, addr, prefix, Probes, 20*time.Millisecond, func(_ int, cur []float64) {
 		avg, jit := stats(cur)
-		set(l4Running, l4PhaseEcho, len(cur), avg, jit, 0, 0)
+		r.setL4Result(st, l4Running, l4PhaseEcho, len(cur), avg, jit, 0, 0)
 	})
 	received := len(rtts)
 	rtt, jitter := stats(rtts)
@@ -318,32 +328,18 @@ func (r *Responder) measureCarrierDirect(ctx context.Context, done chan struct{}
 		var liveDown, liveUp float64
 		// On Iran dialing Kharej: 'U' sends Iran→Kharej (= Kharej Download, stored in up slot)
 		// and 'D' receives Kharej→Iran (= Kharej Upload, stored in down slot).
-		set(l4Running, l4PhaseDownload, received, rtt, jitter, 0, 0)
-		d, u, err := speedtest.MeasureCarrierPayloadLive(mctx, addr, prefix, 200*time.Millisecond, 800*time.Millisecond, func(dir byte, mbps float64) {
+		r.setL4Result(st, l4Running, l4PhaseDownload, received, rtt, jitter, 0, 0)
+		down, up, _ = speedtest.MeasureCarrierPayloadLive(mctx, addr, prefix, 200*time.Millisecond, 800*time.Millisecond, func(dir byte, mbps float64) {
 			if dir == 'U' {
 				liveUp = mbps
-				set(l4Running, l4PhaseDownload, received, rtt, jitter, liveDown, liveUp)
+				r.setL4Result(st, l4Running, l4PhaseDownload, received, rtt, jitter, liveDown, liveUp)
 			} else {
 				liveDown = mbps
-				set(l4Running, l4PhaseUpload, received, rtt, jitter, liveDown, liveUp)
+				r.setL4Result(st, l4Running, l4PhaseUpload, received, rtt, jitter, liveDown, liveUp)
 			}
 		})
-		if err == nil {
-			down, up = d, u
-		} else {
-			if d > 0 {
-				down = d
-			} else {
-				down = liveDown
-			}
-			if u > 0 {
-				up = u
-			} else {
-				up = liveUp
-			}
-		}
 	}
-	set(l4Done, l4PhaseUpload, received, rtt, jitter, down, up)
+	r.setL4Result(st, l4Done, l4PhaseUpload, received, rtt, jitter, down, up)
 }
 
 func (r *Responder) stopL4() {
@@ -365,22 +361,12 @@ func (r *Responder) stopL4() {
 }
 
 func (r *Responder) measureL4(st *l4.Stats, fwd int) {
-	set := func(state, phase, recv int, rttMs, jitMs, downMbps, upMbps float64) {
-		v1 := packL4(state, recv, rttMs, jitMs, downMbps, upMbps)
-		v2 := packL4V2(state, phase, recv, rttMs, jitMs, downMbps, upMbps)
-		r.l4.mu.Lock()
-		if r.l4.stats == st {
-			r.l4.result = v1
-			r.l4.resultV2 = v2
-		}
-		r.l4.mu.Unlock()
-	}
 	deadline := time.Now().Add(4 * time.Second)
 	for st.Links.Load() == 0 && time.Now().Before(deadline) {
 		time.Sleep(40 * time.Millisecond)
 	}
 	if st.Links.Load() == 0 {
-		set(l4Failed, l4PhaseEcho, 0, 0, 0, 0, 0)
+		r.setL4Result(st, l4Failed, l4PhaseEcho, 0, 0, 0, 0, 0)
 		return
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), l4Measure)
@@ -388,7 +374,7 @@ func (r *Responder) measureL4(st *l4.Stats, fwd int) {
 	addr := net.JoinHostPort("127.0.0.1", strconv.Itoa(fwd))
 	rtts, _ := speedtest.EchoRTTsLive(addr, Probes, func(_ int, cur []float64) {
 		curRTT, curJit := stats(cur)
-		set(l4Running, l4PhaseEcho, len(cur), curRTT, curJit, 0, 0)
+		r.setL4Result(st, l4Running, l4PhaseEcho, len(cur), curRTT, curJit, 0, 0)
 	})
 	received := len(rtts)
 	rtt, jitter := stats(rtts)
@@ -399,38 +385,34 @@ func (r *Responder) measureL4(st *l4.Stats, fwd int) {
 		// so the Kharej panel consistently observes Upload → Download across all methods.
 		// Measure both directions independently with 4 streams so one slow direction
 		// never cancels the other.
-		set(l4Running, l4PhaseUpload, received, rtt, jitter, 0, 0)
+		r.setL4Result(st, l4Running, l4PhaseUpload, received, rtt, jitter, 0, 0)
 		d, errD := speedtest.MeasureDirectionNLive(ctx, addr, 'D', l4SpeedStreams, 350*time.Millisecond, 1100*time.Millisecond, func(_ byte, mbps float64) {
 			liveDown = mbps
-			set(l4Running, l4PhaseUpload, received, rtt, jitter, liveDown, liveUp)
+			r.setL4Result(st, l4Running, l4PhaseUpload, received, rtt, jitter, liveDown, liveUp)
 		})
 		if errD == nil {
 			down = d
-		} else if liveDown > 0 {
-			down = liveDown
 		}
 		// Let previous direction's streams close cleanly before opening the next set.
 		select {
 		case <-ctx.Done():
 		case <-time.After(80 * time.Millisecond):
 		}
-		set(l4Running, l4PhaseDownload, received, rtt, jitter, down, 0)
+		r.setL4Result(st, l4Running, l4PhaseDownload, received, rtt, jitter, down, 0)
 		u, errU := speedtest.MeasureDirectionNLive(ctx, addr, 'U', l4SpeedStreams, 350*time.Millisecond, 1100*time.Millisecond, func(_ byte, mbps float64) {
 			liveUp = mbps
-			set(l4Running, l4PhaseDownload, received, rtt, jitter, down, liveUp)
+			r.setL4Result(st, l4Running, l4PhaseDownload, received, rtt, jitter, down, liveUp)
 		})
 		if errU == nil {
 			up = u
-		} else if liveUp > 0 {
-			up = liveUp
 		}
 	}
-	set(l4Done, l4PhaseDownload, received, rtt, jitter, down, up)
+	r.setL4Result(st, l4Done, l4PhaseDownload, received, rtt, jitter, down, up)
 }
 
 func validL4(transport string) bool {
 	m, ok := catalog.LookupMethod(transport)
-	return ok && m.L4()
+	return ok && m.L4() && UnpairedReason(m.Name) == ""
 }
 
 func (r *Responder) SetL4Port(port int) { r.l4Port.Store(int32(port)) }
@@ -664,11 +646,14 @@ func (s *session) pollL4Result(ctx context.Context, row Result, cerr <-chan erro
 				}
 				onLive(phase, &live)
 			}
-		case l4Failed:
-			row.Received = 0
-			return row
-		case l4Done:
-			row.Received, row.RTTms, row.JitterMs, row.DownMbps, row.UpMbps = received, rtt, jitter, up, down
+		case l4Failed, l4Done:
+			row.Received, row.RTTms, row.JitterMs = received, rtt, jitter
+			if received > 0 {
+				// The responder measures from Iran, opposite to the report.
+				row.setThroughput(up, down)
+			} else {
+				row.DownloadStatus, row.UploadStatus = directionNotMeasured, directionNotMeasured
+			}
 			return row
 		}
 	}

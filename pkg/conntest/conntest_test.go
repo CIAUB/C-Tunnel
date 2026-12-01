@@ -80,7 +80,7 @@ func TestRecommendPicksFastestTotal(t *testing.T) {
 	if strings.Index(v, "wireguard") > strings.Index(v, "dtls-1.3") || !strings.Contains(v, "blocked: gre") {
 		t.Fatal("fastest method is not listed first")
 	}
-	lossy := []Result{{Method: "gre", Sent: 10, Received: 6}, {Method: "rudp-fec", Sent: 10, Received: 7}}
+	lossy := []Result{{Method: "gre", Sent: 10, Received: 6}, {Method: "rudp-fec", Sent: 10, Received: 7, DownMbps: 3, UpMbps: 2}}
 	if m, _ := Recommend(lossy); m != "rudp-fec" {
 		t.Fatalf("lossy path: got %s", m)
 	}
@@ -377,4 +377,41 @@ func TestRunOnlyLimitsTheRows(t *testing.T) {
 		}
 	}
 	t.Logf("four rows (%d probes each) in %v", Probes, time.Since(start).Round(time.Second))
+}
+
+func TestIncompleteThroughputDoesNotPassOrWin(t *testing.T) {
+	for _, rates := range [][2]float64{{0, 0}, {0, 1200}, {1200, 0}} {
+		r := Result{Method: "gre", Sent: Probes, Received: Probes, UpMbps: rates[0], DownMbps: rates[1]}
+		if r.Status() == "ok" {
+			t.Errorf("echo-only or one-way row passed: %+v", r)
+		}
+		if best := BestSettings([]Result{r}, 0); best.Method != "" {
+			t.Errorf("incomplete direct row recommended: %+v", best)
+		}
+		r.Method, r.Mode = "frp+gre", "REVERSE"
+		if best := BestSettings([]Result{r}, 0); best.Reverse != "" {
+			t.Errorf("incomplete reverse row recommended: %+v", best)
+		}
+	}
+}
+
+func TestQUICUnpairedSkipMatchesExplicitRejection(t *testing.T) {
+	const method = catalog.MethodQUICDatagram
+	err := CheckOnly([]string{method})
+	if err == nil {
+		t.Fatal("unpaired method accepted")
+	}
+	rows, _, _ := newRows(probes(), func(int) bool { return true })
+	var matched int
+	for _, row := range rows {
+		if stripMethodPrefix(row.Method) == method {
+			matched++
+			if row.Skipped != err.Error() || row.Phase != "" {
+				t.Errorf("row %+v, expected %q", row, err)
+			}
+		}
+	}
+	if matched != 2 {
+		t.Errorf("got %d QUIC rows", matched)
+	}
 }

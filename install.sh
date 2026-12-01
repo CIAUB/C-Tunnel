@@ -29,6 +29,19 @@ step() { printf '%b▸%b %b%s%b\n' "${C_CYAN}" "${C_RST}" "${C_BOLD}" "$*" "${C_
 ok()   { printf '%b✓%b %s\n' "${C_GREEN}" "${C_RST}" "$*"; }
 warn() { printf '%b!%b %s\n' "${C_YELLOW}" "${C_RST}" "$*" >&2; }
 
+install_stage=preflight
+failed_service=-
+installer_exit() {
+    local rc="$1" disk_version
+    if ((rc != 0)); then
+        disk_version="$(/usr/local/bin/ctunnel version 2>/dev/null | awk '$1 == "ctunnel" {print $2; exit}')" || disk_version=""
+        printf 'CTUNNEL_FAILURE %s %s %s\n' "$install_stage" "${disk_version:-unknown}" "$failed_service" >&2
+    fi
+    if [[ -n "${WORK:-}" ]]; then rm -rf -- "$WORK"; fi
+}
+WORK=""
+trap 'installer_exit "$?"' EXIT
+
 # bash -c SCRIPT VERSION puts VERSION in $0, whereas bash install.sh VERSION
 # and bash -c SCRIPT -- VERSION put it in $1. Never treat a file path as a tag.
 resolve_installer_version() {
@@ -349,6 +362,7 @@ use_offline() {
         cp "${bundle_dir}/${a}" "${WORK}/${a}"
     done
 
+    install_stage=verify-assets
     step "Verifying SHA-256..."
     for a in "${ASSETS[@]}"; do
         line="$(awk -v name="$a" '$2 == name && length($1) == 64 && $1 !~ /[^0-9a-fA-F]/ {print}' "${WORK}/SHA256SUMS")"
@@ -362,7 +376,7 @@ use_offline() {
 }
 
 WORK="$(mktemp -d)"
-trap 'rm -rf "${WORK}"' EXIT
+install_stage=prepare-assets
 
 if [[ -n "${OFFLINE_SRC:-}" ]]; then
     use_offline "${OFFLINE_SRC}"
@@ -372,6 +386,7 @@ else
     fetch_release
 fi
 
+install_stage=install-files
 # Rename on the same filesystem: running executables remain intact until restart.
 atomic_binary() {
     local staged
@@ -399,16 +414,31 @@ install -d -m 0700 /etc/ctunnel /etc/ctunnel/tunnels
 if command -v restorecon >/dev/null 2>&1; then
     restorecon -RF /usr/local/bin/ctunnel /usr/local/bin/ctunnel-engine /usr/local/bin/c-tunnel /usr/local/lib/ctunnel /etc/systemd/system/ctunnel*.service 2>/dev/null || true
 fi
+install_stage=reload-systemd
 systemctl daemon-reload
 
 # Pick up the new engine and panel binaries on update.
-systemctl try-restart 'ctunnel-engine@*.service' ctunnel-panel.service || die "files installed, but service restart failed; inspect journalctl"
+install_stage=list-engines
+engines="$(systemctl list-units --all --type=service --plain --no-legend 'ctunnel-engine@*.service')"
+install_stage=restart-service
+while read -r engine _; do
+    [[ "$engine" == ctunnel-engine@*.service ]] || continue
+    failed_service="$engine"
+    systemctl try-restart "$engine" || die "files installed, but engine restart failed; inspect journalctl -u $engine"
+done <<< "$engines"
+failed_service=ctunnel-panel.service
+systemctl try-restart "$failed_service" || die "files installed, but panel restart failed; inspect journalctl -u $failed_service"
 if [[ -f /etc/systemd/system/ctunnel-proxy.service ]]; then
-    systemctl try-restart ctunnel-proxy.service || die "files installed, but proxy restart failed; inspect journalctl -u ctunnel-proxy"
+    failed_service=ctunnel-proxy.service
+    systemctl try-restart "$failed_service" || die "files installed, but proxy restart failed; inspect journalctl -u $failed_service"
 fi
-# The agent answers the tunnel benchmark and runs failover; idle without tunnels.
-systemctl enable ctunnel-agent.service >/dev/null 2>&1 || die "cannot enable ctunnel-agent.service"
-systemctl restart ctunnel-agent.service || die "files installed, but ctunnel-agent did not start; inspect journalctl -u ctunnel-agent"
+failed_service=ctunnel-agent.service
+install_stage=enable-service
+systemctl enable "$failed_service" >/dev/null 2>&1 || die "cannot enable $failed_service"
+install_stage=restart-service
+systemctl restart "$failed_service" || die "files installed, but agent did not start; inspect journalctl -u $failed_service"
+failed_service=-
+install_stage=read-version
 
 echo
 INSTALLED_VER="$(/usr/local/bin/ctunnel version | awk '{print $2}')"
@@ -419,6 +449,7 @@ apply_setup_link() {
     step "Connecting tunnel from setup link..."
     /usr/local/bin/ctunnel apply-link "$APPLY_LINK" || die "C-Tunnel installed, but applying the setup link failed"
 }
+install_stage=apply-setup-link
 apply_setup_link
 
 if [[ -z "${APPLY_LINK:-}" ]]; then

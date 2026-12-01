@@ -277,8 +277,13 @@ func newRows(ps []probe, usable func(i int) bool) (rows []Result, dir, rev []int
 			continue
 		}
 		if m.L4() {
-			rows = append(rows, Result{Method: m.Name, Family: string(m.Family), Mode: "REVERSE", Phase: "wait"})
-			rows = append(rows, Result{Method: "direct+" + m.Name, Family: string(m.Family), Mode: "DIRECT", Phase: "wait"})
+			reverse := Result{Method: m.Name, Family: string(m.Family), Mode: "REVERSE", Phase: "wait"}
+			if reason := UnpairedReason(m.Name); reason != "" {
+				reverse.Skipped, reverse.Phase = reason, ""
+			}
+			direct := reverse
+			direct.Method, direct.Mode = "direct+"+m.Name, "DIRECT"
+			rows = append(rows, reverse, direct)
 		}
 	}
 	for _, m := range catalog.Methods {
@@ -751,20 +756,22 @@ func liveSink(ctx context.Context) func(LiveTelemetry) {
 
 // Result is the outcome for one method and mode (DIRECT or REVERSE).
 type Result struct {
-	Method       string  `json:"method"`
-	Family       string  `json:"family"`
-	Mode         string  `json:"mode"`
-	Sent         int     `json:"sent"`
-	Received     int     `json:"received"`
-	RTTms        float64 `json:"rtt_ms"`
-	JitterMs     float64 `json:"jitter_ms"`
-	UpMbps       float64 `json:"up_mbps"`                  // sent from this server (upload)
-	DownMbps     float64 `json:"down_mbps"`                // received by this server (download)
-	UpPeakMbps   float64 `json:"up_peak_mbps,omitempty"`   // best whole-second upload peak
-	DownPeakMbps float64 `json:"down_peak_mbps,omitempty"` // best whole-second download peak
-	Skipped      string  `json:"skipped,omitempty"`
-	Error        string  `json:"error,omitempty"`
-	Phase        string  `json:"phase,omitempty"` // "", "wait", "echo", "download", "upload", "speed" while the test runs
+	Method         string  `json:"method"`
+	Family         string  `json:"family"`
+	Mode           string  `json:"mode"`
+	Sent           int     `json:"sent"`
+	Received       int     `json:"received"`
+	RTTms          float64 `json:"rtt_ms"`
+	JitterMs       float64 `json:"jitter_ms"`
+	UpMbps         float64 `json:"up_mbps"`                  // sent from this server (upload)
+	DownMbps       float64 `json:"down_mbps"`                // received by this server (download)
+	UpPeakMbps     float64 `json:"up_peak_mbps,omitempty"`   // best whole-second upload peak
+	DownPeakMbps   float64 `json:"down_peak_mbps,omitempty"` // best whole-second download peak
+	UploadStatus   string  `json:"upload_status,omitempty"`
+	DownloadStatus string  `json:"download_status,omitempty"`
+	Skipped        string  `json:"skipped,omitempty"`
+	Error          string  `json:"error,omitempty"`
+	Phase          string  `json:"phase,omitempty"` // "", "wait", "echo", "download", "upload", "speed" while the test runs
 }
 
 func stripMethodPrefix(method string) string {
@@ -790,6 +797,13 @@ func validResult(r Result) bool {
 	}
 	for _, v := range []float64{r.RTTms, r.JitterMs, r.DownMbps, r.UpMbps, r.DownPeakMbps, r.UpPeakMbps} {
 		if math.IsNaN(v) || math.IsInf(v, 0) || v < 0 || v > 1e9 {
+			return false
+		}
+	}
+	for _, status := range []string{r.UploadStatus, r.DownloadStatus} {
+		switch status {
+		case "", directionOK, directionFailed, directionNotMeasured:
+		default:
 			return false
 		}
 	}
@@ -831,15 +845,62 @@ func (r Result) LossPct() int {
 	return 100 * (r.Sent - r.Received) / r.Sent
 }
 
+const (
+	directionOK          = "ok"
+	directionFailed      = "failed"
+	directionNotMeasured = "not_measured"
+)
+
+// Only final verified rates reach this method. Live samples may include
+// buffered writes or a partial measurement that subsequently failed.
+func (r *Result) setThroughput(down, up float64) {
+	r.DownMbps, r.UpMbps = down, up
+	r.DownloadStatus, r.UploadStatus = directionFailed, directionFailed
+	if down > 0 {
+		r.DownloadStatus = directionOK
+	}
+	if up > 0 {
+		r.UploadStatus = directionOK
+	}
+	// Peers predating direction statuses use the error to classify this row.
+	switch {
+	case down <= 0 && up <= 0:
+		r.Error = "download and upload throughput failed"
+	case down <= 0:
+		r.Error = "download throughput failed"
+	case up <= 0:
+		r.Error = "upload throughput failed"
+	}
+}
+
+// Older reports carried rates without direction statuses.
+func directionStatus(status string, mbps float64) string {
+	if status == "" {
+		if mbps > 0 {
+			return directionOK
+		}
+		return directionNotMeasured
+	}
+	if status == directionOK && mbps <= 0 {
+		return directionFailed
+	}
+	return status
+}
+
+func (r Result) throughputPassed() bool {
+	return directionStatus(r.UploadStatus, r.UpMbps) == directionOK &&
+		directionStatus(r.DownloadStatus, r.DownMbps) == directionOK
+}
+
 func (r Result) Status() string {
 	switch {
-	case r.Phase == "echo", r.Phase != "" && r.Received == 0 && r.Skipped == "":
-		return "testing"
 	case r.Skipped != "":
 		return "skipped"
+	case r.Phase != "":
+		return "testing"
 	case r.Received == 0:
 		return "blocked"
-	case r.Error != "" || r.Received < r.Sent:
+	case r.Error != "" || r.Received < r.Sent || !r.throughputPassed():
 		return "unstable"
 	default:
 		return "ok"
@@ -1060,6 +1121,14 @@ var NewMethods = []string{
 	"game-udp", "game-fec", "game-dup", "game-kcp", "game-dtls",
 }
 
+// UnpairedReason is shared by the standalone test, method selectors, and responder.
+func UnpairedReason(method string) string {
+	if stripMethodPrefix(method) == catalog.MethodQUICDatagram {
+		return catalog.MethodQUICDatagram + " requires a paired tunnel with a pinned listener identity"
+	}
+	return ""
+}
+
 // CheckOnly reports a name in only that is not an active testable method.
 func CheckOnly(only []string) error {
 	for _, n := range only {
@@ -1070,8 +1139,8 @@ func CheckOnly(only []string) error {
 		if m.Legacy {
 			return fmt.Errorf("method %q is deprecated and removed from connection test", m.Name)
 		}
-		if m.Name == catalog.MethodQUICDatagram {
-			return fmt.Errorf("%s requires a paired tunnel with a pinned listener identity", m.Name)
+		if reason := UnpairedReason(m.Name); reason != "" {
+			return errors.New(reason)
 		}
 	}
 	return nil
@@ -1255,6 +1324,9 @@ func RunOnly(ctx context.Context, l Link, progress Progress, only []string) ([]R
 		r.Sent, r.Received = Probes, len(rtts)
 		r.RTTms, r.JitterMs = stats(rtts)
 		r.Phase = ""
+		if r.Received == Probes {
+			r.Phase = "speed-queued"
+		}
 	}
 	notify()
 
@@ -1343,6 +1415,9 @@ func RunOnly(ctx context.Context, l Link, progress Progress, only []string) ([]R
 		jit := float64(uint64(v)&(1<<28-1)) / 1000
 		set(dirRow[i], func(r *Result) {
 			r.Sent, r.Received, r.RTTms, r.JitterMs, r.Phase = Probes, got, avg, jit, ""
+			if got == Probes {
+				r.Phase = "speed-queued"
+			}
 		})
 		push(dirRow[i])
 	}
@@ -1428,7 +1503,7 @@ func RunOnly(ctx context.Context, l Link, progress Progress, only []string) ([]R
 		}
 		for _, tgt := range []speedTarget{{dirRow[i], true}, {revRow[i], false}} {
 			ri := tgt.rowIdx
-			if ri < 0 || rows[ri].Skipped != "" || rows[ri].Status() != "ok" || !wanted(rows[ri].Method) {
+			if ri < 0 || rows[ri].Skipped != "" || rows[ri].Received != Probes || !wanted(rows[ri].Method) {
 				continue
 			}
 			set(ri, func(r *Result) { r.Phase = "upload" })
@@ -1466,7 +1541,8 @@ func RunOnly(ctx context.Context, l Link, progress Progress, only []string) ([]R
 				downPeak = down
 			}
 			set(ri, func(r *Result) {
-				r.UpMbps, r.DownMbps, r.UpPeakMbps, r.DownPeakMbps, r.Phase = up, down, upPeak, downPeak, ""
+				r.setThroughput(down, up)
+				r.UpPeakMbps, r.DownPeakMbps, r.Phase = upPeak, downPeak, ""
 			})
 			push(ri)
 			notify()
@@ -1541,7 +1617,7 @@ func RunOnly(ctx context.Context, l Link, progress Progress, only []string) ([]R
 	// reverse test would refuse.
 	var l4Rows []int
 	for ci := range rows {
-		if !catalog.IsL4(stripMethodPrefix(rows[ci].Method)) || !wanted(rows[ci].Method) {
+		if rows[ci].Skipped != "" || !catalog.IsL4(stripMethodPrefix(rows[ci].Method)) || !wanted(rows[ci].Method) {
 			continue
 		}
 		if rows[ci].Method == "pck" {
@@ -1639,6 +1715,7 @@ func RunOnly(ctx context.Context, l Link, progress Progress, only []string) ([]R
 					r.Skipped = "measured on the pck carrier, which was not tested"
 				default:
 					r.Sent, r.Received, r.RTTms, r.JitterMs = pckRow.Sent, pckRow.Received, pckRow.RTTms, pckRow.JitterMs
+					r.UploadStatus, r.DownloadStatus = pckRow.UploadStatus, pckRow.DownloadStatus
 					r.UpMbps, r.DownMbps, r.UpPeakMbps, r.DownPeakMbps, r.Error = pckRow.UpMbps, pckRow.DownMbps, pckRow.UpPeakMbps, pckRow.DownPeakMbps, pckRow.Error
 				}
 			})
@@ -1654,6 +1731,7 @@ func RunOnly(ctx context.Context, l Link, progress Progress, only []string) ([]R
 					}
 				default:
 					r.Sent, r.Received, r.RTTms, r.JitterMs = directWsRow.Sent, directWsRow.Received, directWsRow.RTTms, directWsRow.JitterMs
+					r.UploadStatus, r.DownloadStatus = directWsRow.UploadStatus, directWsRow.DownloadStatus
 					r.UpMbps, r.DownMbps, r.UpPeakMbps, r.DownPeakMbps, r.Error = directWsRow.UpMbps, directWsRow.DownMbps, directWsRow.UpPeakMbps, directWsRow.DownPeakMbps, directWsRow.Error
 				}
 			})
@@ -1669,6 +1747,7 @@ func RunOnly(ctx context.Context, l Link, progress Progress, only []string) ([]R
 					}
 				default:
 					r.Sent, r.Received, r.RTTms, r.JitterMs = wsRow.Sent, wsRow.Received, wsRow.RTTms, wsRow.JitterMs
+					r.UploadStatus, r.DownloadStatus = wsRow.UploadStatus, wsRow.DownloadStatus
 					r.UpMbps, r.DownMbps, r.UpPeakMbps, r.DownPeakMbps, r.Error = wsRow.UpMbps, wsRow.DownMbps, wsRow.UpPeakMbps, wsRow.DownPeakMbps, wsRow.Error
 				}
 			})
@@ -1686,6 +1765,10 @@ func shown(rows []Result, wanted func(string) bool) []Result {
 	out := make([]Result, 0, len(rows))
 	for _, r := range rows {
 		if wanted(r.Method) {
+			if r.Phase == "" {
+				r.UploadStatus = directionStatus(r.UploadStatus, r.UpMbps)
+				r.DownloadStatus = directionStatus(r.DownloadStatus, r.DownMbps)
+			}
 			out = append(out, r)
 		}
 	}
@@ -1749,7 +1832,7 @@ func measureCarrierLive(ctx context.Context, addr, method string, onLive func(ph
 			onLive(phase, r.Sent, r.Received, r.RTTms, r.JitterMs, lastRx, lastTx)
 		}
 	})
-	r.DownMbps, r.UpMbps = down, up
+	r.setThroughput(down, up)
 	if err != nil {
 		r.Error = "carrier throughput failed"
 	}
@@ -1995,10 +2078,18 @@ func (s *session) syncRow(ctx context.Context, r Result) {
 func Recommend(results []Result) (method, reason string) {
 	var best Result
 	var hasBest bool
-	var fecRow Result
+	var fecRow, least Result
+	var hadEcho bool
 	for _, r := range results {
 		if r.Family == string(catalog.FamilyReverseL4) {
 			continue // port forwarding: it needs ports chosen, not a recommendation
+		}
+		hadEcho = hadEcho || r.Received > 0
+		if r.Phase != "" || r.Skipped != "" || r.Error != "" || !r.throughputPassed() {
+			continue
+		}
+		if r.Received > least.Received {
+			least = r
 		}
 		if r.Method == "rudp-fec" && r.Received > fecRow.Received {
 			fecRow = r
@@ -2014,14 +2105,11 @@ func Recommend(results []Result) (method, reason string) {
 	if fecRow.Received > 0 {
 		return "rudp-fec", "every method loses packets on this path; rudp-fec rebuilds lost packets"
 	}
-	var least Result
-	for _, r := range results {
-		if r.Family != string(catalog.FamilyReverseL4) && r.Received > least.Received {
-			least = r
-		}
-	}
 	if least.Received > 0 {
 		return least.Method, "the least lossy method on this path"
+	}
+	if hadEcho {
+		return "", "no method completed both throughput directions"
 	}
 	return "", "no probe came back: check that UDP and the IP protocols are open on the iran server's firewall"
 }

@@ -285,6 +285,8 @@ func (s *server) run(ctx context.Context) error {
 	}
 	if !Mux(s.cfg.Transport) {
 		go s.keepPool(ctx)
+	} else if s.cfg.Direct || s.cfg.Transport == "pck" {
+		go s.sendPeerHeartbeat(ctx)
 	}
 
 	if s.cfg.Direct {
@@ -314,53 +316,52 @@ func (s *server) run(ctx context.Context) error {
 	}
 }
 
-// startForwardPort binds one forwarded port synchronously when available. If
-// the port is busy, it logs once and retries every forwardRetryEvery in the
-// background so other forwarded ports on the same tunnel keep serving
-// uninterrupted.
+// TCP and UDP have independent port ownership and retry lifetimes.
 func (s *server) startForwardPort(ctx context.Context, f Forward, addCloser func(func())) {
-	if s.bindForwardPort(ctx, f, addCloser, true) {
-		return
-	}
-	go s.retryForwardPort(ctx, f, addCloser)
-}
-
-func (s *server) bindForwardPort(ctx context.Context, f Forward, addCloser func(func()), logBusy bool) bool {
-	tl, err := net.Listen("tcp", ":"+strconv.Itoa(f.Listen))
-	if err != nil {
-		if logBusy {
-			s.cfg.Logf("forwarded port %d busy (%v); retrying every %s without stopping other ports", f.Listen, err, forwardRetryEvery)
+	bind := func(network string, listen func() error) {
+		err := listen()
+		if err == nil {
+			return
 		}
-		return false
+		s.cfg.Logf("forwarded %s port %d busy (%v); retrying every %s", network, f.Listen, err, forwardRetryEvery)
+		go func() {
+			ticker := time.NewTicker(forwardRetryEvery)
+			defer ticker.Stop()
+			for {
+				select {
+				case <-ctx.Done():
+					return
+				case <-ticker.C:
+					if listen() == nil {
+						s.cfg.Logf("forwarded %s port %d bound after retry", network, f.Listen)
+						return
+					}
+				}
+			}
+		}()
 	}
-	addCloser(func() { _ = tl.Close() })
-	if uc, err := net.ListenUDP("udp", &net.UDPAddr{Port: f.Listen}); err != nil {
-		s.cfg.Logf("UDP %d not forwarded: %v", f.Listen, err)
-	} else {
+	bind("TCP", func() error {
+		ln, err := net.Listen("tcp", ":"+strconv.Itoa(f.Listen))
+		if err != nil {
+			return err
+		}
+		addCloser(func() { _ = ln.Close() })
+		go s.serveTCP(ctx, ln, f.Target)
+		return nil
+	})
+	bind("UDP", func() error {
+		uc, err := net.ListenUDP("udp", &net.UDPAddr{Port: f.Listen})
+		if err != nil {
+			return err
+		}
 		if s.cfg.Transport == "udpmux" {
-			// One socket receives all forwarded flows. Absorb short bursts before
-			// dispatch to the per-flow queues when KCP and smux are busy.
+			// Absorb bursts before dispatch to the per-flow queues.
 			_ = uc.SetReadBuffer(1 << 20)
 		}
 		addCloser(func() { _ = uc.Close() })
 		go s.serveUDP(ctx, uc, f.Target)
-	}
-	go s.serveTCP(ctx, tl, f.Target)
-	return true
-}
-
-func (s *server) retryForwardPort(ctx context.Context, f Forward, addCloser func(func())) {
-	for {
-		select {
-		case <-ctx.Done():
-			return
-		case <-time.After(forwardRetryEvery):
-		}
-		if s.bindForwardPort(ctx, f, addCloser, false) {
-			s.cfg.Logf("forwarded port %d bound after retry", f.Listen)
-			return
-		}
-	}
+		return nil
+	})
 }
 
 // dialDirect runs on the Iran server when cfg.Direct is true: Iran dials out to
@@ -556,6 +557,25 @@ func (s *server) signal() {
 	close(s.ready)
 	s.ready = make(chan struct{})
 	s.mu.Unlock()
+}
+
+// These clients cannot open a fresh connection to probe the peer. An idle
+// multiplexed tunnel therefore sends the same authenticated ping as the pool.
+func (s *server) sendPeerHeartbeat(ctx context.Context) {
+	ticker := time.NewTicker(pingInterval)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+			if s.st.Links.Load() > 0 {
+				if stream, err := s.stream(ctx, kindPing, 0); err == nil {
+					_ = stream.Close()
+				}
+			}
+		}
+	}
 }
 
 func (s *server) keepPool(ctx context.Context) {
@@ -1058,7 +1078,7 @@ func (s *server) serveProbe(ctx context.Context, ln net.Listener) {
 			}
 			s.st.Down.Add(16)
 			s.st.Up.Add(16)
-			_ = json.NewEncoder(u).Encode(map[string]any{"ok": true, "rtt_ms": rtt})
+			_ = json.NewEncoder(u).Encode(map[string]any{"ok": true, "rtt_ms": rtt, "peer_verified": true})
 		}()
 	}
 }

@@ -510,13 +510,14 @@ func askStreamTLS(tc *catalog.TunnelConfig) {
 	var sizeLabel string
 	switch tc.Method {
 	case "ws", "wsmux", "wss", "wssmux", "stealth-ws":
-		Subtle("WebSocket payloads use authenticated encryption after the HTTP Upgrade.")
+		Subtle("WebSocket payloads use authenticated encryption after the HTTP Upgrade. Optional padding adds bytes.")
 		sizeLabel = "Maximum encrypted padding in bytes"
 	default:
 		Subtle("TCP uses TLS 1.3 with bounded early writes. A value of 0 disables early chunking.")
 		sizeLabel = "Early TCP chunk variation"
 	}
 	tc.StreamPadding = askInt(fmt.Sprintf("%s (0-%d)", sizeLabel, streamtls.MaxPadding), tc.StreamPadding)
+	Subtle("In loopback tests, optional jitter added 18–21 ms to the median first response. Zero disables jitter. ISP filtering was not measured.")
 	tc.StreamJitterMS = askInt(fmt.Sprintf("Optional handshake jitter in ms (0-%d)", streamtls.MaxJitter/time.Millisecond), tc.StreamJitterMS)
 	if tc.Method == "wss" || tc.Method == "wssmux" {
 		tc.StreamEdge = Ask("WSS reverse proxy DNS host[:port] (blank = direct WSS)", tc.StreamEdge)
@@ -733,8 +734,15 @@ func PrintTunnelConnected(tc catalog.TunnelConfig) {
 	}
 
 	fmt.Printf("\n %s╭%s╮%s\n", BCyan, bar, Reset)
-	fmt.Printf(" %s│%s  %s%s⚡ C-TUNNEL%s   %s%s● TUNNEL CONNECTED & RUNNING%s\n",
-		BCyan, Reset, Bold, White, Reset, Bold, BGreen, Reset)
+	status := tunnel.GetStatus(tc)
+	heading, color := "Service "+status.Service, BYellow
+	if status.Service == "active" {
+		heading = "Service active, awaiting peer verification"
+		if tunnel.VerifiedPeer(tc, status) {
+			heading, color = "Connected", BGreen
+		}
+	}
+	fmt.Printf(" %s│%s  %s%sC-TUNNEL%s   %s%s%s\n", BCyan, Reset, Bold, White, Reset, color, heading, Reset)
 	fmt.Printf(" %s├%s┤%s\n", BCyan, bar, Reset)
 
 	row("◆", "Tunnel", fmt.Sprintf("%s%s%s%s  %s[%s · %s]%s", Bold, White, tc.Name, Reset, BYellow, strings.ToUpper(tc.Role), mode, Reset))
@@ -748,7 +756,7 @@ func PrintTunnelConnected(tc catalog.TunnelConfig) {
 	} else if tc.TunLocal4 != "" {
 		row("◆", "Tunnel IPv4", fmt.Sprintf("%s%s%s %s⇄%s %s%s%s", White, tc.TunLocal4, Reset, BGreen, Reset, White, tc.TunRemote4, Reset))
 	}
-	row("◆", "Service", fmt.Sprintf("%s%s%s  %s✓ active · enabled%s", White, unit, Reset, BGreen, Reset))
+	row("◆", "Service", fmt.Sprintf("%s%s%s  %s", White, unit, Reset, status.Service))
 	if len(tc.Ports) > 0 {
 		for _, p := range tc.Ports {
 			src, dst, _ := strings.Cut(p, "=")
@@ -826,14 +834,14 @@ func stateLabel(s tunnel.Status) string {
 	case s.Up():
 		return "up"
 	case s.Service == "active":
-		return "no link"
+		return "awaiting peer"
 	default:
 		return s.Service
 	}
 }
 
 func printStatusTable(st *catalog.Store) {
-	statuses := tunnel.GetStatuses(st.Tunnels)
+	statuses := tunnel.DisplayStatuses(st.Tunnels)
 	entries := BuildTunnelEntries(st.Tunnels, statuses)
 	groups := GroupTunnels(entries)
 

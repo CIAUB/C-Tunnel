@@ -1,9 +1,13 @@
 package tunnel
 
 import (
+	"io"
+	"math"
+	"net"
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"ctunnel/pkg/catalog"
 )
@@ -75,5 +79,34 @@ func TestMeasurePingPrefersICMPForL3AndL4(t *testing.T) {
 	}
 	if got := readL4PeerIP("ir-l4"); got != "" {
 		t.Fatalf("expected empty on malformed peer_ip, got %q", got)
+	}
+}
+
+func TestPartialL4LatencyKeepsLoss(t *testing.T) {
+	old := L4Dir
+	L4Dir = t.TempDir()
+	t.Cleanup(func() { L4Dir = old })
+	dir := filepath.Join(L4Dir, Dev("partial"))
+	if err := os.Mkdir(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	ln, err := net.Listen("unix", filepath.Join(dir, "probe.sock"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ln.Close()
+	go func() {
+		for _, reply := range []string{`{"ok":true,"rtt_ms":6}`, `{"ok":false}`, `{"ok":true,"rtt_ms":10}`} {
+			c, err := ln.Accept()
+			if err != nil {
+				return
+			}
+			_, _ = io.WriteString(c, reply)
+			c.Close()
+		}
+	}()
+	rtt, _, loss, ok := measureL4Probe("partial", 3, time.Second)
+	if !ok || rtt != 8 || math.Abs(loss-100.0/3) > 0.01 {
+		t.Fatalf("partial probe RTT %g loss %g OK %v", rtt, loss, ok)
 	}
 }

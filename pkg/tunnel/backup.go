@@ -2,10 +2,13 @@ package tunnel
 
 import (
 	"bytes"
+	"ctunnel/pkg/streamtls"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	"os"
+	"strings"
 	"time"
 
 	"ctunnel/pkg/catalog"
@@ -126,6 +129,26 @@ func RestoreBackup(storeDir string, data []byte, overwrite bool) (RestoreResult,
 	if err != nil {
 		return RestoreResult{}, err
 	}
+	// Verify all listener identities before the first write or service stop.
+	for _, tc := range bf.Tunnels {
+		if _, exists := st.Find(SanitizeName(tc.Name)); exists && !overwrite {
+			continue
+		}
+		method, _ := catalog.LookupMethod(tc.Method)
+		if !tc.StreamTLS && method.Name != catalog.MethodQUICDatagram {
+			continue
+		}
+		// Older backups can omit Reverse. Save derives it from DirectL4.
+		if err := Normalize(&tc, nil); err != nil {
+			return RestoreResult{}, fmt.Errorf("validate protected tunnel %q: %w", tc.Name, err)
+		}
+		if !IsPassivePeer(tc) {
+			continue
+		}
+		if err := checkRestoreIdentity(st.Dir, tc); err != nil {
+			return RestoreResult{}, err
+		}
+	}
 	res := RestoreResult{
 		Created:       []string{},
 		Overwritten:   []string{},
@@ -147,7 +170,7 @@ func RestoreBackup(storeDir string, data []byte, overwrite bool) (RestoreResult,
 				res.Failed = append(res.Failed, origName+": "+errStreamProtectionDowngrade.Error())
 				continue
 			}
-			if err := Save(st, &tc); err != nil {
+			if err := save(st, &tc, true); err != nil {
 				res.Failed = append(res.Failed, origName+": "+err.Error())
 				continue
 			}
@@ -155,7 +178,7 @@ func RestoreBackup(storeDir string, data []byte, overwrite bool) (RestoreResult,
 		} else {
 			// Use Save (not Create) so older backups containing legacy methods or
 			// TUN-interface tunnels restore seamlessly without breaking existing peers.
-			if err := Save(st, &tc); err != nil {
+			if err := save(st, &tc, true); err != nil {
 				res.Failed = append(res.Failed, origName+": "+err.Error())
 				continue
 			}
@@ -197,6 +220,17 @@ func RestoreBackup(storeDir string, data []byte, overwrite bool) (RestoreResult,
 
 	res.TotalCumRx, res.TotalCumTx = TotalTrafficAll(st)
 	return res, nil
+}
+
+func checkRestoreIdentity(dir string, tc catalog.TunnelConfig) error {
+	pin, err := streamtls.IdentityPin(streamtls.IdentityPath(dir))
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return fmt.Errorf("read listener identity: %w", err)
+	}
+	if err != nil || !streamtls.ValidPin(tc.StreamPin) || !strings.EqualFold(tc.StreamPin, pin) {
+		return fmt.Errorf("listener identity does not match backup for %q; restore the original transport-identity.pem, or recreate this listener and pair its new setup link on the peer", tc.Name)
+	}
+	return nil
 }
 
 func lookupBackupTraffic(m map[string]TrafficEntry, origName, cleanName string) (TrafficEntry, bool) {

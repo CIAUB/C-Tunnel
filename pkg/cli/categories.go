@@ -260,7 +260,7 @@ func TunnelSummaryLine(entries []TunnelEntry) string {
 	for _, g := range groups {
 		cats = append(cats, fmt.Sprintf("%s:%d", g.Category.Short, len(g.Items)))
 	}
-	base := fmt.Sprintf("Total %d  ·  Up %d  ·  No-Link %d  ·  Stopped %d", len(entries), up, noLink, stopped)
+	base := fmt.Sprintf("Total %d  ·  Up %d  ·  Awaiting peer %d  ·  Stopped %d", len(entries), up, noLink, stopped)
 	if len(cats) > 0 {
 		return base + "   [" + strings.Join(cats, " · ") + "]"
 	}
@@ -295,7 +295,7 @@ func statusBadge(s tunnel.Status) string {
 	case s.Up():
 		return Green + "● up     " + Reset
 	case s.Service == "active":
-		return Yellow + "◐ no link" + Reset
+		return Yellow + "◐ awaiting peer" + Reset
 	default:
 		return Red + "○ stopped" + Reset
 	}

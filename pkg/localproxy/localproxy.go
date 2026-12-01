@@ -175,10 +175,30 @@ func (c Config) authFunc() socks.AuthFunc {
 func (c Config) Addr() string { return fmt.Sprintf("127.0.0.1:%d", c.Port) }
 
 // Run serves the stored proxy configuration until ctx is cancelled.
-func Run(ctx context.Context) error { return Serve(ctx, Load()) }
+func Run(ctx context.Context) error {
+	c := Load()
+	socket := os.Getenv("NOTIFY_SOCKET")
+	if socket == "" {
+		return Serve(ctx, c)
+	}
+	if !c.Enabled {
+		return errors.New("built-in proxy is disabled")
+	}
+	return serve(ctx, c, func() error {
+		conn, err := net.Dial("unixgram", socket)
+		if err != nil {
+			return fmt.Errorf("notify proxy readiness: %w", err)
+		}
+		defer conn.Close()
+		_, err = conn.Write([]byte("READY=1"))
+		return err
+	})
+}
 
 // Serve runs a configured proxy, returning a loopback bind error to the caller.
-func Serve(ctx context.Context, c Config) error {
+func Serve(ctx context.Context, c Config) error { return serve(ctx, c, nil) }
+
+func serve(ctx context.Context, c Config, ready func() error) error {
 	if !c.Enabled {
 		<-ctx.Done()
 		return nil
@@ -188,13 +208,29 @@ func Serve(ctx context.Context, c Config) error {
 	}
 	log.Printf("built-in %s proxy on port %d", c.Type, c.Port)
 	auth := c.authFunc()
+	var httpHandler *httpProxy
 	if c.Type == HTTP {
-		return serveHTTP(ctx, c.Port, c.listenerHosts, auth)
+		transport := newForwardTransport()
+		defer transport.CloseIdleConnections()
+		httpHandler = &httpProxy{auth: auth, transport: transport}
 	}
-	return tunlisten.ServeAll(ctx, c.Port, c.listenerHosts, func(lctx context.Context, ln net.Listener) {
-		udp := listenUDP(lctx, ln.Addr().String())
-		if err := socks.ServeListenerUDP(lctx, ln, auth, udp); err != nil {
-			log.Printf("socks5 proxy on %s stopped: %v", ln.Addr(), err)
+	return tunlisten.ServePrepared(ctx, c.Port, c.listenerHosts, func(lctx context.Context, ln net.Listener) (func(), error) {
+		var run func()
+		if httpHandler != nil {
+			run = func() { httpHandler.serveListener(lctx, ln) }
+		} else {
+			udp := listenUDP(lctx, ln.Addr().String())
+			run = func() {
+				if err := socks.ServeListenerUDP(lctx, ln, auth, udp); err != nil {
+					log.Printf("socks5 proxy on %s stopped: %v", ln.Addr(), err)
+				}
+			}
 		}
+		if ready != nil && ln.Addr().String() == c.Addr() {
+			if err := ready(); err != nil {
+				return nil, err
+			}
+		}
+		return run, nil
 	})
 }

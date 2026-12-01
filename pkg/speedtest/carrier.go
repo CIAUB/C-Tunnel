@@ -257,11 +257,9 @@ func MeasureCarrierPayloadLive(ctx context.Context, addr string, prefix []byte, 
 	if warmup < 0 || duration <= 0 {
 		return 0, 0, errors.New("invalid measurement duration")
 	}
-	if up, err = carrierDirection(ctx, addr, 'U', prefix, warmup, duration, onSample); err != nil {
-		return 0, 0, err
-	}
-	down, err = carrierDirection(ctx, addr, 'D', prefix, warmup, duration, onSample)
-	return down, up, err
+	up, uploadErr := carrierDirection(ctx, addr, 'U', prefix, warmup, duration, onSample)
+	down, downloadErr := carrierDirection(ctx, addr, 'D', prefix, warmup, duration, onSample)
+	return down, up, errors.Join(uploadErr, downloadErr)
 }
 
 func carrierDirection(parent context.Context, addr string, dir byte, prefix []byte, warmup, duration time.Duration, onSample func(dir byte, mbps float64)) (float64, error) {

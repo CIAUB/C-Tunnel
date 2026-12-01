@@ -133,7 +133,9 @@ func TestHTTPProxyAnswersOnTunnelIPs(t *testing.T) {
 	proxyPort := freePort(t)
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	go serveHTTP(ctx, proxyPort, func() []string { return []string{"127.0.0.2"} }, nil)
+	handler := &httpProxy{transport: newForwardTransport()}
+	defer handler.transport.CloseIdleConnections()
+	go tunlisten.ServeAll(ctx, proxyPort, func() []string { return []string{"127.0.0.2"} }, handler.serveListener)
 	addr := net.JoinHostPort("127.0.0.2", fmt.Sprint(proxyPort))
 	waitListening(t, addr)
 

@@ -159,7 +159,7 @@ func measureICMPLive(ctx context.Context, host net.IP, onLive func(phase string,
 	close(stopMon)
 	<-doneMon
 	mbps := float64(replies.Load()) * float64(8+icmpPayload) * 8 / speedDuration.Seconds() / 1e6
-	row.UpMbps, row.DownMbps = mbps, mbps
+	row.setThroughput(mbps, mbps)
 	return row
 }
 

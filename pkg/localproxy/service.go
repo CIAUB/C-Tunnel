@@ -84,6 +84,9 @@ func enableService(c Config, dest string, manage func(...string) error) error {
 			return errors.Join(cause, manage("restart", unitName))
 		case !previousEnabled:
 			return errors.Join(cause, manage("disable", "--now", unitName))
+		case restartAttempted:
+			// Cancel a pending Restart=on-failure for a previously stopped unit.
+			return errors.Join(cause, manage("stop", unitName))
 		default:
 			return cause
 		}

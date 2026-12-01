@@ -31,13 +31,19 @@ func IdentityPath(storeDir string) string {
 // EnsureIdentity returns the current identity's public-key pin, creating the
 // identity only if the destination does not exist.
 func EnsureIdentity(path string) (string, error) {
-	cert, err := loadIdentity(path)
+	pin, err := IdentityPin(path)
 	if errors.Is(err, os.ErrNotExist) {
 		if err := createIdentity(path); err != nil && !errors.Is(err, os.ErrExist) {
 			return "", err
 		}
-		cert, err = loadIdentity(path)
+		return IdentityPin(path)
 	}
+	return pin, err
+}
+
+// IdentityPin reads the existing listener fingerprint without creating a key.
+func IdentityPin(path string) (string, error) {
+	cert, err := loadIdentity(path)
 	if err != nil {
 		return "", err
 	}

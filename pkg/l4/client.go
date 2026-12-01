@@ -26,12 +26,13 @@ type client struct {
 	limDown *rateLimiter
 	limUp   *rateLimiter
 
-	logMu   sync.Mutex
-	lastErr time.Time
-	pending admission
-	idle    atomic.Int64
-	busy    atomic.Int64
-	workers atomic.Int32
+	logMu    sync.Mutex
+	lastErr  time.Time
+	pending  admission
+	idle     atomic.Int64
+	busy     atomic.Int64
+	workers  atomic.Int32
+	lastPeer atomic.Int64
 }
 
 func (c *client) run(ctx context.Context) error {
@@ -240,6 +241,7 @@ func (c *client) admitDirect(ctx context.Context, conn net.Conn, ip string) {
 	}
 	c.pending.release(ip)
 	c.st.SetPeerIP(ip)
+	c.lastPeer.Store(time.Now().UnixNano())
 	if !Mux(c.cfg.Transport) {
 		c.st.Links.Add(1)
 		stop := context.AfterFunc(ctx, func() { conn.Close() })
@@ -251,6 +253,7 @@ func (c *client) admitDirect(ctx context.Context, conn net.Conn, ip string) {
 				break
 			}
 			if kind == kindPing {
+				c.lastPeer.Store(time.Now().UnixNano())
 				continue
 			}
 			_ = conn.SetReadDeadline(time.Time{})
@@ -316,6 +319,7 @@ func (c *client) connect(ctx context.Context) (net.Conn, *sessionAuth, bool) {
 		c.fail(ctx, "connect", err)
 		return nil, nil, false
 	}
+	c.lastPeer.Store(time.Now().UnixNano())
 	return conn, auth, true
 }
 
@@ -345,6 +349,7 @@ func (c *client) poolWorker(ctx context.Context, burst bool) {
 				break
 			}
 			if kind == kindPing {
+				c.lastPeer.Store(time.Now().UnixNano())
 				continue
 			}
 			_ = conn.SetReadDeadline(time.Time{})
@@ -472,6 +477,7 @@ func (c *client) dialBackendUDP(port int) (net.Conn, error) {
 }
 
 func (c *client) serve(st net.Conn, kind byte, port int) {
+	c.lastPeer.Store(time.Now().UnixNano())
 	if kind == kindEcho {
 		defer st.Close()
 		_ = st.SetDeadline(time.Now().Add(5 * time.Second))
@@ -584,15 +590,21 @@ func (c *client) serveProbe(ctx context.Context, ln net.Listener) {
 					if rtt <= 0 {
 						rtt = 0.1
 					}
-					_ = json.NewEncoder(u).Encode(map[string]any{"ok": true, "rtt_ms": rtt})
+					_ = json.NewEncoder(u).Encode(map[string]any{"ok": true, "rtt_ms": rtt, "peer_verified": true})
 					return
 				}
 			}
-			if c.st.Links.Load() > 0 {
-				_ = json.NewEncoder(u).Encode(map[string]any{"ok": true, "rtt_ms": 1.0})
+			if (c.cfg.Direct || c.cfg.Transport == "pck") && c.recentPeer(time.Now()) {
+				// A recent peer handshake or authenticated header confirms liveness without an RTT sample.
+				_ = json.NewEncoder(u).Encode(map[string]any{"ok": false, "peer_verified": true})
 				return
 			}
 			_ = json.NewEncoder(u).Encode(map[string]any{"ok": false})
 		}()
 	}
+}
+
+func (c *client) recentPeer(now time.Time) bool {
+	age := now.Sub(time.Unix(0, c.lastPeer.Load()))
+	return c.st.Links.Load() > 0 && age >= 0 && age <= pingInterval+streamWait
 }
