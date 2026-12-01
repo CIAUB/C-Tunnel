@@ -26,6 +26,18 @@
 - On Linux, proxy changes from the CLI and panel use a shared file lock. A failed systemd change restores the prior proxy configuration.
 - Release checks validate that the source version matches the tag. Offline package manifests cover the installer and architecture-specific payload. Tar extraction works across UID mappings and leaves file ownership to the installer.
 
+### Pre-release fixes
+
+- Retry TCP and UDP port binds independently. Releasing a busy UDP port restores forwarding while existing TCP streams continue.
+- Show upload and download outcomes independently and exclude incomplete measurements from throughput recommendations. Apply the same paired-listener requirement to QUIC DATAGRAM in individual and full Connection Tests.
+- Show the measured loopback jitter cost and WebSocket padding overhead beside the stream controls in both interfaces.
+- Verify protected listener fingerprints across the backup before writing tunnels or restarting services. A missing or different identity includes recovery instructions.
+- Wait for the proxy process to signal readiness after binding its mandatory loopback port. A failed port change triggers configuration rollback.
+- Include the install stage, on-disk CLI version and affected systemd unit in partial-upgrade errors, including the panel's update result.
+- Distinguish a locally active service from verified peer connectivity in CLI and panel status. Refine light and dark dashboard layouts, navigation, management controls and responsive forms. Fix validation of names and base paths containing hyphens and the confirmation flow when clearing Telegram settings.
+
+- Verified 24 Go packages in normal and race builds, plus Go vet, Go build and 27 Python automation tests. Headless Chrome exercised 14 dialogs and all four main views at 11 widths. Separate browser checks covered the Go API session and CSRF controls. See [the local release handoff](README_HANDOFF.md).
+
 ### Upgrade
 
 - Upgrade both peers of **protected WS/WSS**, including their mux variants and protected WebSocket TUN carriers, to **v2.2.0** together. This release removes the previous nested TLS exchange. Preserve `/etc/ctunnel/transport-identity.pem` on the listener to keep its existing pin.

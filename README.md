@@ -62,6 +62,18 @@
 - **Built-in Proxy.** Configure SOCKS5 (TCP and UDP) or HTTP in Manage. New configurations default to loopback. Select tunnel IPs when using TUN port forwarding.
 - **Upgrade.** Upgrade both peers to `v2.2.0` for protected WS/WSS, including mux variants and protected WebSocket TUN carriers. Keep the listener identity to preserve its public-key pin. Offline bundles are available for Linux amd64, arm64, and armv7.
 
+#### Before deploying or restoring this version
+
+- A forwarded UDP port retries independently after a port conflict clears. Existing TCP connections on that port continue to carry traffic.
+- **Connection Test** shows a result for each transfer direction. A successful echo alone cannot qualify a method as fully measured. Upgrade both peers for separate final measurements. Older responders can report positive interim rates without marking them as interim. Use a paired tunnel for QUIC DATAGRAM.
+- The CLI and panel explain the cost of stream settings at the point of selection. WebSocket padding adds bytes. With a 25 ms jitter ceiling, the isolated loopback study measured an 18–21 ms increase in median first-response time. Start at zero for latency-sensitive traffic.
+- Before moving a protected listener, privately back up `/etc/ctunnel/transport-identity.pem`. Restore it with owner-only permissions before importing the JSON backup. A different or missing identity stops the import before it changes any tunnel. To rotate the key intentionally, recreate the listener and pair its new setup link.
+- Changing the built-in proxy port waits for the service to open its loopback listener. If the new port is busy, the previous working settings are restored. SOCKS5 still supports per-association UDP ports when its shared UDP port is unavailable.
+- If an online or offline installation fails, the installer reports the failed stage, the CLI version currently on disk, and the service involved when applicable. The panel's update dialog displays the same details.
+- The light and dark panel layouts group host metrics, traffic and management tools. After starting a tunnel, the CLI and panel distinguish a running local service from a verified peer. A missing listener setup link has its own status. The panel also validates hyphenated base paths and preserves the Telegram removal action across confirmation.
+
+Pre-release verification covered all 24 Go packages in normal and race runs, Go vet and build, 27 Python tests, and four panel sections across 11 viewport widths in Chrome. Administrative actions used a demo API. Browser session and CSRF checks ran against the Go handlers. [Verification details](README_HANDOFF.md)
+
 See [CHANGELOG.md](CHANGELOG.md#220) for the complete release history.
 
 <details>
