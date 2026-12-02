@@ -153,7 +153,7 @@ button.chip{cursor:pointer}
 .hero{padding:22px 24px;display:grid;gap:16px}
 .chart{width:100%;height:150px;display:block;stroke:none}
 .chart-line{fill:none;stroke-width:1.8;vector-effect:non-scaling-stroke}
-.hero,.tun{--download:var(--focus);--upload:var(--wr)}
+.hero,.tun,.net-meter{--download:var(--focus);--upload:var(--wr)}
 .chart-line{stroke-linejoin:round;stroke-linecap:round}
 .chart-line.rx{stroke:var(--download)}.chart-line.tx{stroke:var(--upload);stroke-dasharray:5 3}
 #master-rx-gradient stop{stop-color:var(--download)}
@@ -724,6 +724,13 @@ dialog{box-shadow:inset 0 1px var(--rim),0 6px 16px var(--edge-shadow),var(--lif
   .view[hidden]{display:grid!important;position:absolute;inset:0 0 auto;height:0;overflow:clip;content-visibility:hidden;visibility:hidden}
 }
 .vhead h2{font-size:clamp(25px,2.3vw,34px);letter-spacing:-.045em;line-height:1.14;text-wrap:balance}
+.resource-grid{display:grid;gap:10px}
+.net-meter[data-m="rx"]{--trace:var(--download)}
+.net-meter[data-m="tx"]{--trace:var(--upload)}
+.net-meter .bars i{background:var(--trace)}
+.net-meter .m-sub{font-variant-numeric:tabular-nums}
+.resource-grid .meters .net-meter{grid-column:span 2;border-top:1px solid var(--ln)}
+.resource-grid .meters .net-meter[data-m="rx"]{border-inline-start:0}
 .resource-grid .meters{grid-template-columns:repeat(4,minmax(0,1fr))}
 .resource-grid .meter{border-top:0;padding:14px;gap:7px}
 .resource-grid .meter+.meter{border-inline-start:1px solid var(--ln)}
@@ -802,6 +809,7 @@ dialog{overscroll-behavior:contain;scroll-padding-block:12px 80px}
   .top .update-pill{padding:0 7px;font-size:11px}
   .dock button{flex-direction:column;min-height:48px;font-size:11px}
   .resource-grid .meters{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .resource-grid .meters .net-meter{grid-column:span 1}
   .resource-grid .meters .meter:nth-child(3){border-inline-start:0}
   .resource-grid .meters .meter:nth-child(n+3){border-top:1px solid var(--ln)}
   .view{gap:14px}
@@ -1026,6 +1034,17 @@ button.ov-message:hover{text-decoration:underline;text-underline-offset:3px}
   <main id="panel-content" tabindex="-1">
   <section id="view-overview" class="view" role="tabpanel" aria-labelledby="nav-overview">
     <div id="overview-heading" class="vhead"><h2>Server overview</h2></div>
+    <section id="overview-resources" class="resource-grid" aria-labelledby="resources-heading">
+      <h3 id="resources-heading" class="traffic-heading" dir="auto">System resources</h3>
+      <div class="card meters">
+        <div class="meter" data-m="cpu"><div class="m-head"><b class="num">0</b><small>%</small><span>Processor</span></div><div class="bars" aria-hidden="true"></div><div class="m-sub"></div></div>
+        <div class="meter" data-m="mem"><div class="m-head"><b class="num">0</b><small>%</small><span>Memory</span></div><div class="bars" aria-hidden="true"></div><div class="m-sub"></div></div>
+        <div class="meter" data-m="disk"><div class="m-head"><b class="num">0</b><small>%</small><span>Disk</span></div><div class="bars" aria-hidden="true"></div><div class="m-sub"></div></div>
+        <div class="meter" data-m="swap"><div class="m-head"><b class="num">0</b><small>%</small><span>Swap</span></div><div class="bars" aria-hidden="true"></div><div class="m-sub"></div></div>
+        <div class="meter net-meter" data-m="rx"><div class="m-head"><b class="num" dir="ltr">—</b><small dir="ltr"></small><span id="host-rx-label">Server download</span></div><div class="bars" aria-hidden="true"></div><div class="m-sub" dir="auto"></div></div>
+        <div class="meter net-meter" data-m="tx"><div class="m-head"><b class="num" dir="ltr">—</b><small dir="ltr"></small><span id="host-tx-label">Server upload</span></div><div class="bars" aria-hidden="true"></div><div class="m-sub" dir="auto"></div></div>
+      </div>
+    </section>
       <article id="overview-traffic" class="card hero">
         <header id="traffic-header" class="traffic-header">
           <h3 class="traffic-heading" id="traffic-heading">Tunnel traffic</h3>
@@ -1072,15 +1091,6 @@ button.ov-message:hover{text-decoration:underline;text-underline-offset:3px}
         </div>
         <div class="legend"><span data-traffic="download">↓ Download</span><span data-traffic="upload">↑ Upload</span><small id="traffic-window" dir="auto">Awaiting samples</small></div>
       </article>
-    <div id="overview-resources" class="resource-grid">
-<section class="card meters" aria-label="Resource usage">
-    <div class="meter" data-m="cpu"><div class="m-head"><b class="num">0</b><small>%</small><span>Processor</span></div><div class="bars" aria-hidden="true"></div><div class="m-sub"></div></div>
-    <div class="meter" data-m="mem"><div class="m-head"><b class="num">0</b><small>%</small><span>Memory</span></div><div class="bars" aria-hidden="true"></div><div class="m-sub"></div></div>
-    <div class="meter" data-m="disk"><div class="m-head"><b class="num">0</b><small>%</small><span>Disk</span></div><div class="bars" aria-hidden="true"></div><div class="m-sub"></div></div>
-    <div class="meter" data-m="swap"><div class="m-head"><b class="num">0</b><small>%</small><span>Swap</span></div><div class="bars" aria-hidden="true"></div><div class="m-sub"></div></div>
-  </section>
-
-    </div>
     <div id="ov-grid" class="ov-grid">
       <div class="card tiles">
         <button class="tile" type="button" data-go="#/health"><svg aria-hidden="true"><use href="#i-pulse"/></svg><div><b>Health check</b></div></button>
@@ -1785,6 +1795,10 @@ function setTrafficLabel(node, direction) {
 }
 document.querySelectorAll("[data-traffic]").forEach(node => setTrafficLabel(node, node.dataset.traffic));
 if (persianLabels) {
+  setText($("resources-heading"), "منابع سیستم");
+  setText($("host-rx-label"), "دریافت سرور");
+  setText($("host-tx-label"), "ارسال سرور");
+  for (const id of ["resources-heading", "host-rx-label", "host-tx-label"]) $(id).lang = "fa";
   $("traffic-pills").dir = "rtl";
   $("traffic-pills").lang = labelLang;
   setText($("traffic-up-label"), "تونل متصل");
@@ -2081,6 +2095,10 @@ function keepReading(name, value) {
   if (h.length > HISTORY) h.shift();
 }
 function recordSystem(s) {
+  for (const name of ["rx", "tx"]) {
+    const rate = s[name + "_rate"];
+    keepReading(name, hasMeasurement(rate) ? rate : null);
+  }
   keepReading("cpu", s.cpu_pct || 0);
   for (const key of ["mem", "disk", "swap"]) {
     keepReading(key, s[key + "_total"] ? 100 * s[key + "_used"] / s[key + "_total"] : 0);
@@ -2098,14 +2116,26 @@ function meter(name, value, unit, sub, scaleMax) {
   setText(nodes.value, unit === "%" ? Math.round(value) : value);
   setText(nodes.unit, unit);
   setText(nodes.sub, sub);
-  const history = meterHistory[name], off = HISTORY - history.length;
+  const history = meterHistory[name] || [], off = HISTORY - history.length;
   nodes.bars.forEach((bar, i) => {
-    const height = Math.max(2, Math.round(26 * Math.min(1, (i < off ? 0 : history[i - off]) / scaleMax)));
+    const sample = i < off && unit === "%" ? 0 : history[i - off];
+    const height = sample == null ? 0 : Math.max(2, Math.round(26 * Math.min(1, sample / scaleMax)));
     const transform = "scaleY(" + Number((height / 26).toFixed(4)) + ")";
     if (bar.style.transform !== transform) bar.style.transform = transform;
   });
 }
+function renderNetMeter(name) {
+  const history = meterHistory[name] || [];
+  const latest = history.at(-1);
+  const peak = Math.max(0, ...history);
+  const [value, unit] = latest == null ? ["—", ""] : bitrate(latest);
+  const sub = latest == null ? (persianLabels ? "در انتظار نمونه" : "Awaiting samples") :
+    (persianLabels ? "اوج " : "Peak ") + bitrate(peak).join(" ");
+  meter(name, value, unit, sub, Math.max(peak, 1));
+}
 function renderSystem(s) {
+  renderNetMeter("rx");
+  renderNetMeter("tx");
   setText($("f-host"), s.hostname || "—");
   setText($("f-ver"), buildLabel);
   setText($("h-os"), s.os || "—");

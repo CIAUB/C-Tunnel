@@ -85,6 +85,12 @@ function telemetry() {
 }
 const recordedTraffic = () => state.tunnels.reduce((sum, t) =>
  sum + BigInt(t.status?.rx_bytes || 0) + BigInt(t.status?.tx_bytes || 0), 0n).toString();
+function hostRates() {
+ if (!preview) return { rx_rate: 7864320, tx_rate: 4194304 };
+ const tick = Math.floor(Date.now() / 4000);
+ const sample = (base, phase) => Math.round(base * (1 + .32 * Math.sin(tick * .52 + phase) + .18 * Math.cos(tick * 1.2 - phase)));
+ return { rx_rate: sample(7864320, 0), tx_rate: sample(4194304, 2) };
+}
 const overview = () => ({ csrf_token: 'fixture-csrf', version: displayVersion, panel: config(), methods: [
  { Name: 'gre', Title: 'Kernel GRE', Family: 'L3-Direct', IPv6Underlay: false },
  { Name: 'dtls-1.3', Title: 'Encrypted UDP', Family: 'UDP-Crypt', IPv6Underlay: false },
@@ -93,7 +99,7 @@ const overview = () => ({ csrf_token: 'fixture-csrf', version: displayVersion, p
  { Name: 'quic-datagram', Title: 'QUIC DATAGRAM', Family: 'Reverse-L4', SupportsFRP: false },
  { Name: 'faketcp', Title: 'FakeTCP', Family: 'Stealth', SupportsFRP: false },
  { Name: 'game-fec', Title: 'Gaming FEC', Family: 'Gaming', Overhead: 65, SupportsFRP: false }
-], system: { hostname: 'edge-01', os: 'Ubuntu 24.04 LTS', ipv4: '198.51.100.10', ipv6: '', uptime_sec: 281520, cores: 8, cpu_pct: 18, mem_total: 8589934592, mem_used: 2147483648, disk_total: 85899345920, disk_used: 12884901888, swap_total: 0, swap_used: 0, rx_rate: 7864320, tx_rate: 4194304, rx_total: 120259084288, tx_total: 75161927680, load: [0.4, 0.5, 0.3] }, tunnels: state.tunnels, telemetry: telemetry(), total_traffic: { recorded_bytes: recordedTraffic() } });
+], system: { hostname: 'edge-01', os: 'Ubuntu 24.04 LTS', ipv4: '198.51.100.10', ipv6: '', uptime_sec: 281520, cores: 8, cpu_pct: 18, mem_total: 8589934592, mem_used: 2147483648, disk_total: 85899345920, disk_used: 12884901888, swap_total: 0, swap_used: 0, ...hostRates(), rx_total: 120259084288, tx_total: 75161927680, load: [0.4, 0.5, 0.3] }, tunnels: state.tunnels, telemetry: telemetry(), total_traffic: { recorded_bytes: recordedTraffic() } });
 const makeTunnel = payload => ({ ...payload, name: 't' + (state.nextID = (state.nextID || 0) + 1), method: payload.method || 'gre', role: payload.role || 'iran', remote_ip: payload.remote_ip || '203.0.113.8', tun_local4: '10.77.1.1', tun_remote4: '10.77.1.2', token: 'fixture-token', setup_link: 'ctunnel://fixture', ports: payload.ports || [], state: 'up', status: { service: 'active', link_up: true, rx_bytes: 1048576, tx_bytes: 524288 }, mikrotik: '' });
 const directResult = { method: 'gre', family: 'L3-Direct', mode: 'DIRECT', sent: 10, received: 10, rtt_ms: 4, jitter_ms: 1.2, down_mbps: 200, up_mbps: 180 };
 const reverseResult = { method: 'rev+dtls-1.3', family: 'UDP-Crypt', mode: 'REVERSE', sent: 10, received: 10, rtt_ms: 6, jitter_ms: 2, down_mbps: 120, up_mbps: 110 };
@@ -724,6 +730,7 @@ async function assertSponsorLayout(sponsor, tab, width, present) {
   const rail = document.querySelector('.rail'), menu = rail.querySelector('.rail-menu');
   const main = document.getElementById('panel-content'), view = document.getElementById('view-' + name);
   const chart = document.getElementById('overview-traffic'), heading = document.getElementById('overview-heading');
+  const resources = document.getElementById('overview-resources');
   const media = slot.querySelector('.sc-media.ready :is(img,video)');
   const box = node => {
    if (!node) return null;
@@ -734,13 +741,13 @@ async function assertSponsorLayout(sponsor, tab, width, present) {
   return { nested:slot.parentElement === rail && menu.nextElementSibling === slot, rail:box(rail), menu:box(menu),
    railEnd:parseFloat(railStyle.paddingBlockEnd) + parseFloat(railStyle.borderBlockEndWidth),
    sponsor:box(slot), media:box(media), main:box(main), view:box(view), chart:box(chart),
-   followsHeading:heading.nextElementSibling === chart, divider:getComputedStyle(heading).borderBlockEndWidth,
+   resourceOrder:heading.nextElementSibling === resources && resources.nextElementSibling === chart, divider:getComputedStyle(heading).borderBlockEndWidth,
    overflow:document.documentElement.scrollWidth > innerWidth + 1 };
  }, tab);
  assert.equal(geometry.nested, true);
  assert.equal(geometry.overflow, false);
  if (tab === 'overview') {
-  assert.equal(geometry.followsHeading, true);
+  assert.equal(geometry.resourceOrder, true);
   assert.equal(geometry.divider, '0px');
   assert.ok(Math.abs(geometry.chart.left - geometry.view.left) <= 1 && Math.abs(geometry.chart.width - geometry.view.width) <= 1,
    `Overview chart must fill the main view: ${JSON.stringify(geometry)}`);
@@ -882,7 +889,15 @@ async function exerciseOverviewTraffic() {
   await plot.waitFor();
   const windowLabel = page.locator('#traffic-window');
   assert.equal(await windowLabel.textContent(), 'Live · 4m window');
-  assert.equal(await page.locator('.resource-grid .meter').count(), 4);
+  const resources = page.getByRole('region', { name: 'System resources' });
+  assert.deepEqual(await resources.locator('.m-head span').allTextContents(),
+   ['Processor', 'Memory', 'Disk', 'Swap', 'Server download', 'Server upload']);
+  for (const [name, rate] of [['Server download', '62.9'], ['Server upload', '33.6']]) {
+   const meter = resources.locator('.meter').filter({ hasText: name });
+   assert.equal(await meter.locator('b').textContent(), rate);
+   assert.equal(await meter.locator('small').textContent(), 'Mb/s');
+   assert.ok(await meter.locator('.bars i').last().evaluate(bar => bar.getBoundingClientRect().height > 0));
+  }
   assert.equal(await plot.getAttribute('aria-valuemax'), '4');
   assert.equal(await page.locator('#traffic-unit').textContent(), 'Mb/s');
   const rx = await page.locator('#master-rx-line').getAttribute('d');
