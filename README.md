@@ -33,6 +33,12 @@ The installer selects the latest stable release and checks downloads against its
 2. Transfer the setup link privately. On the second server, select **Setup Kharej** and paste the link.
 3. Run `sudo ctunnel status` to inspect the service and traffic. Send traffic through a forwarded port to check the full path.
 
+### Alternate IPs and failover
+
+In the tunnel form, open **Advanced** and enter the alternate local and peer IPs in matching order. The primary pair plus up to seven alternates are supported. Leave one list empty to reuse that side’s primary IP. Use addresses assigned to your hosts. For native WireGuard and Geneve, Linux routing determines the outgoing source address. Import the setup link on the second server to mirror the pairs and the backup method.
+
+Run the agent on both servers. Allow **UDP 7719** between the configured peer addresses for authenticated path measurements and coordination. If control traffic is unavailable and the data path fails, the two agents try the configured paths and methods independently. Switching restarts the transport. Existing TCP sessions must reconnect.
+
 ## Changes in 2.2.0
 
 - **QUIC DATAGRAM** carries TCP streams and unreliable UDP datagrams over pinned TLS 1.3. Choose Reno or BBR and test with a paired tunnel.
@@ -360,7 +366,7 @@ Choose **QUIC** in the CLI or panel, use the listener setup link, and allow UDP 
 | `ctunnel-panel.service` | Web panel |
 | `ctunnel-proxy.service` | Built-in SOCKS5 and HTTP proxy |
 | `ctunnel-agent.service` | Failover and the tunnel benchmark responder (TCP 7719 on the tunnel IPs) |
-| `/etc/ctunnel/failover/NAME` | Present while the tunnel runs on its backup method |
+| `/etc/ctunnel/failover/NAME` | Selected alternate path or backup method |
 | `/etc/ctunnel/telegram.json` | Telegram alert settings (bot token, chat ID, alerts) |
 | `/var/log/ctunnel-update.log` | Log of the last update started from the panel |
 

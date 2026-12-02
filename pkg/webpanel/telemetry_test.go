@@ -19,7 +19,14 @@ func TestTelemetryRatesHistoryAndReset(t *testing.T) {
 	if len(first.Aggregate.RXHistory) != telemetrySamples || len(first.Tunnels["t1"].RXHistory) != telemetrySamples {
 		t.Fatalf("history was not seeded: %+v", first)
 	}
-	second := s.observeTelemetry(view(2_000_000, 1_000_000), start.Add(2*time.Second))
+	if first.Aggregate.RateValid || first.Aggregate.SampleTimesMS[telemetrySamples-1] != 0 {
+		t.Fatal("baseline counters must not create a measured sample")
+	}
+	secondTime := start.Add(2 * time.Second)
+	second := s.observeTelemetry(view(2_000_000, 1_000_000), secondTime)
+	if got := second.Aggregate.SampleTimesMS[telemetrySamples-1]; got != secondTime.UnixMilli() || !second.Aggregate.RateValid {
+		t.Fatalf("timestamp = %d, valid = %t; want %d, true", got, second.Aggregate.RateValid, secondTime.UnixMilli())
+	}
 	t1 := second.Tunnels["t1"]
 	if t1.RXMbps != 8 || t1.TXMbps != 4 {
 		t.Fatalf("rates = %f/%f, want 8/4", t1.RXMbps, t1.TXMbps)
@@ -33,6 +40,14 @@ func TestTelemetryRatesHistoryAndReset(t *testing.T) {
 	third := s.observeTelemetry(view(10, 20), start.Add(4*time.Second))
 	if third.Tunnels["t1"].RXMbps != 0 || third.Tunnels["t1"].TXMbps != 0 {
 		t.Fatalf("counter reset produced a rate: %+v", third.Tunnels["t1"])
+	}
+	if got := third.Aggregate.SampleTimesMS; got[telemetrySamples-1] != 0 || got[telemetrySamples-2] != secondTime.UnixMilli() {
+		t.Fatal("counter reset must leave a gap and retain the prior measurement")
+	}
+	fourthTime := start.Add(6 * time.Second)
+	fourth := s.observeTelemetry(view(10, 20), fourthTime)
+	if !fourth.Aggregate.RateValid || fourth.Aggregate.RXMbps != 0 || fourth.Aggregate.SampleTimesMS[telemetrySamples-1] != fourthTime.UnixMilli() {
+		t.Fatal("a measured zero must retain its timestamp")
 	}
 }
 
@@ -80,6 +95,9 @@ func TestOverviewReadsBackgroundHistoryWithoutSampling(t *testing.T) {
 	s.sampling.Store(true)
 	for i := 0; i < 3; i++ { // page loads must not push the history along
 		got := s.currentTelemetry(views, start.Add(time.Duration(2+i)*time.Second))
+		if got.SampleSeconds != telemetryEvery.Seconds() || got.Aggregate.SampleTimesMS[telemetrySamples-1] != start.Add(time.Second).UnixMilli() {
+			t.Fatal("reading history changed the latest timestamp or lost the sampling cadence")
+		}
 		if h := got.Tunnels["ir-1"].RXHistory; h[len(h)-1] != 8 {
 			t.Fatalf("load %d: last sample %v, want 8 Mbps", i, h[len(h)-1])
 		}

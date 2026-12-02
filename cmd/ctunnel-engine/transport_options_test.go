@@ -49,3 +49,31 @@ func TestLoadTransportOptions(t *testing.T) {
 		t.Fatalf("RST guard override: handshake=%t disable-guard=%t err=%v", cfg.fakeTCPHandshake, cfg.fakeTCPDisableRSTGuard, err)
 	}
 }
+
+func TestLoadRealClientIP(t *testing.T) {
+	tc := catalog.TunnelConfig{
+		Name: "forward", Role: "iran", Method: "tcpmux", Port: 3081,
+		LocalIP: "198.51.100.1", RemoteIP: "203.0.113.2", Token: catalog.GenerateToken(),
+		SendRealClientIP: true,
+	}
+	path := filepath.Join(t.TempDir(), "forward.env")
+	if err := os.WriteFile(path, []byte(tunnel.Env(tc)), 0600); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := loadConfig(path)
+	if err != nil || !cfg.sendRealClientIP {
+		t.Fatalf("configured real client IP: %t, %v", cfg.sendRealClientIP, err)
+	}
+	cfg, err = loadConfigWithOverrides(path, map[string]string{"SEND_REAL_CLIENT_IP": "false"})
+	if err != nil || cfg.sendRealClientIP {
+		t.Fatalf("override off: %t, %v", cfg.sendRealClientIP, err)
+	}
+	for _, override := range []map[string]string{
+		{"SEND_REAL_CLIENT_IP": "sometimes"},
+		{"KIND": "game-fec", "SEND_REAL_CLIENT_IP": "1", "NO_INTERFACE": "0"},
+	} {
+		if _, err := loadConfigWithOverrides(path, override); err == nil {
+			t.Fatalf("accepted unsupported config %v", override)
+		}
+	}
+}

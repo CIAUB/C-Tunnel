@@ -63,7 +63,7 @@ type pckCarrier struct {
 
 func openFakeTCP(cfg config, dialer bool) (net.PacketConn, error) {
 	port := uint16(cfg.port)
-	if !cfg.fakeTCPHandshake && !cfg.fakeTCPDisableRSTGuard {
+	if !cfg.path.Local.IsValid() && !cfg.fakeTCPHandshake && !cfg.fakeTCPDisableRSTGuard {
 		if dialer {
 			return pck.Dial(cfg.remoteIP, port, cfg.secret)
 		}
@@ -74,7 +74,9 @@ func openFakeTCP(cfg config, dialer bool) (net.PacketConn, error) {
 		opts.PeerIP = cfg.remoteIP
 	}
 	// LOCAL_IP can be a public address mapped through NAT. Only bind if assigned.
-	if validPeer(cfg.localIP) {
+	if cfg.path.Local.IsValid() {
+		opts.LocalIP, opts.StrictPath = cfg.localIP, true
+	} else if validPeer(cfg.localIP) {
 		addrs, _ := net.InterfaceAddrs()
 		for _, addr := range addrs {
 			if prefix, err := netip.ParsePrefix(addr.String()); err == nil && prefix.Addr().String() == cfg.localIP {
@@ -172,6 +174,16 @@ func openICMP(cfg config, dialer bool) (*icmpSocket, func(), error) {
 			return nil, nil, fmt.Errorf("icmp: a raw socket needs root or CAP_NET_RAW: %w", err)
 		}
 		return nil, nil, fmt.Errorf("icmp: %w", err)
+	}
+	if cfg.path.Local.IsValid() {
+		if !cfg.path.Local.Is4() {
+			syscall.Close(fd)
+			return nil, nil, fmt.Errorf("ICMP carrier requires an IPv4 path")
+		}
+		if err := syscall.Bind(fd, &syscall.SockaddrInet4{Addr: cfg.path.Local.As4()}); err != nil {
+			syscall.Close(fd)
+			return nil, nil, fmt.Errorf("bind ICMP carrier to %s: %w", cfg.path.Local, err)
+		}
 	}
 	s := &icmpSocket{dialer: dialer, id: icmpID(cfg.secret), sendType: 8, wantType: 0}
 	undo := func() {}

@@ -266,31 +266,34 @@ func LookupMethod(nameOrID string) (MethodSpec, bool) {
 
 // TunnelConfig is one point-to-point tunnel as seen from this server.
 type TunnelConfig struct {
-	Name           string   `json:"name"`
-	Role           string   `json:"role"` // "iran" or "kharej"
-	Method         string   `json:"method"`
-	Index          int      `json:"index"` // selects the 10.77.<index>.0/30 subnet and default ports
-	LocalIP        string   `json:"local_ip"`
-	RemoteIP       string   `json:"remote_ip"`
-	TunLocal4      string   `json:"tun_local4"`
-	TunRemote4     string   `json:"tun_remote4"`
-	CarrierLocal6  string   `json:"carrier_local6,omitempty"`
-	CarrierRemote6 string   `json:"carrier_remote6,omitempty"`
-	Port           int      `json:"port"`
-	MTU            int      `json:"mtu"`
-	Token          string   `json:"token"`
-	GREKey         uint32   `json:"gre_key,omitempty"`
-	VNI            uint32   `json:"vni,omitempty"`
-	TunnelID       uint16   `json:"tunnel_id,omitempty"`
-	Lanes          int      `json:"lanes,omitempty"`
-	RateMbps       int      `json:"rate_mbps,omitempty"`
-	Padding        int      `json:"padding,omitempty"`
-	Reverse        bool     `json:"reverse,omitempty"`      // kharej initiates the connection to iran
-	Carrier        bool     `json:"carrier,omitempty"`      // multi-stream BBR TCP carrier in Direct mode (enabled by TURBO/HYPER on core L3)
-	DirectL4       bool     `json:"direct_l4,omitempty"`    // Layer-4 in Direct mode (iran dials kharej)
-	NoInterface    bool     `json:"no_interface,omitempty"` // run supported userspace transport with zero TUN interface
-	Profile        string   `json:"profile,omitempty"`      // performance profile: "auto", "eco", "turbo", or "hyper"
-	Ports          []string `json:"ports,omitempty"`        // forwarded on the iran side: "443" or "2053=8443"
+	Name     string `json:"name"`
+	Role     string `json:"role"` // "iran" or "kharej"
+	Method   string `json:"method"`
+	Index    int    `json:"index"` // selects the 10.77.<index>.0/30 subnet and default ports
+	LocalIP  string `json:"local_ip"`
+	RemoteIP string `json:"remote_ip"`
+	// Alternates are paired by position. An omitted side reuses its primary IP.
+	LocalAlternates  []string `json:"local_alternates,omitempty"`
+	RemoteAlternates []string `json:"remote_alternates,omitempty"`
+	TunLocal4        string   `json:"tun_local4"`
+	TunRemote4       string   `json:"tun_remote4"`
+	CarrierLocal6    string   `json:"carrier_local6,omitempty"`
+	CarrierRemote6   string   `json:"carrier_remote6,omitempty"`
+	Port             int      `json:"port"`
+	MTU              int      `json:"mtu"`
+	Token            string   `json:"token"`
+	GREKey           uint32   `json:"gre_key,omitempty"`
+	VNI              uint32   `json:"vni,omitempty"`
+	TunnelID         uint16   `json:"tunnel_id,omitempty"`
+	Lanes            int      `json:"lanes,omitempty"`
+	RateMbps         int      `json:"rate_mbps,omitempty"`
+	Padding          int      `json:"padding,omitempty"`
+	Reverse          bool     `json:"reverse,omitempty"`      // kharej initiates the connection to iran
+	Carrier          bool     `json:"carrier,omitempty"`      // multi-stream BBR TCP carrier in Direct mode (enabled by TURBO/HYPER on core L3)
+	DirectL4         bool     `json:"direct_l4,omitempty"`    // Layer-4 in Direct mode (iran dials kharej)
+	NoInterface      bool     `json:"no_interface,omitempty"` // run supported userspace transport with zero TUN interface
+	Profile          string   `json:"profile,omitempty"`      // performance profile: "auto", "eco", "turbo", or "hyper"
+	Ports            []string `json:"ports,omitempty"`        // forwarded on the iran side: "443" or "2053=8443"
 	// SNI is the TLS server name and WebSocket Host of the ws/wss transports;
 	// empty means the Iran IP.
 	SNI              string `json:"sni,omitempty"`
@@ -302,6 +305,7 @@ type TunnelConfig struct {
 	QUICObfuscate    bool   `json:"quic_obfuscate,omitempty"`
 	QUICCongestion   string `json:"quic_congestion,omitempty"`
 	FECMode          string `json:"fec_mode,omitempty"`
+	SendRealClientIP bool   `json:"send_real_client_ip,omitempty"` // send a PROXY v2 header to forwarded TCP destinations
 	FakeTCPHandshake bool   `json:"faketcp_handshake,omitempty"`
 	FakeTCPRSTGuard  *bool  `json:"faketcp_rst_guard,omitempty"` // nil keeps the default guard enabled
 	// BackupMethod is the method both servers switch to when this one stops
@@ -316,6 +320,28 @@ type TunnelConfig struct {
 	QuotaGB       float64 `json:"quota_gb,omitempty"`
 	QuotaOverride bool    `json:"quota_override,omitempty"`
 	QuotaStopped  bool    `json:"quota_stopped,omitempty"`
+}
+
+// PathCount includes the primary address pair at index zero.
+func (tc TunnelConfig) PathCount() int {
+	return 1 + max(len(tc.LocalAlternates), len(tc.RemoteAlternates))
+}
+
+// PathIPs returns the address pair for a path. Out-of-range paths have no addresses.
+func (tc TunnelConfig) PathIPs(index int) (string, string) {
+	if index < 0 || index >= tc.PathCount() {
+		return "", ""
+	}
+	local, remote := tc.LocalIP, tc.RemoteIP
+	if index > 0 {
+		if index <= len(tc.LocalAlternates) {
+			local = tc.LocalAlternates[index-1]
+		}
+		if index <= len(tc.RemoteAlternates) {
+			remote = tc.RemoteAlternates[index-1]
+		}
+	}
+	return local, remote
 }
 
 // InterfaceLess reports whether tc runs through the zero-interface port-forward
@@ -414,6 +440,8 @@ func PeerConfig(tc TunnelConfig) TunnelConfig {
 	p := tc
 	p.Role = PeerRole(tc.Role)
 	p.LocalIP, p.RemoteIP = tc.RemoteIP, tc.LocalIP
+	p.LocalAlternates = append([]string(nil), tc.RemoteAlternates...)
+	p.RemoteAlternates = append([]string(nil), tc.LocalAlternates...)
 	p.TunLocal4, p.TunRemote4 = tc.TunRemote4, tc.TunLocal4
 	p.CarrierLocal6, p.CarrierRemote6 = tc.CarrierRemote6, tc.CarrierLocal6
 	return p
@@ -431,7 +459,17 @@ func EncodeSetupLink(tc TunnelConfig) (string, error) {
 		peer.StreamTLS = true
 	}
 	var data any = peer
-	if peer.requiresTransportSetupV1() {
+	if peer.PathCount() > 1 {
+		// An older importer must not silently configure only the primary path.
+		data = struct {
+			MultiPathV1 TunnelConfig `json:"multipath_v1"`
+		}{peer}
+	} else if peer.SendRealClientIP {
+		// A peer that cannot relay client addresses must reject this setup.
+		data = struct {
+			TransportV2 TunnelConfig `json:"transport_v2"`
+		}{peer}
+	} else if peer.requiresTransportSetupV1() {
 		// Older importers reject this envelope before they can ignore the wire options.
 		data = struct {
 			TransportV1 TunnelConfig `json:"transport_v1"`
@@ -465,20 +503,29 @@ func DecodeSetupLink(link string) (TunnelConfig, error) {
 		TunnelConfig
 		StreamV1    *TunnelConfig `json:"stream_v1"`
 		TransportV1 *TunnelConfig `json:"transport_v1"`
+		TransportV2 *TunnelConfig `json:"transport_v2"`
+		MultiPathV1 *TunnelConfig `json:"multipath_v1"`
 	}
 	if err := json.Unmarshal(raw, &payload); err != nil {
 		return TunnelConfig{}, fmt.Errorf("corrupt setup link: %w", err)
 	}
 	tc := payload.TunnelConfig
 	switch {
+	case payload.MultiPathV1 != nil:
+		if payload.TransportV1 != nil || payload.TransportV2 != nil || payload.StreamV1 != nil || tc.Name != "" || tc.Method != "" || tc.Token != "" || payload.MultiPathV1.PathCount() <= 1 {
+			return TunnelConfig{}, errors.New("invalid multipath setup link")
+		}
+		tc = *payload.MultiPathV1
+	case payload.TransportV2 != nil:
+		if payload.TransportV1 != nil || payload.StreamV1 != nil || tc.Name != "" || tc.Method != "" || tc.Token != "" || !payload.TransportV2.SendRealClientIP {
+			return TunnelConfig{}, errors.New("invalid transport v2 setup link")
+		}
+		tc = *payload.TransportV2
 	case payload.TransportV1 != nil:
 		if payload.StreamV1 != nil || tc.Name != "" || tc.Method != "" || tc.Token != "" || !payload.TransportV1.requiresTransportSetupV1() {
 			return TunnelConfig{}, errors.New("invalid transport setup link")
 		}
 		tc = *payload.TransportV1
-		if m, _ := LookupMethod(tc.Method); m.Name == MethodQUICDatagram && !tc.StreamTLS {
-			return TunnelConfig{}, errors.New("QUIC DATAGRAM setup link requires pinned TLS")
-		}
 	case payload.StreamV1 != nil:
 		if !payload.StreamV1.StreamTLS || tc.Name != "" || tc.Method != "" || tc.Token != "" {
 			return TunnelConfig{}, errors.New("invalid protected stream setup link")
@@ -490,7 +537,16 @@ func DecodeSetupLink(link string) (TunnelConfig, error) {
 			return TunnelConfig{}, errors.New("protected stream setup link is missing its version envelope")
 		}
 	}
-	if tc.requiresTransportSetupV1() && payload.TransportV1 == nil {
+	if m, _ := LookupMethod(tc.Method); m.Name == MethodQUICDatagram && !tc.StreamTLS {
+		return TunnelConfig{}, errors.New("QUIC DATAGRAM setup link requires pinned TLS")
+	}
+	if tc.PathCount() > 1 && payload.MultiPathV1 == nil {
+		return TunnelConfig{}, errors.New("multipath setup link is missing its version envelope")
+	}
+	if tc.SendRealClientIP && payload.TransportV2 == nil && payload.MultiPathV1 == nil {
+		return TunnelConfig{}, errors.New("client address setup link is missing its transport v2 envelope")
+	}
+	if tc.requiresTransportSetupV1() && payload.TransportV1 == nil && payload.TransportV2 == nil && payload.MultiPathV1 == nil {
 		return TunnelConfig{}, errors.New("setup link is missing its transport version envelope")
 	}
 	if tc.Name == "" || tc.Method == "" || tc.Token == "" {

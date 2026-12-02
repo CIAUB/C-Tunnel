@@ -71,6 +71,11 @@ func save(st *catalog.Store, tc *catalog.TunnelConfig, restoring bool) error {
 	if err := Normalize(tc, others); err != nil {
 		return err
 	}
+	unlock, err := lockConfigChange(st.Dir, tc.Name)
+	if err != nil {
+		return err
+	}
+	defer unlock()
 	if tc.StreamTLS && IsPassivePeer(*tc) {
 		if restoring {
 			if err := checkRestoreIdentity(st.Dir, *tc); err != nil {
@@ -162,6 +167,10 @@ func Import(st *catalog.Store, tc *catalog.TunnelConfig) error {
 	isL4 := tc.InterfaceLess()
 	if old, exists := st.Find(tc.Name); exists {
 		if old.RemoteIP == tc.RemoteIP {
+			// Kharej links omit forward rules, which are managed locally on Iran.
+			if old.Role == "iran" && tc.Role == "iran" && tc.Ports == nil {
+				tc.Ports = append([]string(nil), old.Ports...)
+			}
 			if old.StreamTLS && !tc.StreamTLS {
 				return errStreamProtectionDowngrade
 			}
@@ -184,6 +193,14 @@ func Import(st *catalog.Store, tc *catalog.TunnelConfig) error {
 				indexTaken = true
 				break
 			}
+		}
+		if indexTaken && tc.Index > 0 && tc.BackupMethod != "" && tc.BackupPort == 0 {
+			// Legacy links derived both ports from the sender's index.
+			backup, err := BackupConfig(*tc)
+			if err != nil {
+				return err
+			}
+			tc.BackupPort = backup.Port
 		}
 		if indexTaken || tc.Index <= 0 {
 			if next := NextIndex(others); next > 0 {
@@ -259,6 +276,11 @@ func Since(tc catalog.TunnelConfig) string {
 }
 
 func Remove(st *catalog.Store, name string) error {
+	unlock, err := lockConfigChange(st.Dir, name)
+	if err != nil {
+		return err
+	}
+	defer unlock()
 	tc, ok := st.Find(name)
 	if !ok {
 		return fmt.Errorf("tunnel %q not found", name)
@@ -305,11 +327,18 @@ func kernelDown(name string) error {
 type Status struct {
 	Service string `json:"service"` // systemd ActiveState: active, failed, inactive...
 	// Method is the method running now: the backup one while failed over.
-	Method   string `json:"active_method"`
-	OnBackup bool   `json:"on_backup,omitempty"`
-	LinkUp   bool   `json:"link_up"`
-	RxBytes  uint64 `json:"rx_bytes"` // since the tunnel was created, across restarts and reboots
-	TxBytes  uint64 `json:"tx_bytes"`
+	Method         string `json:"active_method"`
+	ActiveLocalIP  string `json:"active_local_ip,omitempty"`
+	ActiveRemoteIP string `json:"active_remote_ip,omitempty"`
+	ActivePort     int    `json:"active_port,omitempty"`
+	OnBackup       bool   `json:"on_backup,omitempty"`
+	LinkUp         bool   `json:"link_up"`
+	RxBytes        uint64 `json:"rx_bytes"` // since the tunnel was created, across restarts and reboots
+	TxBytes        uint64 `json:"tx_bytes"`
+	TrafficKnown   bool   `json:"-"`
+	TrafficUsable  bool   `json:"-"`
+	// UptimeSec is known only when the running service has a valid start time.
+	UptimeSec *uint64 `json:"uptime_sec,omitempty"`
 }
 
 // Up reports whether the service runs and the interface is up.
@@ -358,8 +387,11 @@ func statusFor(tc catalog.TunnelConfig, state string) Status {
 	} else if ifc, err := net.InterfaceByName(Dev(tc.Name)); err == nil {
 		s.LinkUp = ifc.Flags&net.FlagUp != 0
 	}
-	s.RxBytes, s.TxBytes = TrafficTotal(tc.Name)
+	s.RxBytes, s.TxBytes, s.TrafficKnown, s.TrafficUsable = trafficReading(tc.Name)
 	s.Method = eff.Method
+	if tc.PathCount() > 1 || tc.BackupMethod != "" {
+		s.ActiveLocalIP, s.ActiveRemoteIP, s.ActivePort = eff.LocalIP, eff.RemoteIP, eff.Port
+	}
 	s.OnBackup = tc.BackupMethod != "" && OnBackup(tc.Name)
 	return s
 }

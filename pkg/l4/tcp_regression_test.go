@@ -193,9 +193,9 @@ func TestRollingUpgradeFallbackToLegacyV1Server(t *testing.T) {
 	if auth != nil {
 		t.Fatalf("expected legacy unsealed auth=nil, got %+v", auth)
 	}
-	kind, _, err := readHeaderAuth(conn, auth)
-	if err != nil || kind != kindEcho {
-		t.Fatalf("readHeaderAuth after v1 fallback: kind=%d err=%v", kind, err)
+	target, err := readHeaderAuth(conn, auth)
+	if err != nil || target.kind != kindEcho {
+		t.Fatalf("readHeaderAuth after v1 fallback: kind=%d err=%v", target.kind, err)
 	}
 }
 
@@ -329,7 +329,7 @@ func TestKeepPoolDoesNotStarveIncomingStreams(t *testing.T) {
 	time.Sleep(50 * time.Millisecond)
 
 	start := time.Now()
-	st, err := s.stream(ctx, kindTCP, 443)
+	st, err := s.stream(ctx, streamTarget{kind: kindTCP, port: 443})
 	elapsed := time.Since(start)
 	if err != nil {
 		t.Fatalf("stream failed during pingPoolOnce: %v", err)

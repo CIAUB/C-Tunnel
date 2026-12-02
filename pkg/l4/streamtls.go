@@ -125,6 +125,9 @@ func (c *Config) wrapStreamTLS(ctx context.Context, conn net.Conn, server bool) 
 }
 
 func (c *Config) acceptCarrier(ctx context.Context, raw net.Conn, guard *PeerGuard) (net.Conn, [runIDLen]byte, *sessionAuth, error) {
+	if !c.Path.Accepts(raw.RemoteAddr()) {
+		return raw, [runIDLen]byte{}, nil, errAuth
+	}
 	tuneCarrierTCP(raw)
 	if c.tuning().busyPoll {
 		applyBusyPoll(raw)
@@ -143,7 +146,7 @@ func (c *Config) acceptCarrier(ctx context.Context, raw net.Conn, guard *PeerGua
 	if err != nil {
 		return raw, [runIDLen]byte{}, nil, err
 	}
-	runID, auth, err := serverHandshakeAuth(conn, c.Token, c.Transport, guard, c.StreamTLS)
+	runID, auth, err := serverHandshakeAuth(conn, c.Token, c.authTransport(), guard, c.StreamTLS || c.SendRealClientIP)
 	if err == nil {
 		err = ctx.Err()
 	}
@@ -153,7 +156,7 @@ func (c *Config) acceptCarrier(ctx context.Context, raw net.Conn, guard *PeerGua
 // smux closes and discards unread buffers once both sides send a smux FIN.
 // Secure TCP streams signal EOF inside the stream before closing smux.
 func (c *Config) frameMuxTCP(conn net.Conn, kind byte) net.Conn {
-	if c.StreamTLS && c.Transport != "quic-datagram" && kind == kindTCP && Mux(c.Transport) {
+	if c.StreamTLS && c.Transport != "quic-datagram" && (kind == kindTCP || kind == kindTCP4 || kind == kindTCP6) && Mux(c.Transport) {
 		return streamtls.Frame(conn)
 	}
 	return conn

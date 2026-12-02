@@ -38,29 +38,32 @@ type trafficRecord struct {
 	baseRx, baseTx uint64
 	key            string
 	seenRx, seenTx uint64
+	invalid        bool
 }
 
 type ifCounters struct {
-	key    string
-	rx, tx uint64
-	ok     bool
+	key     string
+	rx, tx  uint64
+	ok      bool
+	invalid bool
 }
 
 func readTrafficRecord(name string) trafficRecord {
 	var r trafficRecord
 	b, err := os.ReadFile(filepath.Join(TrafficDir, name))
 	if err != nil {
+		r.invalid = !errors.Is(err, os.ErrNotExist)
 		return r
 	}
 	f := strings.Fields(string(b))
 	if len(f) != 5 {
-		return r
+		return trafficRecord{invalid: true}
 	}
 	nums := make([]uint64, 0, 4)
 	for _, s := range []string{f[0], f[1], f[3], f[4]} {
 		v, err := strconv.ParseUint(s, 10, 64)
 		if err != nil {
-			return trafficRecord{}
+			return trafficRecord{invalid: true}
 		}
 		nums = append(nums, v)
 	}
@@ -71,27 +74,37 @@ func readInterface(dev string) ifCounters {
 	dir := filepath.Join(sysfsRoot, "class/net", dev)
 	idx, err := os.ReadFile(filepath.Join(dir, "ifindex"))
 	if err != nil {
+		missingKernel := errors.Is(err, os.ErrNotExist)
 		dir = filepath.Join(L4Dir, dev)
 		if idx, err = os.ReadFile(filepath.Join(dir, "ifindex")); err != nil {
-			return ifCounters{}
+			return ifCounters{invalid: !missingKernel || !errors.Is(err, os.ErrNotExist)}
 		}
 	}
-	boot, _ := os.ReadFile(bootIDPath)
+	boot, bootErr := os.ReadFile(bootIDPath)
+	rx, rxErr := readCounter(dir, "rx_bytes")
+	tx, txErr := readCounter(dir, "tx_bytes")
+	if bootErr != nil || len(strings.TrimSpace(string(boot))) == 0 || len(strings.TrimSpace(string(idx))) == 0 {
+		return ifCounters{invalid: true}
+	}
 	return ifCounters{
-		key: strings.TrimSpace(string(boot)) + ":" + strings.TrimSpace(string(idx)),
-		rx:  readCounter(dir, "rx_bytes"),
-		tx:  readCounter(dir, "tx_bytes"),
-		ok:  true,
+		key:     strings.TrimSpace(string(boot)) + ":" + strings.TrimSpace(string(idx)),
+		rx:      rx,
+		tx:      tx,
+		ok:      true,
+		invalid: rxErr != nil || txErr != nil,
 	}
 }
 
-func readCounter(dir, name string) uint64 {
+func readCounter(dir, name string) (uint64, error) {
 	b, err := os.ReadFile(filepath.Join(dir, "statistics", name))
 	if err != nil {
-		return 0
+		return 0, err
 	}
-	v, _ := strconv.ParseUint(strings.TrimSpace(string(b)), 10, 64)
-	return v
+	v, err := strconv.ParseUint(strings.TrimSpace(string(b)), 10, 64)
+	if err != nil {
+		return 0, err
+	}
+	return v, nil
 }
 
 // since returns what the live interface carried that the record does not hold yet.
@@ -113,9 +126,19 @@ func (r trafficRecord) since(c ifCounters) (rx, tx uint64) {
 
 // TrafficTotal is everything the tunnel has carried since it was created.
 func TrafficTotal(name string) (rx, tx uint64) {
+	rx, tx, _, _ = trafficReading(name)
+	return rx, tx
+}
+
+// trafficReading distinguishes a measured zero from missing or unreadable counters.
+func trafficReading(name string) (rx, tx uint64, known, usable bool) {
 	r := readTrafficRecord(name)
-	drx, dtx := r.since(readInterface(Dev(name)))
-	return r.baseRx + drx, r.baseTx + dtx
+	c := readInterface(Dev(name))
+	drx, dtx := r.since(c)
+	rx, tx = r.baseRx+drx, r.baseTx+dtx
+	// With a corrupt base we cannot tell how much live traffic predates a reset.
+	usable = !r.invalid && rx >= r.baseRx && tx >= r.baseTx
+	return rx, tx, usable && !c.invalid && (r.key != "" || c.ok), usable
 }
 
 // CheckpointTraffic folds the live counters into the saved total, so an
@@ -134,10 +157,16 @@ func CheckpointTraffic(name string) error {
 	}
 	defer unlock()
 	c := readInterface(Dev(name))
+	if c.invalid {
+		return errors.New("cannot checkpoint incomplete traffic counters")
+	}
 	if !c.ok {
 		return nil
 	}
 	r := readTrafficRecord(name)
+	if r.invalid {
+		return errors.New("cannot checkpoint an unreadable traffic record")
+	}
 	drx, dtx := r.since(c)
 	if drx == 0 && dtx == 0 && r.key == c.key {
 		return nil
@@ -191,6 +220,9 @@ func SeedTraffic(name string, rx, tx uint64) error {
 		defer unlock()
 	}
 	c := readInterface(Dev(name))
+	if c.invalid {
+		return errors.New("cannot seed incomplete traffic counters")
+	}
 	rec := trafficRecord{baseRx: rx, baseTx: tx, key: "restored"}
 	if c.ok {
 		rec.key, rec.seenRx, rec.seenTx = c.key, c.rx, c.tx

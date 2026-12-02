@@ -9,7 +9,9 @@ import (
 	"context"
 	"log"
 	"net"
+	"reflect"
 	"strings"
+	"sync"
 	"time"
 
 	"ctunnel/pkg/catalog"
@@ -25,11 +27,10 @@ import (
 const BenchPort = 7719
 
 const (
-	checkEvery   = 5 * time.Second
-	downAfter    = 45 * time.Second
-	settle       = 40 * time.Second
-	outageWindow = 2 * time.Minute
-	retryEvery   = time.Hour
+	checkEvery = 5 * time.Second
+	downAfter  = 45 * time.Second
+	settle     = 40 * time.Second
+	retryEvery = time.Hour
 )
 
 // Monitor decides failover switches. Its hooks are replaced in tests.
@@ -50,20 +51,44 @@ type Monitor struct {
 	ApplyProfile func(storeDir string, tc catalog.TunnelConfig, tier string) error
 	CanHyper     func() bool
 
+	paths          *pathHub
+	selection      func(string) tunnel.Selection
+	change         func(string, catalog.TunnelConfig, tunnel.Selection) error
+	ready          func(catalog.TunnelConfig) bool
+	measure        func(catalog.TunnelConfig) tunnel.PingResult
+	switchedMu     sync.Mutex
+	peerOK         func(catalog.TunnelConfig) bool
 	state          map[string]*watch
 	autoState      map[string]*autoWatch
 	lastCheckpoint time.Time
 }
 
 type watch struct {
-	lastOK, lastSwitch time.Time
-	lastRetry          int64
-	retrying           bool
+	unreadySince                   time.Time
+	fallbackCursor                 int
+	healthySince                   time.Time
+	fallback                       bool
+	bad                            map[tunnel.Selection]time.Time
+	baseline                       float64
+	measured                       tunnel.Selection
+	badSamples                     int
+	retrying                       bool
+	config                         catalog.TunnelConfig
+	lastOK, lastSwitch, lastChoice time.Time
+	lastRetry                      time.Time
+	want                           tunnel.Selection
+	contender, votes               int
+	tried                          map[tunnel.Selection]bool
 }
 
 func NewMonitor(storeDir string) *Monitor {
 	return &Monitor{
 		StoreDir:    storeDir,
+		paths:       newPathHub(BenchPort),
+		selection:   tunnel.ActiveSelection,
+		change:      tunnel.SwitchEnabledPath,
+		ready:       tunnel.FailoverReady,
+		measure:     tunnel.MeasureFailover,
 		Now:         time.Now,
 		Probe:       ping,
 		ActiveProbe: tunnel.ProbeAlive,
@@ -85,79 +110,45 @@ func enabled(tc catalog.TunnelConfig) bool {
 	return strings.TrimSpace(out) == "enabled"
 }
 
-func outageBackup(now time.Time) bool {
-	return (now.Unix()/int64(outageWindow/time.Second))%2 == 1
-}
-
-// Check looks at every tunnel with a backup method once.
+// Check refreshes the control allowlist before testing the configured paths.
 func (m *Monitor) Check() {
 	st, err := catalog.LoadStore(m.StoreDir)
 	if err != nil {
 		return
 	}
 	now := m.Now()
+	var enabled []catalog.TunnelConfig
 	seen := map[string]bool{}
 	for _, tc := range st.Tunnels {
-		l4 := tc.InterfaceLess()
-		if tc.BackupMethod == "" || (!l4 && tc.TunRemote4 == "") {
+		if (tc.BackupMethod == "" && tc.PathCount() <= 1) || (!tc.InterfaceLess() && tc.TunRemote4 == "") || !m.Enabled(tc) {
 			continue
 		}
 		seen[tc.Name] = true
+		enabled = append(enabled, tc)
+		if w := m.state[tc.Name]; w == nil || !reflect.DeepEqual(w.config, tc) {
+			m.state[tc.Name] = &watch{config: tc, lastOK: now, lastRetry: now, bad: map[tunnel.Selection]time.Time{}, want: m.current(tc.Name), tried: map[tunnel.Selection]bool{}}
+		}
+	}
+	for n := range m.state {
+		if !seen[n] {
+			delete(m.state, n)
+		}
+	}
+	if m.paths != nil {
+		if portNeeded(st.Tunnels, m.paths.port) {
+			m.paths.refresh(nil)
+		} else {
+			m.paths.refresh(enabled)
+		}
+	}
+	var wg sync.WaitGroup
+	limit := make(chan struct{}, 8)
+	for _, tc := range enabled {
 		w := m.state[tc.Name]
-		if w == nil {
-			w = &watch{lastOK: now}
-			m.state[tc.Name] = w
-		}
-		if !m.Enabled(tc) {
-			w.lastOK = now
-			continue
-		}
-		onBackup := m.OnBackup(tc.Name)
-		slot := now.Unix() / int64(retryEvery/time.Second)
-		if onBackup && now.Unix()%int64(retryEvery/time.Second) < 60 && slot != w.lastRetry &&
-			now.Sub(w.lastOK) < 30*time.Second && now.Sub(w.lastSwitch) >= settle {
-			w.lastRetry = slot
-			w.retrying = true
-			m.switchTo(tc, w, false, "hourly retry of the primary method")
-			continue
-		}
-		if m.alive(tc, l4) {
-			w.lastOK = now
-			if w.retrying && now.Sub(w.lastSwitch) >= downAfter {
-				w.retrying = false
-				log.Printf("%s: %s works again", tc.Name, tc.Method)
-			}
-			continue
-		}
-		if now.Sub(w.lastOK) >= downAfter && m.ActiveProbe != nil && m.ActiveProbe(tc) {
-			w.lastOK = now
-			if w.retrying && now.Sub(w.lastSwitch) >= downAfter {
-				w.retrying = false
-				log.Printf("%s: %s works again", tc.Name, tc.Method)
-			}
-			continue
-		}
-		if w.retrying && !onBackup && now.Sub(w.lastOK) >= downAfter {
-			w.retrying = false
-			m.switchTo(tc, w, true, tc.Method+" still does not carry traffic")
-			continue
-		}
-		if now.Sub(w.lastOK) < downAfter || now.Sub(w.lastSwitch) < settle {
-			continue
-		}
-		if want := outageBackup(now); want != onBackup {
-			what := "no answer from " + tc.TunRemote4
-			if l4 {
-				what = "no connection to the other server"
-			}
-			m.switchTo(tc, w, want, what+" for "+now.Sub(w.lastOK).Round(time.Second).String())
-		}
+		limit <- struct{}{}
+		wg.Go(func() { defer func() { <-limit }(); m.checkPaths(tc, w) })
 	}
-	for name := range m.state {
-		if !seen[name] {
-			delete(m.state, name)
-		}
-	}
+	wg.Wait()
 	m.CheckQuotas()
 	m.CheckAutoProfiles()
 }
@@ -206,22 +197,6 @@ func (m *Monitor) alive(tc catalog.TunnelConfig, l4 bool) bool {
 	return m.Probe(tc.TunRemote4)
 }
 
-func (m *Monitor) switchTo(tc catalog.TunnelConfig, w *watch, backup bool, why string) {
-	to := tc.Method
-	if backup {
-		to = tc.BackupMethod
-	}
-	log.Printf("%s: switching to %s (%s)", tc.Name, to, why)
-	w.lastSwitch = m.Now()
-	if err := m.Switch(m.StoreDir, tc, backup); err != nil {
-		log.Printf("%s: switch to %s failed: %v", tc.Name, to, err)
-		return
-	}
-	if m.Switched != nil {
-		m.Switched(tc, backup, why)
-	}
-}
-
 // Run serves the benchmark responder, the Telegram relay for Iran peers,
 // Telegram alerts, and failover checks until ctx ends.
 func Run(ctx context.Context, storeDir string) {
@@ -238,6 +213,7 @@ func Run(ctx context.Context, storeDir string) {
 	go tgrelay.ServeTunnels(ctx, func() []tgrelay.Tunnel { return relayTunnels(storeDir) })
 
 	m := NewMonitor(storeDir)
+	defer m.paths.refresh(nil)
 	n := notify.New(storeDir, func(tc catalog.TunnelConfig) bool {
 		eff := tunnel.Effective(tc)
 		if eff.InterfaceLess() {

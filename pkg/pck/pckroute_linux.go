@@ -4,10 +4,13 @@ package pck
 
 import (
 	"bufio"
+	"context"
 	"encoding/binary"
+	"encoding/json"
 	"fmt"
 	"net"
 	"os"
+	"os/exec"
 	"strconv"
 	"strings"
 	"time"
@@ -46,7 +49,7 @@ type pckEgress struct {
 // through a raw IP socket, where the kernel does the L2 work. Only a failure to
 // identify the interface or the local address is fatal, because nothing can be
 // built without those.
-func discoverEgress(dst net.IP, ifaceName, gatewayMAC string) (*pckEgress, error) {
+func discoverEgress(dst net.IP, ifaceName, gatewayMAC string, opts Options) (*pckEgress, error) {
 	dst = dst.To4()
 	if dst == nil {
 		return nil, fmt.Errorf("pck: only IPv4 peers are supported")
@@ -54,7 +57,13 @@ func discoverEgress(dst net.IP, ifaceName, gatewayMAC string) (*pckEgress, error
 
 	name := ifaceName
 	var gwIP net.IP
-	if name == "" {
+	if opts.StrictPath {
+		var err error
+		name, gwIP, err = routeFromSource(opts.LocalIP, dst)
+		if err != nil {
+			return nil, err
+		}
+	} else if name == "" {
 		var err error
 		name, gwIP, err = routeToward(dst)
 		if err != nil {
@@ -69,7 +78,10 @@ func discoverEgress(dst net.IP, ifaceName, gatewayMAC string) (*pckEgress, error
 		return nil, fmt.Errorf("pck: no such interface %q: %w", name, err)
 	}
 
-	local := localSourceToward(dst)
+	local := net.ParseIP(opts.LocalIP)
+	if !opts.StrictPath {
+		local = localSourceToward(dst)
+	}
 	if local == nil || local.Equal(net.IPv4zero) {
 		// The route said which device; ask the device for an address on it.
 		local = firstIPv4Of(iface)
@@ -110,8 +122,32 @@ func discoverEgress(dst net.IP, ifaceName, gatewayMAC string) (*pckEgress, error
 	if target == nil {
 		target = dst
 	}
-	e.NextHop = neighbourMAC(iface.Name, target)
+	if opts.StrictPath {
+		// A cache miss takes the kernel-routed raw socket path. A probe with
+		// the default source could resolve a different interface's neighbour.
+		e.NextHop = readARP(iface.Name, target)
+	} else {
+		e.NextHop = neighbourMAC(iface.Name, target)
+	}
 	return e, nil
+}
+
+// routeFromSource consults Linux policy routing for this exact address pair.
+func routeFromSource(local string, dst net.IP) (string, net.IP, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	out, err := exec.CommandContext(ctx, "ip", "-j", "-4", "route", "get", dst.String(), "from", local).Output()
+	if err != nil {
+		return "", nil, fmt.Errorf("pck: route lookup from %s to %s: %w", local, dst, err)
+	}
+	var routes []struct {
+		Dev     string
+		Gateway string
+	}
+	if err := json.Unmarshal(out, &routes); err != nil || len(routes) == 0 || routes[0].Dev == "" {
+		return "", nil, fmt.Errorf("pck: route from %s to %s has no egress interface", local, dst)
+	}
+	return routes[0].Dev, net.ParseIP(routes[0].Gateway).To4(), nil
 }
 
 // firstUsableIface names an interface a pck listener could answer from: up, not

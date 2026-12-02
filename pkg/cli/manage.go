@@ -357,6 +357,9 @@ func manageOne(name string) {
 			legacyTag = "  " + Yellow + "[LEGACY]" + Reset
 		}
 		fmt.Printf("  %s%s %s [%s]%s%s  %s\n", Gray, t.Role, methodLabel(t), gear, Reset, legacyTag, stateWord(t))
+		if t.SendRealClientIP {
+			KV("Send Real Client IP", "On (PROXY v2 for TCP)")
+		}
 		q := tunnel.QuotaStatus(t)
 		if q.Active || t.RateMbps > 0 {
 			var parts []string
@@ -633,6 +636,14 @@ func editMenu(st *catalog.Store, t catalog.TunnelConfig) {
 			}
 			opts = append(opts, MenuOpt{"Stream encryption", state})
 		}
+		realIPIndex := len(opts) + 1
+		if t.InterfaceLess() {
+			state := "Off"
+			if t.SendRealClientIP {
+				state = "On (PROXY v2 for TCP)"
+			}
+			opts = append(opts, MenuOpt{"Send Real Client IP", state})
+		}
 		idx := ChooseOpt("Setting", opts)
 		changed := true
 		prevCarrier := t.Carrier
@@ -714,6 +725,8 @@ func editMenu(st *catalog.Store, t catalog.TunnelConfig) {
 			if t.Method == "vxlan" || t.Method == "geneve" {
 				t.VNI = 0 // derived from the secret again
 			}
+		case realIPIndex:
+			askRealClientIP(&t)
 		case 10:
 			if t.SupportsStreamTLS() {
 				askStreamTLS(&t)
@@ -735,7 +748,7 @@ func editMenu(st *catalog.Store, t catalog.TunnelConfig) {
 			continue
 		}
 		applyAndReport(t)
-		if idx == 3 || idx == 4 || idx == 5 || idx == 9 || idx == 10 || (idx == 2 && t.Carrier != prevCarrier) {
+		if idx == 3 || idx == 4 || idx == 5 || idx == 9 || idx >= 10 || (idx == 2 && t.Carrier != prevCarrier) {
 			Warn("Apply The Same Change On The Other Server (Setup Link Below).")
 			showLink(t)
 		}

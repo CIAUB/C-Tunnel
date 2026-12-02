@@ -175,6 +175,9 @@ func newPckConn(server bool, listenPort uint16, carrier PcapCarrier, options Opt
 	if !server && peer == nil {
 		return nil, fmt.Errorf("pck: the server's IPv4 address is required on the client")
 	}
+	if options.StrictPath && (!pckUnicastIPv4(peer) || !pckUnicastIPv4(net.ParseIP(options.LocalIP))) {
+		return nil, fmt.Errorf("pck: a fixed path requires unicast local and peer IPv4 addresses")
+	}
 	if options.Handshake && (carrier.Port == 0 || listenPort == 0 || (carrier.PeerIP != "" && !pckUnicastIPv4(peer))) {
 		return nil, fmt.Errorf("pck: TCP handshake requires a nonzero port and a unicast IPv4 peer when configured")
 	}
@@ -196,8 +199,8 @@ func newPckConn(server bool, listenPort uint16, carrier PcapCarrier, options Opt
 			}
 		}
 	}
-	egress, err := discoverEgress(toward, ifaceHint, carrier.GatewayMAC)
-	if err != nil && server && carrier.Interface == "" {
+	egress, err := discoverEgress(toward, ifaceHint, carrier.GatewayMAC, options)
+	if err != nil && server && carrier.Interface == "" && !options.StrictPath {
 		// A server refusing to start because it has no route to 1.1.1.1.
 		//
 		// That address is not a peer and nothing is ever sent to it; it is a
@@ -213,7 +216,7 @@ func newPckConn(server bool, listenPort uint16, carrier PcapCarrier, options Opt
 		// carry them will do, and an interface chosen wrongly is recoverable
 		// with pck_interface where refusing to start is not.
 		if name := firstUsableIface(); name != "" {
-			egress, err = discoverEgress(toward, name, carrier.GatewayMAC)
+			egress, err = discoverEgress(toward, name, carrier.GatewayMAC, options)
 		}
 	}
 	if err != nil {
@@ -792,10 +795,10 @@ func (c *pckConn) relinkAsync() {
 				}
 				c.linkMu.RUnlock()
 			}
-			eg, err := discoverEgress(toward, ifaceHint, c.carrier.GatewayMAC)
-			if err != nil && c.server {
+			eg, err := discoverEgress(toward, ifaceHint, c.carrier.GatewayMAC, c.options)
+			if err != nil && c.server && !c.options.StrictPath {
 				if name := firstUsableIface(); name != "" {
-					eg, err = discoverEgress(toward, name, c.carrier.GatewayMAC)
+					eg, err = discoverEgress(toward, name, c.carrier.GatewayMAC, c.options)
 				}
 			}
 			if err == nil && eg != nil {
@@ -941,6 +944,9 @@ func (c *pckConn) accept(frame []byte) ([]byte, *net.UDPAddr, bool) {
 	egress := c.egress
 	c.linkMu.RUnlock()
 	seg, ok := parsePckFrame(frame, egress.LinkLen, c.local)
+	if ok && c.options.StrictPath && (!seg.DstIP.Equal(egress.LocalIP) || !seg.SrcIP.Equal(c.peerIP)) {
+		return nil, nil, false
+	}
 	if ok && c.options.Handshake {
 		return c.acceptHandshaken(seg, egress.LocalIP)
 	}

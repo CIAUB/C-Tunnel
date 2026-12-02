@@ -385,3 +385,45 @@ func TestProtectedStreamPairingAndOlderPanelUpdate(t *testing.T) {
 		t.Fatalf("disabling stream encryption left protection fields: %+v", saved)
 	}
 }
+
+func TestRealClientIPCreateAndEdit(t *testing.T) {
+	c, st, _ := setup(t)
+	c.login(st.PanelCode)
+	body := map[string]any{"name": "ir-ip", "method": "tcp", "role": "iran", "local_ip": "198.51.100.1",
+		"remote_ip": "203.0.113.2", "send_real_client_ip": true, "ports": []string{"9000=8443"}}
+	res, out := c.do("POST", "/api/tunnels", body)
+	if res.StatusCode != http.StatusOK || out["ok"] != true {
+		t.Fatalf("create: %d %v", res.StatusCode, out)
+	}
+	body["token"] = out["token"]
+	check := func(want bool) {
+		t.Helper()
+		store, err := catalog.LoadStore(st.Dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		tc, ok := store.Find("ir-ip")
+		if !ok || tc.SendRealClientIP != want {
+			t.Fatalf("saved send_real_client_ip = %t, want %t", tc.SendRealClientIP, want)
+		}
+	}
+	check(true)
+	delete(body, "send_real_client_ip")
+	res, out = c.do("PUT", "/api/tunnels/ir-ip", body)
+	if res.StatusCode != http.StatusOK || out["ok"] != true {
+		t.Fatalf("older client update: %d %v", res.StatusCode, out)
+	}
+	check(true)
+	body["method"] = "gre"
+	res, _ = c.do("PUT", "/api/tunnels/ir-ip", body)
+	if res.StatusCode != http.StatusBadRequest {
+		t.Fatal("accepted method change incompatible with saved opt-in")
+	}
+	check(true)
+	body["send_real_client_ip"] = false
+	res, out = c.do("PUT", "/api/tunnels/ir-ip", body)
+	if res.StatusCode != http.StatusOK || out["ok"] != true {
+		t.Fatalf("explicit disable: %d %v", res.StatusCode, out)
+	}
+	check(false)
+}

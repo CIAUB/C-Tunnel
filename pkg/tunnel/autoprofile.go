@@ -78,6 +78,11 @@ func ClearLiveProfile(name string) {
 // For pure kernel tunnels it updates txqueuelen live with zero packet drop;
 // for userspace engine tunnels it rewrites the env file and restarts the unit.
 func ApplyAutoProfile(storeDir string, tc catalog.TunnelConfig, tier string) error {
+	unlock, err := lockConfigChange(storeDir, tc.Name)
+	if err != nil {
+		return err
+	}
+	defer unlock()
 	clean := catalog.ResolvedProfile(catalog.ProfileAuto, tier)
 	if err := SetLiveProfile(tc.Name, clean); err != nil {
 		return err
@@ -96,14 +101,14 @@ func ApplyAutoProfile(storeDir string, tc catalog.TunnelConfig, tier string) err
 		case catalog.ProfileHyper:
 			txq = "20000"
 		}
-		if err := WriteEnv(storeDir, tc); err != nil {
+		if err := WriteEnv(storeDir, eff); err != nil {
 			return err
 		}
 		_, _ = Run("ip", "link", "set", "dev", Dev(tc.Name), "txqueuelen", txq)
 		return nil
 	}
 	// Userspace / carrier tunnel: rewrite .env with the resolved runtime tier and restart.
-	if err := WriteEnv(storeDir, tc); err != nil {
+	if err := WriteEnv(storeDir, eff); err != nil {
 		return err
 	}
 	if strings.HasPrefix(Unit(tc), "ctunnel-engine@") {

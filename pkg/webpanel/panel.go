@@ -15,6 +15,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math/big"
 	"net"
 	"net/http"
 	"net/url"
@@ -565,7 +566,7 @@ func (s *Server) handleOverview(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	views := make([]tunnelView, 0, len(st.Tunnels))
-	statuses := tunnel.GetStatuses(st.Tunnels)
+	statuses := tunnel.GetStatusesWithUptime(st.Tunnels)
 	s.peers.apply(st.Tunnels, statuses, tunnel.VerifyPeers)
 	for i, t := range st.Tunnels {
 		t.Profile = catalog.EffectiveProfile(t)
@@ -578,7 +579,28 @@ func (s *Server) handleOverview(w http.ResponseWriter, r *http.Request) {
 			SetupLink:           link, SetupCmd: catalog.OneLineInstallCommand(link), MikroTik: tunnel.MikroTik(t),
 		})
 	}
-	totalRx, totalTx := tunnel.TotalTrafficAll(st)
+	// Use the same cumulative readings as the tunnel rows. Archived traffic
+	// is already retired from those rows and must be added exactly once.
+	totalRx, totalTx := st.ArchivedRx, st.ArchivedTx
+	var recorded, count big.Int
+	recorded.SetUint64(totalRx)
+	recorded.Add(&recorded, count.SetUint64(totalTx))
+	known := true
+	for _, status := range statuses {
+		totalRx += status.RxBytes
+		totalTx += status.TxBytes
+		if status.TrafficUsable {
+			recorded.Add(&recorded, count.SetUint64(status.RxBytes))
+			recorded.Add(&recorded, count.SetUint64(status.TxBytes))
+		}
+		known = known && status.TrafficKnown
+	}
+	var recordedBytes *string
+	if known || recorded.Sign() > 0 {
+		// A JSON number would round byte counts above 2^53 in the browser.
+		decimal := recorded.String()
+		recordedBytes = &decimal
+	}
 	writeJSON(w, http.StatusOK, map[string]any{
 		"version":     version.Version,
 		"system":      s.sampler.Sample(),
@@ -586,11 +608,13 @@ func (s *Server) handleOverview(w http.ResponseWriter, r *http.Request) {
 		"methods":     catalog.Methods,
 		"new_methods": conntest.NewMethods,
 		"tunnels":     views,
-		"total_traffic": map[string]uint64{
-			"rx_bytes":    totalRx,
-			"tx_bytes":    totalTx,
-			"archived_rx": st.ArchivedRx,
-			"archived_tx": st.ArchivedTx,
+		"total_traffic": map[string]any{
+			"recorded_bytes": recordedBytes,
+			"partial":        !known,
+			"rx_bytes":       totalRx,
+			"tx_bytes":       totalTx,
+			"archived_rx":    st.ArchivedRx,
+			"archived_tx":    st.ArchivedTx,
 		},
 		"panel":     s.config().SafeView(),
 		"telemetry": s.currentTelemetry(views, time.Now()),
@@ -635,6 +659,7 @@ func (s *Server) handleUpdate(w http.ResponseWriter, r *http.Request) {
 	name := r.PathValue("name")
 	var req struct {
 		catalog.TunnelConfig
+		SendRealClientIP *bool   `json:"send_real_client_ip"`
 		StreamTLS        *bool   `json:"stream_tls"`
 		QUICObfuscate    *bool   `json:"quic_obfuscate"`
 		QUICCongestion   *string `json:"quic_congestion"`
@@ -660,6 +685,17 @@ func (s *Server) handleUpdate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	m, knownMethod := catalog.LookupMethod(tc.Method)
+	// Older clients omit the path lists. An explicit empty array clears that side.
+	if tc.LocalAlternates == nil {
+		tc.LocalAlternates = old.LocalAlternates
+	}
+	if tc.RemoteAlternates == nil {
+		tc.RemoteAlternates = old.RemoteAlternates
+	}
+	tc.SendRealClientIP = old.SendRealClientIP
+	if req.SendRealClientIP != nil {
+		tc.SendRealClientIP = *req.SendRealClientIP
+	}
 	if req.FECMode != nil {
 		tc.FECMode = *req.FECMode
 	} else if old.Method == m.Name && tc.SupportsAdaptiveFEC() {

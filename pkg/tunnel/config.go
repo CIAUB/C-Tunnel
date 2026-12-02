@@ -242,7 +242,10 @@ func Normalize(tc *catalog.TunnelConfig, others []catalog.TunnelConfig) error {
 	if tc.Method != "faketcp" && (tc.FakeTCPHandshake || tc.FakeTCPRSTGuard != nil) {
 		return fmt.Errorf("FakeTCP handshake and RST guard settings require faketcp")
 	}
-	noIface := m.L4() || (tc.NoInterface && m.SupportsNoInterface())
+	noIface := tc.InterfaceLess()
+	if tc.SendRealClientIP && !noIface {
+		return fmt.Errorf("Send Real Client IP requires Layer-4 or zero-interface TCP forwarding")
+	}
 	if strings.TrimSpace(tc.Profile) == "" {
 		tc.Profile = catalog.EffectiveProfile(*tc)
 	} else {
@@ -277,6 +280,12 @@ func Normalize(tc *catalog.TunnelConfig, others []catalog.TunnelConfig) error {
 	}
 	if err := checkIP("remote server IP", tc.RemoteIP, m.IPv6Underlay); err != nil {
 		return err
+	}
+
+	if tc.PathCount() > 1 {
+		if err := normalizePaths(tc, m.IPv6Underlay); err != nil {
+			return err
+		}
 	}
 
 	defA, defB := fmt.Sprintf("10.77.%d.1", tc.Index), fmt.Sprintf("10.77.%d.2", tc.Index)
@@ -450,9 +459,13 @@ func Normalize(tc *catalog.TunnelConfig, others []catalog.TunnelConfig) error {
 		if tc.BackupPort < 0 || tc.BackupPort > 65535 {
 			return fmt.Errorf("backup port must be 0-65535")
 		}
-		if _, err := BackupConfig(*tc); err != nil {
+		backup, err := BackupConfig(*tc)
+		if err != nil {
 			return err
 		}
+		// The peer may allocate a different local index during link import.
+		// Keep the resolved backup port with the tunnel so both ends use it.
+		tc.BackupPort = backup.Port
 	} else {
 		tc.BackupPort = 0
 	}
@@ -572,6 +585,58 @@ func defaultPort(m catalog.MethodSpec, index int) int {
 		return baseL4Port + index
 	}
 	return baseUDPPort + index
+}
+
+// normalizePaths validates the complete pair list before it reaches the agent.
+func normalizePaths(tc *catalog.TunnelConfig, ipv6 bool) error {
+	const maxPaths = 8
+	if tc.PathCount() > maxPaths {
+		return fmt.Errorf("at most %d IP paths are allowed", maxPaths)
+	}
+	if len(tc.LocalAlternates) > 0 && len(tc.RemoteAlternates) > 0 && len(tc.LocalAlternates) != len(tc.RemoteAlternates) {
+		return fmt.Errorf("enter equally many local and remote alternate IPs, or leave one side empty")
+	}
+	if tc.StreamEdge != "" {
+		return fmt.Errorf("a fixed stream edge overrides the peer address; remove it to use alternate IPs")
+	}
+	normalize := func(raw string) (string, error) {
+		ip := net.ParseIP(strings.TrimSpace(raw))
+		if ip == nil || (!ip.IsGlobalUnicast() && !ip.IsLoopback()) || (ip.To4() == nil) != ipv6 {
+			return "", fmt.Errorf("IP path address %q must be a concrete unicast IP in the method's address family", raw)
+		}
+		return ip.String(), nil
+	}
+	locals := make([]string, len(tc.LocalAlternates))
+	remotes := make([]string, len(tc.RemoteAlternates))
+	seen := make(map[[2]string]bool, tc.PathCount())
+	for i := 0; i < tc.PathCount(); i++ {
+		l, r := tc.PathIPs(i)
+		local, err := normalize(l)
+		if err != nil {
+			return err
+		}
+		remote, err := normalize(r)
+		if err != nil {
+			return err
+		}
+		pair := [2]string{local, remote}
+		if seen[pair] {
+			return fmt.Errorf("IP path %d repeats the address pair %s / %s", i+1, local, remote)
+		}
+		seen[pair] = true
+		if i == 0 {
+			tc.LocalIP, tc.RemoteIP = local, remote
+			continue
+		}
+		if len(locals) > 0 {
+			locals[i-1] = local
+		}
+		if len(remotes) > 0 {
+			remotes[i-1] = remote
+		}
+	}
+	tc.LocalAlternates, tc.RemoteAlternates = locals, remotes
+	return nil
 }
 
 func checkIP(what, s string, wantV6 bool) error {

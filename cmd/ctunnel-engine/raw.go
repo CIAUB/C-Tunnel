@@ -21,7 +21,7 @@ func runRawBridge(cfg config) error {
 	if remote == nil || remote.To4() == nil {
 		return fmt.Errorf("REMOTE_IP %q must be IPv4", cfg.remoteIP)
 	}
-	pc, err := net.ListenPacket(proto, "0.0.0.0")
+	pc, err := net.ListenPacket(proto, cfg.path.LocalHost())
 	if err != nil {
 		return fmt.Errorf("open raw %s socket: %w", proto, err)
 	}
@@ -35,6 +35,7 @@ func runRawBridge(cfg config) error {
 		return err
 	}
 	defer closeDevs()
+	markReady(cfg)
 	dst := &net.IPAddr{IP: remote}
 
 	errc := make(chan error, workers*2)

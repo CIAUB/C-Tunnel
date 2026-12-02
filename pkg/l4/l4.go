@@ -29,6 +29,7 @@ import (
 
 	"ctunnel/pkg/catalog"
 	"ctunnel/pkg/crypto"
+	"ctunnel/pkg/hostip"
 )
 
 // Transports lists the transport names in the order the panel offers them.
@@ -78,6 +79,8 @@ func ParseForwards(specs []string) ([]Forward, error) {
 
 // Config is one tunnel end.
 type Config struct {
+	// OnReady runs once the carrier socket is bound or the dialer can start.
+	OnReady   func()
 	Role      string // "iran" or "kharej"
 	Transport string
 	// Direct when true reverses who dials the carrier: Iran dials Kharej on
@@ -86,7 +89,8 @@ type Config struct {
 	Port     int
 	LocalIP  string
 	RemoteIP string
-	Token    string // the tunnel's 64-hex secret
+	Path     hostip.Path // Active underlay pair for multi-IP tunnels.
+	Token    string      // the tunnel's 64-hex secret
 	Forwards []Forward
 	SNI      string
 	// LocalSocket is the Unix socket path on Iran for Telegram relay streams.
@@ -98,6 +102,8 @@ type Config struct {
 	PeerPinPath string
 	// StrictAuth refuses legacy unsealed handshakes from the start.
 	StrictAuth bool
+	// SendRealClientIP adds PROXY v2 to public TCP forwards at the backend.
+	SendRealClientIP bool
 	// StreamTLS secures native TCP and WebSocket carriers before peer authentication.
 	StreamTLS bool
 	// The dialer pins the listener's TLS identity. The listener loads it from disk.
@@ -187,6 +193,9 @@ func (c *Config) check() error {
 	}
 	if c.Role != "iran" && c.Role != "kharej" {
 		return errors.New("role must be iran or kharej")
+	}
+	if c.Path.Local.IsValid() && (c.StreamEdge != "" || !net.ParseIP(c.RemoteIP).Equal(c.Path.Peer.AsSlice()) || !net.ParseIP(c.LocalIP).Equal(c.Path.Local.AsSlice())) {
+		return errors.New("multi-IP carrier requires the selected endpoints and is incompatible with a fixed WSS edge")
 	}
 	if c.Port < 1 || c.Port > 65535 {
 		return errors.New("port must be 1-65535")

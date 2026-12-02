@@ -338,6 +338,14 @@ func setupWizard(role string) {
 			tc.RemoteIP = Ask(remPrompt, "")
 		}
 	}
+	if Confirm("Configure alternate IP paths for failover?", false) {
+		if tc.RemoteIP == "" {
+			tc.RemoteIP = Ask("Primary peer IP", "")
+		}
+		Subtle("Enter up to seven comma-separated addresses in matching order. Leave one side empty to reuse its primary IP.")
+		tc.LocalAlternates = strings.Fields(strings.ReplaceAll(Ask("Alternate local IPs", ""), ",", " "))
+		tc.RemoteAlternates = strings.Fields(strings.ReplaceAll(Ask("Alternate peer IPs", ""), ",", " "))
+	}
 	indexPrompt := "Subnet index 1-250 (10.77.N.0/30 — change if Kharej already uses this index)"
 	if noIface {
 		indexPrompt = "Tunnel index 1-250 (no TUN interface; change if needed)"
@@ -446,6 +454,9 @@ func setupWizard(role string) {
 		}
 		tc.Ports = tunnel.ParsePorts(Ask("Forward ports (blank = none)", ""))
 	}
+	if noIface {
+		askRealClientIP(&tc)
+	}
 	if !askPerformanceProfile(&tc, m) {
 		return
 	}
@@ -489,6 +500,11 @@ func setupWizard(role string) {
 		showLink(tc)
 	}
 	Pause()
+}
+
+func askRealClientIP(tc *catalog.TunnelConfig) {
+	Subtle("Use the same setting on both peers. Each forwarded TCP destination must accept PROXY protocol v2 (Xray: acceptProxyProtocol).")
+	tc.SendRealClientIP = Confirm("Send Real Client IP", tc.SendRealClientIP)
 }
 
 func askStreamTLS(tc *catalog.TunnelConfig) {

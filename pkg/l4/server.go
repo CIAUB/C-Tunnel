@@ -292,6 +292,9 @@ func (s *server) run(ctx context.Context) error {
 		go s.sendPeerHeartbeat(ctx)
 	}
 
+	if s.cfg.OnReady != nil {
+		s.cfg.OnReady()
+	}
 	if s.cfg.Direct {
 		return s.dialDirect(ctx)
 	}
@@ -573,7 +576,7 @@ func (s *server) sendPeerHeartbeat(ctx context.Context) {
 			return
 		case <-ticker.C:
 			if s.st.Links.Load() > 0 {
-				if stream, err := s.stream(ctx, kindPing, 0); err == nil {
+				if stream, err := s.stream(ctx, streamTarget{kind: kindPing, port: 0}); err == nil {
 					_ = stream.Close()
 				}
 			}
@@ -623,7 +626,7 @@ func (s *server) pingPoolOnce() {
 					return
 				}
 				_ = pc.c.SetWriteDeadline(time.Now().Add(pingWriteTimeout))
-				err := writeHeaderAuth(pc.c, pc.auth, kindPing, 0)
+				err := writeHeaderAuth(pc.c, pc.auth, streamTarget{kind: kindPing})
 				_ = pc.c.SetWriteDeadline(time.Time{})
 				if err != nil {
 					_ = pc.c.Close()
@@ -660,7 +663,7 @@ func (s *server) pingPoolOnce() {
 	}
 }
 
-func (s *server) stream(ctx context.Context, kind byte, port int) (net.Conn, error) {
+func (s *server) stream(ctx context.Context, target streamTarget) (net.Conn, error) {
 	deadline := time.NewTimer(streamWait)
 	defer deadline.Stop()
 	var retry <-chan time.Time
@@ -670,13 +673,13 @@ func (s *server) stream(ctx context.Context, kind byte, port int) (net.Conn, err
 		s.mu.Unlock()
 		if c, auth := s.take(); c != nil {
 			_ = c.SetWriteDeadline(time.Now().Add(headerWriteTimeout))
-			err := writeHeaderAuth(c, auth, kind, port)
+			err := writeHeaderAuth(c, auth, target)
 			_ = c.SetWriteDeadline(time.Time{})
 			if err == nil {
-				if kind == kindUDP {
+				if target.kind == kindUDP {
 					return quicDatagramFlow(c, true)
 				}
-				return s.cfg.frameMuxTCP(c, kind), nil
+				return s.cfg.frameMuxTCP(c, target.kind), nil
 			}
 			c.Close()
 			continue
@@ -748,7 +751,13 @@ func (s *server) serveTCP(ctx context.Context, ln net.Listener, target int) {
 			continue
 		}
 		go func() {
-			st, err := s.stream(ctx, kindTCP, target)
+			route, err := s.cfg.forwardTarget(u, target)
+			if err != nil {
+				s.logErr("forward tcp port -> %d: %v", target, err)
+				u.Close()
+				return
+			}
+			st, err := s.stream(ctx, route)
 			if err != nil {
 				if ctx.Err() == nil {
 					s.logErr("forward tcp port -> %d: %v", target, err)
@@ -855,7 +864,7 @@ func (s *server) serveUDP(ctx context.Context, pc *net.UDPConn, target int) {
 			pending[addr] = true
 			first := append([]byte(nil), buf[:n]...)
 			go func() {
-				st, err := s.stream(ctx, kindUDP, target)
+				st, err := s.stream(ctx, streamTarget{kind: kindUDP, port: target})
 				mu.Lock()
 				delete(pending, addr)
 				if err != nil {
@@ -1065,7 +1074,7 @@ func (s *server) serveLocal(ctx context.Context, ln net.Listener) {
 			}
 			_ = u.SetDeadline(time.Time{})
 			target := int(binary.BigEndian.Uint16(hdr[:]))
-			st, err := s.stream(ctx, kindTCP, target)
+			st, err := s.stream(ctx, streamTarget{kind: kindTCP, port: target})
 			if err != nil {
 				u.Close()
 				return
@@ -1093,7 +1102,7 @@ func (s *server) serveProbe(ctx context.Context, ln net.Listener) {
 			pctx, cancel := context.WithTimeout(ctx, 3*time.Second)
 			defer cancel()
 			t0 := time.Now()
-			st, err := s.stream(pctx, kindEcho, 0)
+			st, err := s.stream(pctx, streamTarget{kind: kindEcho, port: 0})
 			if err != nil {
 				_ = json.NewEncoder(u).Encode(map[string]any{"ok": false, "error": err.Error()})
 				return

@@ -50,18 +50,18 @@ func TestCT4v3SealsTargetHeaderAndRejectsTampering(t *testing.T) {
 
 	// Valid sealed header opens cleanly.
 	var wire bytes.Buffer
-	if err := writeHeaderAuth(&wire, res.auth, kindTCP, 8443); err != nil {
+	if err := writeHeaderAuth(&wire, res.auth, streamTarget{kind: kindTCP, port: 8443}); err != nil {
 		t.Fatalf("writeHeaderAuth: %v", err)
 	}
-	kind, port, err := readHeaderAuth(bytes.NewReader(wire.Bytes()), cliAuth)
-	if err != nil || kind != kindTCP || port != 8443 {
-		t.Fatalf("readHeaderAuth = (%d, %d, %v), want (%d, 8443, nil)", kind, port, err, kindTCP)
+	target, err := readHeaderAuth(bytes.NewReader(wire.Bytes()), cliAuth)
+	if err != nil || target.kind != kindTCP || target.port != 8443 {
+		t.Fatalf("readHeaderAuth = (%d, %d, %v), want (%d, 8443, nil)", target.kind, target.port, err, kindTCP)
 	}
 
 	// Tampering with the forwarded port in flight must fail authentication.
 	tampered := append([]byte(nil), wire.Bytes()...)
 	binary.BigEndian.PutUint16(tampered[1:3], 22)
-	if _, _, err := readHeaderAuth(bytes.NewReader(tampered), cliAuth); !errors.Is(err, ErrUnsealedTarget) {
+	if _, err := readHeaderAuth(bytes.NewReader(tampered), cliAuth); !errors.Is(err, ErrUnsealedTarget) {
 		t.Fatalf("tampered target err = %v, want ErrUnsealedTarget", err)
 	}
 

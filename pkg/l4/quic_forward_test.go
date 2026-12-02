@@ -111,7 +111,7 @@ func TestQUICStreamWaitsForReplenishedCredit(t *testing.T) {
 	defer cancel()
 	got := make(chan error, 1)
 	go func() {
-		stream, err := s.stream(ctx, kindTCP, 1234)
+		stream, err := s.stream(ctx, streamTarget{kind: kindTCP, port: 1234})
 		if err == nil {
 			_ = stream.Close()
 		}

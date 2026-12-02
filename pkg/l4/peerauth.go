@@ -71,7 +71,7 @@ func newSessionAuth(key [32]byte, transport string, cnonce, snonce, runID []byte
 	return s
 }
 
-func (s *sessionAuth) sealTag(kind byte, port int, nonce []byte) []byte {
+func (s *sessionAuth) sealTag(kind byte, port int, nonce, addresses []byte) []byte {
 	var hdr [3]byte
 	hdr[0] = kind
 	binary.BigEndian.PutUint16(hdr[1:], uint16(port))
@@ -80,45 +80,63 @@ func (s *sessionAuth) sealTag(kind byte, port int, nonce []byte) []byte {
 	m.Write([]byte{0})
 	m.Write(hdr[:])
 	m.Write(nonce)
+	m.Write(addresses)
 	return m.Sum(nil)[:macLen]
 }
 
-// writeHeaderAuth writes a plain [kind, port] header for legacy peers (auth == nil)
-// or an HMAC-sealed 27-byte header when auth is active.
-func writeHeaderAuth(w io.Writer, auth *sessionAuth, kind byte, port int) error {
+// Authenticated targets retain the original 27-byte header for ordinary streams.
+// TCP4/TCP6 append a fixed-size address block, covered by the same MAC.
+func writeHeaderAuth(w io.Writer, auth *sessionAuth, target streamTarget) error {
+	block := target.addressBlock()
 	if auth == nil {
-		return writeHeader(w, kind, port)
+		if block != nil {
+			return ErrUnsealedTarget
+		}
+		return writeHeader(w, target.kind, target.port)
 	}
-	var buf [sealHeaderSz]byte
-	buf[0] = kind
-	binary.BigEndian.PutUint16(buf[1:3], uint16(port))
-	if _, err := rand.Read(buf[3 : 3+sealNonceLen]); err != nil {
+	var buf [sealHeaderSz + proxyMaxBlock]byte
+	buf[0] = target.kind
+	binary.BigEndian.PutUint16(buf[1:3], uint16(target.port))
+	nonce := buf[3 : 3+sealNonceLen]
+	if _, err := rand.Read(nonce); err != nil {
 		return err
 	}
-	copy(buf[3+sealNonceLen:], auth.sealTag(kind, port, buf[3:3+sealNonceLen]))
-	_, err := w.Write(buf[:])
+	copy(buf[3+sealNonceLen:sealHeaderSz], auth.sealTag(target.kind, target.port, nonce, block))
+	copy(buf[sealHeaderSz:], block)
+	wire := buf[:sealHeaderSz+len(block)]
+	n, err := w.Write(wire)
+	if err == nil && n != len(wire) {
+		return io.ErrShortWrite
+	}
 	return err
 }
 
-// readHeaderAuth reads and verifies a target header. Under an active sessionAuth,
-// any tampered or unsealed header returns ErrUnsealedTarget.
-func readHeaderAuth(r io.Reader, auth *sessionAuth) (byte, int, error) {
+func readHeaderAuth(r io.Reader, auth *sessionAuth) (streamTarget, error) {
+	var target streamTarget
 	if auth == nil {
-		return readHeader(r)
+		kind, port, err := readHeader(r)
+		target.kind, target.port = kind, port
+		if target.addressBlock() != nil {
+			return streamTarget{}, ErrUnsealedTarget
+		}
+		return target, err
 	}
 	var buf [sealHeaderSz]byte
 	if _, err := io.ReadFull(r, buf[:]); err != nil {
-		return 0, 0, err
+		return streamTarget{}, err
 	}
-	kind := buf[0]
-	port := int(binary.BigEndian.Uint16(buf[1:3]))
-	nonce := buf[3 : 3+sealNonceLen]
-	tag := buf[3+sealNonceLen:]
-	want := auth.sealTag(kind, port, nonce)
-	if subtle.ConstantTimeCompare(tag, want) != 1 {
-		return 0, 0, ErrUnsealedTarget
+	target.kind, target.port = buf[0], int(binary.BigEndian.Uint16(buf[1:3]))
+	block := target.addressBlock()
+	if block != nil {
+		if _, err := io.ReadFull(r, block); err != nil {
+			return streamTarget{}, err
+		}
 	}
-	return kind, port, nil
+	want := auth.sealTag(target.kind, target.port, buf[3:3+sealNonceLen], block)
+	if subtle.ConstantTimeCompare(buf[3+sealNonceLen:], want) != 1 {
+		return streamTarget{}, ErrUnsealedTarget
+	}
+	return target, nil
 }
 
 // PeerGuard tracks whether the tunnel refuses legacy unsealed handshakes,

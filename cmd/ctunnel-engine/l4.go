@@ -22,27 +22,46 @@ import (
 // With no interface to count on, it publishes its byte counters and local
 // control/probe sockets under tunnel.L4Dir/<dev>.
 func runL4(cfg config) error {
-	forwards, err := l4.ParseForwards(strings.Fields(cfg.forwards))
+	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT)
+	defer stop()
+	return runL4Context(ctx, cfg)
+}
+
+func runL4Context(ctx context.Context, cfg config) error {
+	dir := filepath.Join(tunnel.L4Dir, cfg.dev)
+	carrier, err := l4Config(cfg, dir)
 	if err != nil {
 		return err
 	}
-	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT)
-	defer stop()
+	carrier.OnReady = func() { markReady(cfg) }
 	st := &l4.Stats{}
 	done := make(chan struct{})
-	dir := filepath.Join(tunnel.L4Dir, cfg.dev)
-	go publishL4(cfg, st, done)
+	finished := make(chan struct{})
+	go func() { defer close(finished); publishL4(cfg, st, done) }()
+	err = l4.Run(ctx, carrier, st)
+	close(done)
+	<-finished
+	writeL4Counters(cfg, st, l4Key)
+	return err
+}
+
+func l4Config(cfg config, dir string) (l4.Config, error) {
+	forwards, err := l4.ParseForwards(strings.Fields(cfg.forwards))
+	if err != nil {
+		return l4.Config{}, err
+	}
 	pinPath := ""
 	if base := filepath.Base(cfg.name); base != "" && base != "." && base != string(filepath.Separator) && base == cfg.name {
 		pinPath = filepath.Join("/etc/ctunnel/tunnels", base+".peerpin")
 	}
-	err = l4.Run(ctx, l4.Config{
+	return l4.Config{
 		Role:               cfg.role,
 		Transport:          cfg.kind,
 		Direct:             !cfg.reverse,
 		Port:               cfg.port,
 		LocalIP:            cfg.localIP,
 		RemoteIP:           cfg.remoteIP,
+		Path:               cfg.path,
 		Token:              cfg.secret,
 		Forwards:           forwards,
 		SNI:                cfg.sni,
@@ -53,6 +72,7 @@ func runL4(cfg config) error {
 		Padding:            int(cfg.padding),
 		Profile:            cfg.profile,
 		Logf:               log.Printf,
+		SendRealClientIP:   cfg.sendRealClientIP,
 		StreamTLS:          cfg.streamTLS,
 		StreamPin:          cfg.streamPin,
 		StreamIdentityPath: cfg.streamIdentityPath,
@@ -62,10 +82,7 @@ func runL4(cfg config) error {
 		QUICObfuscate:      cfg.quicObfuscate,
 		QUICCongestion:     cfg.quicCongestion,
 		FECMode:            cfg.fecMode,
-	}, st)
-	close(done)
-	writeL4Counters(cfg, st, l4Key)
-	return err
+	}, nil
 }
 
 var l4Key = func() string {

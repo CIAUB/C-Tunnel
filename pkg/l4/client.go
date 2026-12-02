@@ -38,14 +38,13 @@ type client struct {
 func (c *client) run(ctx context.Context) error {
 	_, _ = rand.Read(c.runID[:])
 	c.guard = NewPeerGuard(c.cfg.Token, c.cfg.StrictAuth, c.cfg.PeerPinPath)
-	if c.cfg.ProbeSocket != "" {
-		if pl, err := listenUnix(c.cfg.ProbeSocket); err == nil {
-			defer func() { _ = pl.Close(); _ = os.Remove(c.cfg.ProbeSocket) }()
-			go c.serveProbe(ctx, pl)
-		}
-	}
 	if c.cfg.Direct {
 		return c.listenDirect(ctx)
+	}
+	closeProbe := c.startProbe(ctx)
+	defer closeProbe()
+	if c.cfg.OnReady != nil {
+		c.cfg.OnReady()
 	}
 	if Mux(c.cfg.Transport) {
 		n := c.cfg.Conns
@@ -59,6 +58,17 @@ func (c *client) run(ctx context.Context) error {
 		return nil
 	}
 	return c.runPool(ctx)
+}
+
+// A passive peer publishes its probe socket only once the tunnel port is bound.
+func (c *client) startProbe(ctx context.Context) func() {
+	if c.cfg.ProbeSocket != "" {
+		if pl, err := listenUnix(c.cfg.ProbeSocket); err == nil {
+			go c.serveProbe(ctx, pl)
+			return func() { _ = pl.Close(); _ = os.Remove(c.cfg.ProbeSocket) }
+		}
+	}
+	return func() {}
 }
 
 // runPool maintains a resilient connection pool for plain transports: it keeps
@@ -109,6 +119,11 @@ func (c *client) listenDirect(ctx context.Context) error {
 		return fmt.Errorf("tunnel port %d: %w", c.cfg.Port, err)
 	}
 	defer ln.Close()
+	closeProbe := c.startProbe(ctx)
+	defer closeProbe()
+	if c.cfg.OnReady != nil {
+		c.cfg.OnReady()
+	}
 	c.cfg.Logf("%s direct listening on %d", c.cfg.Transport, c.cfg.Port)
 	go func() { <-ctx.Done(); ln.Close() }()
 	for {
@@ -159,7 +174,7 @@ func dialAndHandshake(ctx context.Context, cfg *Config, guard *PeerGuard, runID 
 			} else {
 				key = deriveAuthKey(cfg.Token)
 			}
-			auth, err = clientHandshakeV3(conn, key, cfg.Transport, id)
+			auth, err = clientHandshakeV3(conn, key, cfg.authTransport(), id)
 		}
 		stop()
 		if ctx.Err() != nil {
@@ -170,7 +185,7 @@ func dialAndHandshake(ctx context.Context, cfg *Config, guard *PeerGuard, runID 
 
 	var zero [runIDLen]byte
 	// Prefer legacy immediately only if we already fell back in this run and peer isn't strict/pinned.
-	if !cfg.StreamTLS && guard != nil && !guard.Strict() {
+	if !cfg.StreamTLS && !cfg.SendRealClientIP && guard != nil && !guard.Strict() {
 		if fb := guard.fallback.Load(); fb == 1 || fb == 2 {
 			conn, err := open()
 			if err != nil {
@@ -203,7 +218,7 @@ func dialAndHandshake(ctx context.Context, cfg *Config, guard *PeerGuard, runID 
 
 	// Graceful upgrade fallback to CT4\x02 / CT4\x01 only when peer is not strict/pinned
 	// and closed during the v3 handshake (typical of an older server).
-	if !cfg.StreamTLS && !guard.Strict() && ctx.Err() == nil && isExpectedPeerClose(err) {
+	if !cfg.StreamTLS && !cfg.SendRealClientIP && !guard.Strict() && ctx.Err() == nil && isExpectedPeerClose(err) {
 		c2, err2 := open()
 		if err2 != nil {
 			return nil, nil, err2
@@ -258,18 +273,18 @@ func (c *client) admitDirect(ctx context.Context, conn net.Conn, ip string) {
 		stop := context.AfterFunc(ctx, func() { conn.Close() })
 		for {
 			_ = conn.SetReadDeadline(time.Now().Add(idleRead))
-			kind, port, err := readHeaderAuth(conn, auth)
+			target, err := readHeaderAuth(conn, auth)
 			if err != nil {
 				conn.Close()
 				break
 			}
-			if kind == kindPing {
+			if target.kind == kindPing {
 				c.lastPeer.Store(time.Now().UnixNano())
 				continue
 			}
 			_ = conn.SetReadDeadline(time.Time{})
 			stop()
-			c.serve(ctx, conn, kind, port)
+			c.serve(ctx, conn, target)
 			c.st.Links.Add(-1)
 			return
 		}
@@ -291,13 +306,13 @@ func (c *client) admitDirect(ctx context.Context, conn net.Conn, ip string) {
 		}
 		go func() {
 			_ = stream.SetReadDeadline(time.Now().Add(handshakeTimeout))
-			kind, port, err := readHeaderAuth(stream, auth)
+			target, err := readHeaderAuth(stream, auth)
 			_ = stream.SetReadDeadline(time.Time{})
 			if err != nil {
 				stream.Close()
 				return
 			}
-			c.serve(ctx, stream, kind, port)
+			c.serve(ctx, stream, target)
 		}()
 	}
 	stop()
@@ -354,12 +369,12 @@ func (c *client) poolWorker(ctx context.Context, burst bool) {
 		handed := false
 		for {
 			_ = conn.SetReadDeadline(time.Now().Add(idleRead))
-			kind, port, err := readHeaderAuth(conn, auth)
+			target, err := readHeaderAuth(conn, auth)
 			if err != nil {
 				conn.Close()
 				break
 			}
-			if kind == kindPing {
+			if target.kind == kindPing {
 				c.lastPeer.Store(time.Now().UnixNano())
 				continue
 			}
@@ -369,7 +384,7 @@ func (c *client) poolWorker(ctx context.Context, burst bool) {
 			c.idle.Add(-1)
 			c.busy.Add(1)
 			go func() {
-				c.serve(ctx, conn, kind, port)
+				c.serve(ctx, conn, target)
 				c.busy.Add(-1)
 				c.st.Links.Add(-1)
 			}()
@@ -410,13 +425,13 @@ func (c *client) muxWorker(ctx context.Context) {
 			}
 			go func() {
 				_ = stream.SetReadDeadline(time.Now().Add(handshakeTimeout))
-				kind, port, err := readHeaderAuth(stream, auth)
+				target, err := readHeaderAuth(stream, auth)
 				_ = stream.SetReadDeadline(time.Time{})
 				if err != nil {
 					stream.Close()
 					return
 				}
-				c.serve(ctx, stream, kind, port)
+				c.serve(ctx, stream, target)
 			}()
 		}
 		stop()
@@ -488,7 +503,8 @@ func (c *client) dialBackendUDP(port int) (net.Conn, error) {
 	return nil, lastErr
 }
 
-func (c *client) serve(ctx context.Context, st net.Conn, kind byte, port int) {
+func (c *client) serve(ctx context.Context, st net.Conn, target streamTarget) {
+	kind, port := target.kind, target.port
 	c.lastPeer.Store(time.Now().UnixNano())
 	if kind == kindEcho {
 		stop := context.AfterFunc(ctx, func() { abortCarrier(st) })
@@ -505,12 +521,28 @@ func (c *client) serve(ctx context.Context, st net.Conn, kind byte, port int) {
 		return
 	}
 	switch kind {
-	case kindTCP:
+	case kindTCP, kindTCP4, kindTCP6:
+		if target.addressBlock() != nil && !c.cfg.SendRealClientIP {
+			st.Close()
+			return
+		}
 		local, err := c.dialBackendTCP(ctx, port)
 		if err != nil {
 			c.logErr("backend tcp port %d unreachable: %v", port, err)
 			st.Close()
 			return
+		}
+		if target.addressBlock() != nil {
+			var buf [proxyPrefixSize + proxyMaxBlock]byte
+			header := target.proxyHeader(&buf)
+			_ = local.SetWriteDeadline(time.Now().Add(headerWriteTimeout))
+			n, err := local.Write(header)
+			if err != nil || n != len(header) {
+				local.Close()
+				st.Close()
+				return
+			}
+			_ = local.SetWriteDeadline(time.Time{})
 		}
 		st = c.cfg.frameMuxTCP(st, kind)
 		pipe(ctx, st, local, &c.st.Down, &c.st.Up, c.limDown, c.limUp, c.cfg.StreamTLS)

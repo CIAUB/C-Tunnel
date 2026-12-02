@@ -10,6 +10,8 @@ type Options struct {
 	PeerIP string
 	// LocalIP selects an IPv4 address assigned to the chosen egress interface.
 	LocalIP string
+	// StrictPath limits captured segments to the configured local and peer address pair.
+	StrictPath bool
 	// DisableRSTGuard leaves the kernel firewall unchanged.
 	DisableRSTGuard bool
 }

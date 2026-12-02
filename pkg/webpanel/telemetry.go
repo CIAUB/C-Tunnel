@@ -12,18 +12,20 @@ import (
 const telemetrySamples = 60
 
 type telemetrySeries struct {
-	RXMbps     float64   `json:"rx_mbps"`
-	TXMbps     float64   `json:"tx_mbps"`
-	RXTotal    uint64    `json:"rx_total"`
-	TXTotal    uint64    `json:"tx_total"`
-	RXHistory  []float64 `json:"rx_history"`
-	TXHistory  []float64 `json:"tx_history"`
-	RTTMs      float64   `json:"rtt_ms"`
-	JitterMs   float64   `json:"jitter_ms"`
-	LossPct    float64   `json:"loss_pct"`
-	PingOK     bool      `json:"ping_ok"`
-	PingProbe  string    `json:"ping_probe,omitempty"`
-	RTTHistory []float64 `json:"rtt_history"`
+	RateValid     bool      `json:"rate_valid"`
+	SampleTimesMS []int64   `json:"sample_times_ms,omitempty"`
+	RXMbps        float64   `json:"rx_mbps"`
+	TXMbps        float64   `json:"tx_mbps"`
+	RXTotal       uint64    `json:"rx_total"`
+	TXTotal       uint64    `json:"tx_total"`
+	RXHistory     []float64 `json:"rx_history"`
+	TXHistory     []float64 `json:"tx_history"`
+	RTTMs         float64   `json:"rtt_ms"`
+	JitterMs      float64   `json:"jitter_ms"`
+	LossPct       float64   `json:"loss_pct"`
+	PingOK        bool      `json:"ping_ok"`
+	PingProbe     string    `json:"ping_probe,omitempty"`
+	RTTHistory    []float64 `json:"rtt_history"`
 }
 
 type telemetryView struct {
@@ -54,8 +56,10 @@ func newSeries() telemetrySeries {
 }
 
 func newTelemetryState() *telemetryState {
+	aggregate := newSeries()
+	aggregate.SampleTimesMS = make([]int64, telemetrySamples)
 	return &telemetryState{
-		aggregate: newSeries(),
+		aggregate: aggregate,
 		tunnels:   map[string]*telemetryTunnel{},
 		pings:     map[string]tunnel.PingResult{},
 	}
@@ -73,7 +77,7 @@ func (s *Server) setPingResult(name string, pr tunnel.PingResult) {
 	s.telemetryMu.Unlock()
 }
 
-func appendSample(history []float64, value float64) []float64 {
+func appendSample[T float64 | int64](history []T, value T) []T {
 	if len(history) >= telemetrySamples {
 		copy(history, history[len(history)-telemetrySamples+1:])
 		history[telemetrySamples-1] = value
@@ -101,16 +105,20 @@ func (s *Server) observeTelemetry(views []tunnelView, now time.Time) telemetryVi
 
 	seen := make(map[string]bool, len(views))
 	next := make(map[string]*telemetryTunnel, len(views))
+	aggregateValid := dt > 0
 	var aggRX, aggTX float64
 	var totalRX, totalTX uint64
 	for _, view := range views {
 		seen[view.Name] = true
 		t := st.tunnels[view.Name]
-		if t == nil {
+		existing := t != nil
+		if !existing {
 			t = &telemetryTunnel{rx: view.Status.RxBytes, tx: view.Status.TxBytes, series: newSeries()}
 		}
 		rx, tx := 0.0, 0.0
-		if dt > 0 && view.Status.RxBytes >= t.rx && view.Status.TxBytes >= t.tx {
+		t.series.RateValid = dt > 0 && existing && view.Status.RxBytes >= t.rx && view.Status.TxBytes >= t.tx
+		aggregateValid = aggregateValid && t.series.RateValid
+		if t.series.RateValid {
 			rx = float64(view.Status.RxBytes-t.rx) * 8 / dt / 1e6
 			tx = float64(view.Status.TxBytes-t.tx) * 8 / dt / 1e6
 		}
@@ -148,6 +156,14 @@ func (s *Server) observeTelemetry(views []tunnelView, now time.Time) telemetryVi
 	for name, t := range next {
 		st.tunnels[name] = t
 	}
+	// Zero timestamps mark slots without a measured aggregate rate. They
+	// preserve history alignment without drawing the initialized or reset counters.
+	var sampleTime int64
+	if aggregateValid {
+		sampleTime = now.UnixMilli()
+	}
+	st.aggregate.RateValid = aggregateValid
+	st.aggregate.SampleTimesMS = appendSample(st.aggregate.SampleTimesMS, sampleTime)
 	st.aggregate.RXMbps, st.aggregate.TXMbps = aggRX, aggTX
 	st.aggregate.RXTotal, st.aggregate.TXTotal = totalRX, totalTX
 	st.aggregate.RXHistory = appendSample(st.aggregate.RXHistory, aggRX)
@@ -165,6 +181,7 @@ func (s *Server) observeTelemetry(views []tunnelView, now time.Time) telemetryVi
 }
 
 func copyTelemetrySeries(s telemetrySeries) telemetrySeries {
+	s.SampleTimesMS = append([]int64(nil), s.SampleTimesMS...)
 	s.RXHistory = append([]float64(nil), s.RXHistory...)
 	s.TXHistory = append([]float64(nil), s.TXHistory...)
 	s.RTTHistory = append([]float64(nil), s.RTTHistory...)
@@ -180,7 +197,7 @@ func (s *Server) currentTelemetry(views []tunnelView, now time.Time) telemetryVi
 	}
 	s.telemetryMu.Lock()
 	defer s.telemetryMu.Unlock()
-	out := telemetryView{Tunnels: make(map[string]telemetrySeries, len(views))}
+	out := telemetryView{SampleSeconds: telemetryEvery.Seconds(), Tunnels: make(map[string]telemetrySeries, len(views))}
 	st := s.telemetry
 	if st == nil {
 		return out

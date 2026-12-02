@@ -1,44 +1,91 @@
 package tunnel
 
 import (
+	"bytes"
+	"ctunnel/pkg/atomicfile"
+	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
+	"strconv"
+	"strings"
 
 	"ctunnel/pkg/catalog"
 )
 
-// Failover: a tunnel with a BackupMethod runs on it while its primary method
-// does not carry traffic. Which one runs is kept per server in
-// <FailoverDir>/<name> (present = backup); the agent decides when to switch.
-
-// FailoverDir holds the failover state; a variable so tests can move it.
+// FailoverDir holds the selected runtime path independently of the configuration.
 var FailoverDir = "/etc/ctunnel/failover"
 
-// OnBackup reports whether the tunnel runs on its backup method.
-func OnBackup(name string) bool {
-	if !validName(name) {
-		return false
-	}
-	_, err := os.Stat(filepath.Join(FailoverDir, name))
-	return err == nil
+// Selection identifies a configured endpoint pair and transport on both peers.
+type Selection struct {
+	Path   int
+	Backup bool
 }
 
-func setOnBackup(name string, on bool) error {
+// ActiveSelection also reads the marker used before multi-address support.
+func ActiveSelection(name string) Selection {
+	if !validName(name) {
+		return Selection{}
+	}
+	b, err := os.ReadFile(filepath.Join(FailoverDir, name))
+	if err != nil {
+		return Selection{}
+	}
+	fields := strings.Fields(string(b))
+	if len(fields) == 0 || (fields[0] != "backup" && fields[0] != "primary") {
+		return Selection{}
+	}
+	s := Selection{Backup: fields[0] == "backup"}
+	if len(fields) == 2 {
+		n, err := strconv.Atoi(fields[1])
+		if err == nil && n >= 0 {
+			s.Path = n
+		}
+	}
+	return s
+}
+
+func OnBackup(name string) bool { return ActiveSelection(name).Backup }
+
+func setOnBackup(name string, backup bool) error {
+	return writeSelection(name, Selection{Backup: backup})
+}
+
+func writeSelection(name string, s Selection) error {
 	if !validName(name) {
 		return fmt.Errorf("invalid tunnel name %q", name)
 	}
 	p := filepath.Join(FailoverDir, name)
-	if !on {
+	if s == (Selection{}) {
 		if err := os.Remove(p); err != nil && !os.IsNotExist(err) {
 			return err
 		}
 		return nil
 	}
-	if err := os.MkdirAll(FailoverDir, 0o700); err != nil {
+	if err := os.MkdirAll(FailoverDir, 0700); err != nil {
 		return err
 	}
-	return os.WriteFile(p, []byte("backup\n"), 0o600)
+	f, err := os.CreateTemp(FailoverDir, ".selection-*")
+	if err != nil {
+		return err
+	}
+	defer os.Remove(f.Name())
+	method := "primary"
+	if s.Backup {
+		method = "backup"
+	}
+	_, err = fmt.Fprintf(f, "%s %d\n", method, s.Path)
+	if err == nil {
+		err = f.Sync()
+	}
+	if closeErr := f.Close(); err == nil {
+		err = closeErr
+	}
+	if err != nil {
+		return err
+	}
+	return atomicfile.Replace(f.Name(), p)
 }
 
 // BackupConfig is tc as it runs on its backup method: the method's own port
@@ -77,44 +124,131 @@ func BackupConfig(tc catalog.TunnelConfig) (catalog.TunnelConfig, error) {
 	return b, nil
 }
 
+// ConfigForSelection resolves both halves from the original configured pair.
+func ConfigForSelection(tc catalog.TunnelConfig, selection Selection) (catalog.TunnelConfig, error) {
+	if selection.Path < 0 || selection.Path >= tc.PathCount() {
+		return tc, fmt.Errorf("path %d is out of range", selection.Path)
+	}
+	next := tc
+	if selection.Backup {
+		var err error
+		next, err = BackupConfig(tc)
+		if err != nil {
+			return tc, err
+		}
+	}
+	next.LocalIP, next.RemoteIP = tc.PathIPs(selection.Path)
+	return next, nil
+}
+
 // Effective is the config the tunnel runs with now.
 func Effective(tc catalog.TunnelConfig) catalog.TunnelConfig {
-	if tc.BackupMethod == "" || !OnBackup(tc.Name) {
+	if tc.BackupMethod == "" && tc.PathCount() == 1 {
 		return tc
 	}
-	if b, err := BackupConfig(tc); err == nil {
-		return b
+	s := ActiveSelection(tc.Name)
+	if tc.BackupMethod == "" {
+		s.Backup = false
+	}
+	if next, err := ConfigForSelection(tc, s); err == nil {
+		return next
 	}
 	return tc
 }
 
-// SwitchMethod moves the tunnel to its backup method (backup true) or back to
-// its primary one, the way Save replaces a config: stop the running unit, tear
-// the interfaces down, write the env file, start the other.
 func SwitchMethod(storeDir string, tc catalog.TunnelConfig, backup bool) error {
 	if tc.BackupMethod == "" {
 		return fmt.Errorf("%s has no backup method", tc.Name)
 	}
-	next := tc
-	if backup {
-		b, err := BackupConfig(tc)
-		if err != nil {
-			return err
-		}
-		next = b
+	s := ActiveSelection(tc.Name)
+	s.Backup = backup
+	return SwitchPath(storeDir, tc, s)
+}
+
+// SwitchPath stops the old unit before replacing the env read by ExecStopPost.
+// A failed activation restores the previous selection, env, and running unit.
+func SwitchPath(storeDir string, tc catalog.TunnelConfig, target Selection) error {
+	return switchPath(storeDir, tc, target, false)
+}
+
+// SwitchEnabledPath rechecks operator changes after potentially slow peer probes.
+func SwitchEnabledPath(storeDir string, tc catalog.TunnelConfig, target Selection) error {
+	return switchPath(storeDir, tc, target, true)
+}
+
+func switchPath(storeDir string, tc catalog.TunnelConfig, target Selection, automatic bool) error {
+	unlock, err := lockConfigChange(storeDir, tc.Name)
+	if err != nil {
+		return err
 	}
-	cur := Effective(tc)
-	if err := Stop(cur); err != nil {
-		return fmt.Errorf("stop %s: %w", cur.Method, err)
+	defer unlock()
+	store, err := catalog.LoadStore(storeDir)
+	if err != nil {
+		return err
+	}
+	actual, ok := store.Find(tc.Name)
+	stored, _ := json.Marshal(actual)
+	expected, err := json.Marshal(tc)
+	if !ok || err != nil || !bytes.Equal(stored, expected) {
+		return fmt.Errorf("%s configuration changed during path selection", tc.Name)
+	}
+	if automatic {
+		out, _ := Run("systemctl", "is-enabled", Unit(tc))
+		if strings.TrimSpace(out) != "enabled" {
+			return fmt.Errorf("%s is no longer enabled", tc.Name)
+		}
+	}
+	next, err := ConfigForSelection(tc, target)
+	if err != nil {
+		return err
+	}
+	current := ActiveSelection(tc.Name)
+	if target == current {
+		return nil
+	}
+	prev := Effective(tc)
+	if err := Stop(prev); err != nil {
+		return fmt.Errorf("stop %s: %w", prev.Method, err)
+	}
+	restore := func(cause error) error {
+		if err := writeSelection(tc.Name, current); err != nil {
+			return errors.Join(cause, err)
+		}
+		if err := WriteEnv(storeDir, prev); err != nil {
+			return errors.Join(cause, err)
+		}
+		return errors.Join(cause, Apply(prev))
 	}
 	if err := kernelDown(tc.Name); err != nil {
-		return err
-	}
-	if err := setOnBackup(tc.Name, backup); err != nil {
-		return err
+		return restore(err)
 	}
 	if err := WriteEnv(storeDir, next); err != nil {
-		return err
+		return restore(err)
 	}
-	return Apply(next)
+	if err := writeSelection(tc.Name, target); err != nil {
+		return restore(err)
+	}
+	if err := Apply(next); err != nil {
+		if stopErr := Stop(next); stopErr != nil {
+			return errors.Join(err, stopErr)
+		}
+		if downErr := kernelDown(tc.Name); downErr != nil {
+			return errors.Join(err, downErr)
+		}
+		return restore(err)
+	}
+	return nil
+}
+
+// This is distinct from the kernel helper's up/down lock: restarting the
+// service invokes that helper while the configuration transition is held.
+func lockConfigChange(storeDir, name string) (func(), error) {
+	if !validName(name) {
+		return nil, fmt.Errorf("invalid tunnel name %q", name)
+	}
+	dir := EnvDir(storeDir)
+	if err := os.MkdirAll(dir, 0700); err != nil {
+		return nil, err
+	}
+	return lockFile(filepath.Join(dir, "."+name+".change.lock"))
 }

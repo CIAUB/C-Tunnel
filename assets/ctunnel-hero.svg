@@ -1,45 +1,43 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="320" viewBox="0 0 1280 320" role="img" aria-labelledby="title desc">
-  <title id="title">C-Tunnel</title>
-  <desc id="desc">Self-hosted tunnel management. The Fold emblem and branching network paths sit on a dark teal background.</desc>
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="360" viewBox="0 0 1280 360" role="img" aria-labelledby="title description">
+  <title id="title">C-Tunnel · v2.2.0</title>
+  <desc id="description">C-Tunnel v2.2.0 with a faceted jade Fold emblem on an obsidian background.</desc>
   <defs>
-    <linearGradient id="field" x2="1" y2=".45" gradientUnits="objectBoundingBox">
-      <stop stop-color="#101e20"/>
-      <stop offset=".55" stop-color="#122628"/>
-      <stop offset="1" stop-color="#183b39"/>
+    <linearGradient id="field" x2="1" y2=".6">
+      <stop stop-color="#131b20"/><stop offset=".48" stop-color="#11181e"/><stop offset="1" stop-color="#0d181b"/>
     </linearGradient>
-    <pattern id="dots" width="22" height="22" patternUnits="userSpaceOnUse">
-      <circle cx="1" cy="1" r="1" fill="#a3d2bf" opacity=".22"/>
-    </pattern>
-    <linearGradient id="wire" gradientUnits="userSpaceOnUse" x1="714" y1="0" x2="1160" y2="0">
-      <stop stop-color="#639f92" stop-opacity=".06"/>
-      <stop offset=".4" stop-color="#7ac0ac" stop-opacity=".62"/>
-      <stop offset="1" stop-color="#b6e5cb"/>
+    <radialGradient id="light">
+      <stop stop-color="#345e55" stop-opacity=".72"/><stop offset=".52" stop-color="#1e423b" stop-opacity=".56"/><stop offset="1" stop-color="#17332f" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="upper" x2="1" y2=".45">
+      <stop stop-color="#76bda2"/><stop offset=".51" stop-color="#e6ffe5"/><stop offset="1" stop-color="#8cd2b4"/>
     </linearGradient>
-    <linearGradient id="fade">
-      <stop stop-color="white" stop-opacity="0"/>
-      <stop offset="1" stop-color="white"/>
+    <linearGradient id="lower" x2=".95" y2=".45">
+      <stop stop-color="#448672"/><stop offset=".52" stop-color="#90cfb2"/><stop offset="1" stop-color="#e1ffe4"/>
     </linearGradient>
-    <mask id="grid"><rect x="630" width="650" height="320" fill="url(#fade)"/></mask>
+    <linearGradient id="base" x2="1" y2=".2">
+      <stop stop-color="#142f2a"/><stop offset=".5" stop-color="#387160"/><stop offset="1" stop-color="#17332e"/>
+    </linearGradient>
+    <clipPath id="canvas"><rect width="1280" height="360" rx="18"/></clipPath>
   </defs>
-  <rect width="1280" height="320" rx="22" fill="url(#field)"/>
-  <rect x="630" width="638" y="10" height="300" fill="url(#dots)" mask="url(#grid)"/>
-  <g fill="none" stroke="url(#wire)" stroke-linecap="round" stroke-linejoin="round">
-    <path d="M714 160h170q11 0 19-8l64-64q8-8 19-8h174" stroke-width="2.4"/>
-    <path d="M714 160h354" stroke-width="2.4"/>
-    <path d="M714 160h170q11 0 19 8l64 64q8 8 19 8h174" stroke-width="2.4"/>
-    <path d="M746 175h115q10 0 18 8l62 62q10 10 24 10h140M746 145h115q10 0 18-8l62-62q10-10 24-10h140" stroke-width="1" opacity=".38"/>
-  </g>
-  <g fill="#193432" stroke="#a8dcca" stroke-width="2.4">
-    <circle cx="1160" cy="80" r="6"/>
-    <circle cx="1068" cy="160" r="6"/>
-    <circle cx="1160" cy="240" r="6"/>
-  </g>
-  <g transform="translate(79 101) scale(1.78)" fill="#b4eee0">
-    <path d="M5 18 32 3 58 17 43 25 32 19 19 26Z"/>
-    <path d="M5 23 19 31 19 38 32 45 47 37 60 45 32 61 5 46Z"/>
-  </g>
-  <g font-family="Inter, 'Segoe UI', Arial, sans-serif">
-    <text x="225" y="168" font-size="85" font-weight="700" letter-spacing="-4" fill="#eff9f2">C-Tunnel</text>
-    <text x="230" y="211" font-size="25" font-weight="400" fill="#b5cfc5">Self-hosted tunnel management</text>
+  <g clip-path="url(#canvas)">
+    <rect width="1280" height="360" fill="url(#field)"/>
+    <ellipse cx="985" cy="177" rx="415" ry="288" fill="url(#light)"/>
+    <!-- Engraved isometric planes share the axes of the Fold mark. -->
+    <g stroke="#89b7a7" stroke-width="1" fill="none">
+      <path opacity=".10" d="M623 360 1247 0M778 360 1280 70M937 360 1280 162M1099 360 1280 256M607 0 1231 360M769 0 1280 295M928 0 1280 203M1090 0 1280 110"/>
+      <path opacity=".21" d="m755 220 240-138 237 137-239 139z"/>
+    </g>
+    <g transform="translate(873 39) scale(4.05)">
+      <path d="M5 18 32 3 58 17 58 21 43 29 32 23 19 30 5 22Z" fill="url(#base)"/>
+      <path d="M5 23 19 31 19 38 32 45 47 37 60 45 60 50 32 66 5 51Z" fill="url(#base)"/>
+      <path d="M5 18 32 3 58 17 43 25 32 19 19 26Z" fill="url(#upper)"/>
+      <path d="M5 23 19 31 19 38 32 45 47 37 60 45 32 61 5 46Z" fill="url(#lower)"/>
+      <path d="m5 18 27-15 26 14M5 23l14 8m13 30 28-16" fill="none" stroke="#eaffea" stroke-opacity=".82" stroke-width=".27"/>
+      <path d="M32 61v5m11-41v4" fill="none" stroke="#8fcbaf" stroke-width=".22" opacity=".55"/>
+    </g>
+    <g font-family="'Segoe UI', 'Liberation Sans', Arial, sans-serif">
+      <text x="69" y="139" fill="#9dd9bc" font-family="'DejaVu Sans Mono', monospace" font-size="22" letter-spacing="2">v2.2.0</text>
+      <text x="61" y="249" fill="#f0f5ed" font-size="126" font-weight="700" letter-spacing="-5">C-Tunnel</text>
+    </g>
   </g>
 </svg>

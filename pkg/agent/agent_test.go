@@ -34,15 +34,22 @@ func newLink(t *testing.T, start time.Time) *link {
 }
 
 func newLinkFor(t *testing.T, start time.Time, tc catalog.TunnelConfig) *link {
-	dir := t.TempDir()
-	st, _ := catalog.LoadStore(dir)
-	st.Tunnels = []catalog.TunnelConfig{tc}
-	if err := st.Save(); err != nil {
-		t.Fatal(err)
-	}
 	l := &link{now: start, primaryOK: true, backupOK: true}
 	for i := range l.monitors {
 		i := i
+		local := tc
+		if i == 1 {
+			local = catalog.PeerConfig(tc)
+			if local.TunRemote4 == "" {
+				local.TunRemote4 = "10.77.1.1"
+			}
+		}
+		dir := t.TempDir()
+		st, _ := catalog.LoadStore(dir)
+		st.Tunnels = []catalog.TunnelConfig{local}
+		if err := st.Save(); err != nil {
+			t.Fatal(err)
+		}
 		l.monitors[i] = &Monitor{
 			StoreDir: dir,
 			Now:      func() time.Time { return l.now },

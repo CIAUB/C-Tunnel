@@ -710,7 +710,7 @@ func TestImportL4AutoResolvesIndexAndDialOnlyPort(t *testing.T) {
 		LocalIP: "198.51.100.1", RemoteIP: "203.0.113.10", Token: catalog.GenerateToken(),
 	}
 	ir2 := catalog.TunnelConfig{
-		Name: "ir-3081", Role: "iran", Method: "ws", Reverse: true, Index: 1, Port: 3081,
+		Name: "ir-3081", Role: "iran", Method: "ws", BackupMethod: "tcpmux", Reverse: true, Index: 1, Port: 3081,
 		LocalIP: "198.51.100.2", RemoteIP: "203.0.113.10", Token: catalog.GenerateToken(),
 	}
 	link1, err := catalog.EncodeSetupLink(ir1)
@@ -738,6 +738,10 @@ func TestImportL4AutoResolvesIndexAndDialOnlyPort(t *testing.T) {
 	}
 	if kh2.Index == kh1.Index || kh2.Name == kh1.Name {
 		t.Fatalf("expected distinct index & name on kharej, got kh1=(%s,%d) kh2=(%s,%d)", kh1.Name, kh1.Index, kh2.Name, kh2.Index)
+	}
+	wantBackup, err := BackupConfig(ir2)
+	if err != nil || kh2.BackupPort != wantBackup.Port {
+		t.Fatalf("import changed derived backup port: got %d, want %d: %v", kh2.BackupPort, wantBackup.Port, err)
 	}
 	if kh2.Port != 3081 {
 		t.Fatalf("expected second L4 tunnel to preserve remote dial port 3081, got %d", kh2.Port)

@@ -15,6 +15,7 @@ import (
 
 	"ctunnel/pkg/catalog"
 	"ctunnel/pkg/dpi"
+	"ctunnel/pkg/hostip"
 	"ctunnel/pkg/l4"
 	"ctunnel/pkg/streamtls"
 	"ctunnel/pkg/tunnel"
@@ -25,6 +26,7 @@ type config struct {
 	kind, role, dev        string
 	name                   string
 	localIP, remoteIP      string
+	path                   hostip.Path
 	port                   int
 	secret                 string
 	tunnelID               uint16
@@ -35,6 +37,7 @@ type config struct {
 	carrier                bool
 	noInterface            bool
 	forwards, sni          string // layer-4 transports, zero-interface mode, and stealth-ws
+	sendRealClientIP       bool
 	streamTLS              bool
 	streamPin              string
 	streamIdentityPath     string
@@ -72,6 +75,7 @@ func main() {
 	cfgPath := flag.String("config", "", "tunnel env file, e.g. /etc/ctunnel/tunnels/t1.env")
 	selfTest := flag.Bool("selftest", false, "run the framing / crypto self-test and exit")
 	showVersion := flag.Bool("version", false, "print version and exit")
+	sendRealClientIP := flag.Bool("send-real-client-ip", false, "override SEND_REAL_CLIENT_IP (PROXY v2 for TCP forwards)")
 	fecMode := flag.String("fec-mode", "", "override FEC_MODE (fixed or adaptive)")
 	fakeTCPHandshake := flag.Bool("faketcp-handshake", false, "override FAKETCP_HANDSHAKE")
 	fakeTCPRSTGuard := flag.Bool("faketcp-rst-guard", true, "override FAKETCP_RST_GUARD")
@@ -94,6 +98,8 @@ func main() {
 	overrides := make(map[string]string)
 	flag.Visit(func(f *flag.Flag) {
 		switch f.Name {
+		case "send-real-client-ip":
+			overrides["SEND_REAL_CLIENT_IP"] = strconv.FormatBool(*sendRealClientIP)
 		case "fec-mode":
 			overrides["FEC_MODE"] = *fecMode
 		case "faketcp-handshake":
@@ -120,6 +126,12 @@ func main() {
 	}
 	if err != nil {
 		log.Fatal(err)
+	}
+}
+
+func markReady(cfg config) {
+	if err := tunnel.MarkEngineReady(cfg.name, os.Getenv("INVOCATION_ID")); err != nil {
+		log.Printf("publish tunnel readiness: %v", err)
 	}
 }
 
@@ -183,8 +195,31 @@ func loadConfigWithOverrides(path string, overrides map[string]string) (config, 
 	if (m.Crypt() || cfg.reverse || cfg.carrier || m.L4()) && (cfg.secret == "" || (cfg.port <= 0 && m.NeedsPort)) {
 		return config{}, fmt.Errorf("%s: SECRET and PORT are required for %s", path, m.Name)
 	}
+	switch env["MULTIPATH"] {
+	case "", "0", "false":
+	case "1", "true":
+		cfg.path, err = hostip.ParsePath(cfg.localIP, cfg.remoteIP)
+		if err != nil {
+			return config{}, fmt.Errorf("%s: %w", path, err)
+		}
+		if env["STREAM_EDGE"] != "" {
+			return config{}, fmt.Errorf("%s: MULTIPATH is incompatible with STREAM_EDGE", path)
+		}
+	default:
+		return config{}, fmt.Errorf("%s: invalid MULTIPATH", path)
+	}
 	if cfg.name == "" {
 		cfg.name = cfg.dev
+	}
+	switch env["SEND_REAL_CLIENT_IP"] {
+	case "", "0", "false":
+	case "1", "true":
+		if !(catalog.TunnelConfig{Method: cfg.kind, NoInterface: cfg.noInterface}).InterfaceLess() {
+			return config{}, fmt.Errorf("%s: SEND_REAL_CLIENT_IP requires TCP port forwarding", path)
+		}
+		cfg.sendRealClientIP = true
+	default:
+		return config{}, fmt.Errorf("%s: invalid SEND_REAL_CLIENT_IP", path)
 	}
 	var valid bool
 	cfg.fecMode, valid = catalog.NormalizeFECMode(env["FEC_MODE"])

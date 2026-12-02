@@ -13,7 +13,11 @@ var LockDir = "/run"
 // lockTunnel takes /run/ctunnel-<name>.lock, the lock ctunnel-kernel holds
 // while it brings the tunnel up or down.
 func lockTunnel(name string) (func(), error) {
-	f, err := os.OpenFile(LockDir+"/ctunnel-"+name+".lock", os.O_CREATE|os.O_RDWR, 0o600)
+	return lockFile(LockDir + "/ctunnel-" + name + ".lock")
+}
+
+func lockFile(path string) (func(), error) {
+	f, err := os.OpenFile(path, os.O_CREATE|os.O_RDWR, 0o600)
 	if err != nil {
 		return nil, err
 	}

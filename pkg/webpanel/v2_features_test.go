@@ -127,6 +127,10 @@ func TestQuotaEndpointsAndBackupTrafficPersistence(t *testing.T) {
 	if res.StatusCode != http.StatusOK || out["ok"] != true {
 		t.Fatalf("create gaming tunnel: %d %v", res.StatusCode, out)
 	}
+	_, unmeasured := c.do("GET", "/api/overview", nil)
+	if total := unmeasured["total_traffic"].(map[string]any); total["recorded_bytes"] != nil {
+		t.Fatalf("missing tunnel counters reported as measured: %v", total)
+	}
 	if err := tunnel.SeedTraffic("ir-game1", 7<<30, 4<<30); err != nil {
 		t.Fatal(err)
 	}
@@ -195,5 +199,34 @@ func TestQuotaEndpointsAndBackupTrafficPersistence(t *testing.T) {
 	tt := ov["total_traffic"].(map[string]any)
 	if uint64(tt["rx_bytes"].(float64)) != 7<<30 || uint64(tt["tx_bytes"].(float64)) != 4<<30 {
 		t.Fatalf("overview total_traffic mismatch: %v", tt)
+	}
+	if tt["recorded_bytes"] != "11811160064" {
+		t.Fatalf("restored recorded traffic mismatch: %v", tt)
+	}
+	// Exceed both JavaScript's safe integer range and uint64's combined range.
+	stLoaded, err = catalog.LoadStore(st.Dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	stLoaded.ArchivedRx = ^uint64(0)
+	if err := stLoaded.Save(); err != nil {
+		t.Fatal(err)
+	}
+	_, ov = c.do("GET", "/api/overview", nil)
+	if got := ov["total_traffic"].(map[string]any)["recorded_bytes"]; got != "18446744085520711679" {
+		t.Fatalf("exact archived + current traffic = %v", got)
+	}
+	// A newly configured tunnel can have neither a checkpoint nor a live
+	// interface. Preserve the other tunnels' and archive's measured bytes.
+	second := stLoaded.Tunnels[0]
+	second.Name = "ir-new"
+	stLoaded.Tunnels = append(stLoaded.Tunnels, second)
+	if err := stLoaded.Save(); err != nil {
+		t.Fatal(err)
+	}
+	_, ov = c.do("GET", "/api/overview", nil)
+	partial := ov["total_traffic"].(map[string]any)
+	if partial["recorded_bytes"] != "18446744085520711679" || partial["partial"] != true {
+		t.Fatalf("partial total lost known traffic: %v", partial)
 	}
 }

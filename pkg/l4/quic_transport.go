@@ -130,7 +130,7 @@ func dialQUIC(ctx context.Context, cfg *Config, addr string) (net.Conn, error) {
 	if remote.IP.To4() != nil {
 		network = "udp4"
 	}
-	udp, err := net.ListenUDP(network, nil)
+	udp, err := net.ListenUDP(network, cfg.Path.UDPSource(0))
 	if err != nil {
 		return nil, err
 	}

@@ -34,7 +34,7 @@ type listener interface {
 }
 
 func listen(cfg *Config) (listener, error) {
-	addr := ":" + strconv.Itoa(cfg.Port)
+	addr := net.JoinHostPort(cfg.Path.LocalHost(), strconv.Itoa(cfg.Port))
 	switch cfg.Transport {
 	case "tcp", "tcpmux":
 		return tcpmss.Listen(addr)
@@ -68,7 +68,7 @@ func dial(ctx context.Context, cfg *Config) (net.Conn, error) {
 	addr := net.JoinHostPort(cfg.RemoteIP, strconv.Itoa(cfg.Port))
 	switch cfg.Transport {
 	case "tcp", "tcpmux":
-		return dialCarrierTCP(ctx, "tcp", addr)
+		return cfg.dialCarrierTCP(ctx, "tcp", addr)
 	case "ws", "wsmux", "wss", "wssmux":
 		return dialWS(ctx, cfg, addr)
 	case "pck":
@@ -79,7 +79,7 @@ func dial(ctx context.Context, cfg *Config) (net.Conn, error) {
 		return dialQUIC(ctx, cfg, addr)
 	case "stealth-tcp":
 		if cfg.StreamTLS {
-			return dialCarrierTCP(ctx, "tcp", addr)
+			return cfg.dialCarrierTCP(ctx, "tcp", addr)
 		}
 		return dialStealthTCP(ctx, cfg, addr)
 	case "stealth-ws":
@@ -95,8 +95,8 @@ func dial(ctx context.Context, cfg *Config) (net.Conn, error) {
 	return nil, errUnknownTransport(cfg.Transport)
 }
 
-func dialCarrierTCP(ctx context.Context, network, addr string) (net.Conn, error) {
-	d := net.Dialer{Timeout: handshakeTimeout, KeepAlive: 15 * time.Second, Control: tcpmss.Control}
+func (cfg *Config) dialCarrierTCP(ctx context.Context, network, addr string) (net.Conn, error) {
+	d := net.Dialer{LocalAddr: cfg.Path.TCPSource(), Timeout: handshakeTimeout, KeepAlive: 15 * time.Second, Control: tcpmss.Control}
 	return d.DialContext(ctx, network, addr)
 }
 
@@ -277,7 +277,7 @@ func dialWS(ctx context.Context, cfg *Config, addr string) (net.Conn, error) {
 			if cfg.StreamEdge != "" {
 				target = endpoint
 			}
-			c, err := dialCarrierTCP(dialCtx, network, target)
+			c, err := cfg.dialCarrierTCP(dialCtx, network, target)
 			if err == nil && cfg.StreamTLS {
 				// The dialer's HTTP upgrade uses the socket deadline. Close
 				// it promptly when the caller cancels before that deadline.
@@ -502,12 +502,19 @@ type kcpListener struct {
 	once     sync.Once
 }
 
+func (cfg *Config) pckOptions() pck.Options {
+	if cfg.Path.Local.IsValid() {
+		return pck.Options{LocalIP: cfg.LocalIP, PeerIP: cfg.RemoteIP, StrictPath: true}
+	}
+	return pck.Options{}
+}
+
 func listenPCK(cfg *Config) (listener, error) {
 	block, err := kcpBlock(cfg.Token)
 	if err != nil {
 		return nil, err
 	}
-	pc, err := pck.Listen(uint16(cfg.Port), cfg.Token)
+	pc, err := pck.ListenWithOptions(uint16(cfg.Port), cfg.Token, cfg.pckOptions())
 	if err != nil {
 		return nil, err
 	}
@@ -596,7 +603,7 @@ func dialPCK(cfg *Config) (net.Conn, error) {
 	if err != nil {
 		return nil, err
 	}
-	pc, err := pck.Dial(cfg.RemoteIP, uint16(cfg.Port), cfg.Token)
+	pc, err := pck.DialWithOptions(cfg.RemoteIP, uint16(cfg.Port), cfg.Token, cfg.pckOptions())
 	if err != nil {
 		return nil, err
 	}
@@ -617,40 +624,50 @@ func dialPCK(cfg *Config) (net.Conn, error) {
 	return &managedKCPConn{Conn: s, stop: stop}, nil
 }
 
+// The caller owns the KCP session, which also closes its underlying UDP socket.
+func dialUDPKCP(cfg *Config, addr string, block kcp.BlockCrypt) (*kcp.UDPSession, error) {
+	if cfg.Transport != "game-kcp" && !cfg.Path.Local.IsValid() {
+		return kcp.DialWithOptions(addr, block, 0, 0)
+	}
+	remote, err := net.ResolveUDPAddr("udp", addr)
+	if err != nil {
+		return nil, err
+	}
+	uc, err := net.ListenUDP("udp", cfg.Path.UDPSource(0))
+	if err != nil {
+		return nil, err
+	}
+	if cfg.Transport == "game-kcp" {
+		prof := cfg.tuning()
+		_ = uc.SetReadBuffer(prof.kcpSockBuf)
+		_ = uc.SetWriteBuffer(prof.kcpSockBuf)
+		applyGamingUDPQoS(uc)
+	}
+	var conv [4]byte
+	if _, err := crand.Read(conv[:]); err != nil {
+		uc.Close()
+		return nil, err
+	}
+	session, err := kcp.NewConn4(binary.LittleEndian.Uint32(conv[:]), remote, block, 0, 0, true, uc)
+	if err != nil {
+		uc.Close()
+	}
+	return session, err
+}
+
 func dialKCP(cfg *Config, addr string) (net.Conn, error) {
 	block, err := kcpBlock(cfg.Token)
 	if err != nil {
 		return nil, err
 	}
 	prof := cfg.tuning()
-	if cfg.Transport == "game-kcp" {
-		raddr, err := net.ResolveUDPAddr("udp", addr)
-		if err != nil {
-			return nil, err
-		}
-		uc, err := net.ListenUDP("udp", nil)
-		if err != nil {
-			return nil, err
-		}
-		_ = uc.SetReadBuffer(prof.kcpSockBuf)
-		_ = uc.SetWriteBuffer(prof.kcpSockBuf)
-		applyGamingUDPQoS(uc)
-		var conv [4]byte
-		if _, err := crand.Read(conv[:]); err != nil {
-			uc.Close()
-			return nil, err
-		}
-		s, err := kcp.NewConn4(binary.LittleEndian.Uint32(conv[:]), raddr, block, 0, 0, true, uc)
-		if err != nil {
-			uc.Close()
-			return nil, err
-		}
-		tuneKCPGaming(s, kcpUDPMTU, prof.kcpGameWindow, prof.kcpGameTick)
-		return &managedKCPConn{Conn: s}, nil
-	}
-	s, err := kcp.DialWithOptions(addr, block, 0, 0)
+	s, err := dialUDPKCP(cfg, addr, block)
 	if err != nil {
 		return nil, err
+	}
+	if cfg.Transport == "game-kcp" {
+		tuneKCPGaming(s, kcpUDPMTU, prof.kcpGameWindow, prof.kcpGameTick)
+		return &managedKCPConn{Conn: s}, nil
 	}
 	_ = s.SetReadBuffer(prof.kcpSockBuf)
 	_ = s.SetWriteBuffer(prof.kcpSockBuf)

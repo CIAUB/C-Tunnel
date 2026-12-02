@@ -82,7 +82,7 @@ func TestCanceledClientClosesIdleBackend(t *testing.T) {
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		c.serve(ctx, stream, kindTCP, listener.Addr().(*net.TCPAddr).Port)
+		c.serve(ctx, stream, streamTarget{kind: kindTCP, port: listener.Addr().(*net.TCPAddr).Port})
 	}()
 	backend, err := listener.AcceptTCP()
 	if err != nil {

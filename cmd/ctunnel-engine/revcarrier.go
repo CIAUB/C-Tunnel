@@ -122,6 +122,8 @@ func runReverseCarrier(cfg config) error {
 	transport := r.dialKharej
 	if cfg.isPassive() {
 		transport = r.serveIran
+	} else {
+		markReady(cfg)
 	}
 	return r.run(transport)
 }
@@ -500,6 +502,10 @@ func (r *revCarrier) deviceToStreams() error {
 
 // An accepted stream starts without keys and must authenticate before admission.
 func (r *revCarrier) serveConn(c net.Conn, tx, rx *crypto.FastAEAD) {
+	if !r.cfg.path.Accepts(c.RemoteAddr()) {
+		_ = c.Close()
+		return
+	}
 	accepted := tx == nil || rx == nil
 	var releasePending func()
 	if r.tls == nil {
@@ -592,10 +598,11 @@ func (r *revCarrier) serveConn(c net.Conn, tx, rx *crypto.FastAEAD) {
 }
 
 func (r *revCarrier) serveIran() error {
-	ln, err := tcpmss.Listen(fmt.Sprintf(":%d", r.cfg.port))
+	ln, err := tcpmss.Listen(net.JoinHostPort(r.cfg.path.LocalHost(), strconv.Itoa(r.cfg.port)))
 	if err != nil {
 		return fmt.Errorf("listen %s tcp :%d: %w", r.cfg.kind, r.cfg.port, err)
 	}
+	markReady(r.cfg)
 	if r.cfg.kind == "stealth-ws" {
 		log.Printf("stealth-ws [%s] listening on :%d (waiting for peer WebSocket streams)", catalog.ProfileLabel(r.cfg.profile), r.cfg.port)
 		return r.serveWSListener(ln, 2*revMaxConns)
@@ -673,7 +680,7 @@ func (r *revCarrier) dialStream(target string) (net.Conn, error) {
 			ReadBufferSize:   bufSize,
 			WriteBufferSize:  bufSize,
 			NetDialContext: func(ctx context.Context, network, _ string) (net.Conn, error) {
-				nd := net.Dialer{Timeout: 5 * time.Second, Control: tcpmss.Control}
+				nd := net.Dialer{LocalAddr: r.cfg.path.TCPSource(), Timeout: 5 * time.Second, Control: tcpmss.Control}
 				return nd.DialContext(ctx, network, target)
 			},
 		}
@@ -691,7 +698,7 @@ func (r *revCarrier) dialStream(target string) (net.Conn, error) {
 		}
 		return r.secureStream(r.newWSConn(ws), false)
 	}
-	nd := net.Dialer{Timeout: 5 * time.Second, Control: tcpmss.Control}
+	nd := net.Dialer{LocalAddr: r.cfg.path.TCPSource(), Timeout: 5 * time.Second, Control: tcpmss.Control}
 	c, err := nd.DialContext(r.ctx, "tcp", target)
 	if err != nil {
 		return nil, err

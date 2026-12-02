@@ -9,7 +9,6 @@ import (
 	"io"
 	"net"
 	"sync"
-	"time"
 
 	"github.com/xtaci/kcp-go/v5"
 
@@ -167,8 +166,7 @@ func (l *stealthTCPListener) Accept() (net.Conn, error) {
 func (l *stealthTCPListener) Close() error { return l.ln.Close() }
 
 func dialStealthTCP(ctx context.Context, cfg *Config, addr string) (net.Conn, error) {
-	d := net.Dialer{Timeout: 10 * time.Second, KeepAlive: 15 * time.Second, Control: tcpmss.Control}
-	c, err := d.DialContext(ctx, "tcp", addr)
+	c, err := cfg.dialCarrierTCP(ctx, "tcp", addr)
 	if err != nil {
 		return nil, err
 	}
@@ -457,7 +455,7 @@ func dialDPIKCP(cfg *Config, addr string) (net.Conn, error) {
 	if err != nil {
 		return nil, err
 	}
-	uc, err := net.ListenUDP("udp", nil)
+	uc, err := net.ListenUDP("udp", cfg.Path.UDPSource(0))
 	if err != nil {
 		return nil, err
 	}

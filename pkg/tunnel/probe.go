@@ -258,6 +258,14 @@ func pingIP(ip string, v6 bool, count int, wait time.Duration) PingResult {
 	if v6 {
 		args = append([]string{"-6"}, args...)
 	}
+	return pingResult(args)
+}
+
+func pingDevice(ip, device string) PingResult {
+	return pingResult([]string{"-4", "-n", "-I", device, "-c", "3", "-i", "0.2", "-w", "2", "-q", ip})
+}
+
+func pingResult(args []string) PingResult {
 	out, _ := Run("ping", args...)
 	if out == "" {
 		return PingResult{LossPct: 100}

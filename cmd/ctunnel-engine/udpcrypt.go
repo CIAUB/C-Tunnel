@@ -144,6 +144,7 @@ func runUDPCrypt(cfg config) error {
 		return err
 	}
 	defer closeDevs()
+	markReady(cfg)
 
 	if peer := t.peer.Load(); peer != nil && cfg.kind == string(dpi.ProfileWGStealth) {
 		for _, junk := range dpi.GenerateJunkBurst(4, 64, 192) {
@@ -185,7 +186,7 @@ func (t *udpTunnel) openCarriers(dialer bool) (func(), error) {
 		return openStealth(t, dialer)
 	}
 	var err error
-	t.conn, err = net.ListenUDP("udp4", &net.UDPAddr{Port: cfg.port})
+	t.conn, err = net.ListenUDP("udp4", cfg.path.UDPSource(cfg.port))
 	if err != nil {
 		return nil, fmt.Errorf("listen udp :%d: %w", cfg.port, err)
 	}
@@ -343,6 +344,9 @@ func (t *udpTunnel) netToDeviceBatch(dev *os.File, r int) error {
 			continue
 		}
 		for i := 0; i < n; i++ {
+			if t.cfg.path.Peer.IsValid() && srcs[i].Addr().Unmap() != t.cfg.path.Peer {
+				continue
+			}
 			data, seg := bufs[i][:sizes[i]], segs[i]
 			if seg <= 0 || seg >= len(data) {
 				seg = len(data)
@@ -435,6 +439,9 @@ func (t *udpTunnel) netToDevice(dev *os.File) error {
 			if errors.Is(err, net.ErrClosed) {
 				return err
 			}
+			continue
+		}
+		if t.cfg.path.Peer.IsValid() && src.Addr().Unmap() != t.cfg.path.Peer {
 			continue
 		}
 		wire := buf[:n]

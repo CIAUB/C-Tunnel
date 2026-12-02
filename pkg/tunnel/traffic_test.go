@@ -103,6 +103,28 @@ func TestTrafficIgnoresCorruptRecord(t *testing.T) {
 	wantTotal(t, "corrupt record", 7, 8)
 }
 
+func TestPartialTrafficKeepsKnownBytesAndCheckpoint(t *testing.T) {
+	h := newFakeHost(t)
+	const name = "t1-24001"
+	h.iface(name, 3, 10, 20)
+	if err := CheckpointTraffic(name); err != nil {
+		t.Fatal(err)
+	}
+	h.iface(name, 3, 15, 30)
+	if err := os.WriteFile(filepath.Join(h.sys, "class/net", Dev(name), "statistics/rx_bytes"), []byte("invalid"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	rx, tx, known, usable := trafficReading(name)
+	if rx != 10 || tx != 30 || known || !usable {
+		t.Fatalf("partial counter: %d/%d, known=%t usable=%t", rx, tx, known, usable)
+	}
+	if err := CheckpointTraffic(name); err == nil {
+		t.Fatal("incomplete checkpoint accepted")
+	}
+	h.iface(name, 3, 16, 31)
+	wantTotal(t, "recovered counter", 16, 31)
+}
+
 func TestTrafficReadsKernelScriptRecord(t *testing.T) {
 	h := newFakeHost(t)
 	// The line ctunnel-kernel down writes after folding an interface that showed 40/30.

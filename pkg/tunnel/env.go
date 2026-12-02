@@ -34,6 +34,9 @@ func Env(tc catalog.TunnelConfig) string {
 	put("KIND", tc.Method)
 	put("LOCAL_IP", tc.LocalIP)
 	put("REMOTE_IP", tc.RemoteIP)
+	if tc.PathCount() > 1 {
+		put("MULTIPATH", 1)
+	}
 	put("TUN_LOCAL4", tc.TunLocal4)
 	put("TUN_REMOTE4", tc.TunRemote4)
 	put("CARRIER_LOCAL6", tc.CarrierLocal6)
@@ -60,6 +63,9 @@ func Env(tc catalog.TunnelConfig) string {
 	}
 	if tc.NoInterface {
 		put("NO_INTERFACE", 1)
+	}
+	if tc.SendRealClientIP {
+		put("SEND_REAL_CLIENT_IP", 1)
 	}
 	put("PROFILE", LiveProfile(tc))
 	put("FORWARDS", strings.Join(tc.Ports, " "))

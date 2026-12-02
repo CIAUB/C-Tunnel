@@ -5,11 +5,13 @@
 package netscore
 
 import (
+	"math"
 	"net"
 	"os/exec"
 	"regexp"
 	"sort"
 	"strconv"
+	"time"
 )
 
 // Health scoring for a multi-exit tunnel.
@@ -83,7 +85,18 @@ func ScoreEndpoint(addr string, samples int) EndpointScore {
 	if samples <= 0 {
 		samples = 5
 	}
-	cmd := exec.Command("ping", "-c", strconv.Itoa(samples), "-i", "0.2", "-W", "2", "-q", hostOf(addr))
+	return scorePing(addr, []string{"-c", strconv.Itoa(samples), "-i", "0.2", "-W", "2", "-q", hostOf(addr)})
+}
+
+// ScorePair tests only the configured source and destination, including on multi-homed hosts.
+func ScorePair(local, remote string) EndpointScore {
+	if net.ParseIP(local) == nil || net.ParseIP(remote) == nil {
+		return EndpointScore{LossPct: 100, Score: 1e9}
+	}
+	return scorePing(remote, []string{"-n", "-I", local, "-c", "3", "-i", "0.2", "-w", "2", "-q", remote})
+}
+func scorePing(addr string, args []string) EndpointScore {
+	cmd := exec.Command("ping", args...)
 	out, _ := cmd.CombinedOutput() // non-zero exit on loss is expected; parse anyway
 	s := parseScorePing(string(out))
 	s.Addr = addr
@@ -102,4 +115,26 @@ func ScoreEndpoints(addrs []string, samples int) []EndpointScore {
 	}
 	sort.SliceStable(out, func(i, j int) bool { return out[i].Score < out[j].Score })
 	return out
+}
+
+// FromSamples ranks authenticated round trips with the same weights as ICMP.
+func FromSamples(addr string, samples []time.Duration, sent int) EndpointScore {
+	s := EndpointScore{Addr: addr, LossPct: 100, Score: 1e9}
+	if sent <= 0 || len(samples) == 0 {
+		return s
+	}
+	s.Reachable = true
+	for i, d := range samples {
+		s.RTTms += float64(d) / float64(time.Millisecond)
+		if i > 0 {
+			s.JitterMs += math.Abs(float64(d-samples[i-1]) / float64(time.Millisecond))
+		}
+	}
+	s.RTTms /= float64(len(samples))
+	if len(samples) > 1 {
+		s.JitterMs /= float64(len(samples) - 1)
+	}
+	s.LossPct = 100 * float64(sent-len(samples)) / float64(sent)
+	s.Score = computeScore(s.RTTms, s.JitterMs, s.LossPct)
+	return s
 }
