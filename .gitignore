@@ -7,3 +7,5 @@ release.bat
 /graphify-out/
 /test-results/
 __pycache__/
+README_HANDOFF.md
+AUDIT_FA.md
