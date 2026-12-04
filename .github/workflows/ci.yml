@@ -57,10 +57,11 @@ jobs:
         with:
           node-version: '22'
       - run: npm install --prefix "$RUNNER_TEMP/panel-browser" --no-audit --no-fund playwright@1.56.1
-      - run: '"$RUNNER_TEMP/panel-browser/node_modules/.bin/playwright" install --with-deps chromium'
       - run: node tests/panel-browser.mjs
         env:
           PLAYWRIGHT_PATH: ${{ runner.temp }}/panel-browser/node_modules/playwright
+          # The sponsor fixture exercises real H.264 playback.
+          CHROMIUM_PATH: /usr/bin/google-chrome
       - uses: actions/upload-artifact@v4
         if: always()
         with:
