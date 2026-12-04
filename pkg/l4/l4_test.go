@@ -4,30 +4,56 @@ import (
 	"bytes"
 	"context"
 	"crypto/rand"
+	"errors"
 	"fmt"
 	"io"
+	mathrand "math/rand/v2"
 	"net"
 	"strconv"
 	"strings"
+	"sync/atomic"
+	"syscall"
 	"testing"
 	"time"
 )
 
 const testToken = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
 
+// Engine listeners bind after configuration. Keep their test ports distinct
+// and below the Linux runner's ephemeral range so outgoing dials cannot take them.
+const testPortCount = 10000
+
+var testPortOffset = mathrand.Uint32N(testPortCount)
+var nextTestPort atomic.Uint32
+
 func freePort(t *testing.T) int {
 	t.Helper()
-	l, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
+	for range testPortCount {
+		port := 20000 + int((testPortOffset+nextTestPort.Add(1))%testPortCount)
+		err := probeTestPort(port)
+		if err == nil {
+			return port
+		}
+		if !errors.Is(err, syscall.EADDRINUSE) {
+			t.Fatal(err)
+		}
 	}
-	defer l.Close()
-	u, err := net.ListenUDP("udp", &net.UDPAddr{Port: l.Addr().(*net.TCPAddr).Port})
+	t.Fatal("no free TCP/UDP test port")
+	return 0
+}
+
+func probeTestPort(port int) error {
+	addr := ":" + strconv.Itoa(port)
+	tcp, err := net.Listen("tcp", addr)
 	if err != nil {
-		return freePort(t)
+		return err
 	}
-	u.Close()
-	return l.Addr().(*net.TCPAddr).Port
+	defer tcp.Close()
+	udp, err := net.ListenPacket("udp", addr)
+	if err != nil {
+		return err
+	}
+	return udp.Close()
 }
 
 // services starts a TCP echo and a UDP echo on one port of the loopback and

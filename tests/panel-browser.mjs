@@ -1254,6 +1254,7 @@ try {
  assert.deepEqual(state.lastCreate.remote_alternates, ['198.51.100.20', '198.51.100.21']);
  await page.locator('#dlg-link .dfoot [data-close]').click();
  await page.getByRole('button', { name: 'Edit', exact: true }).click();
+ await page.getByRole('dialog', { name: 'Edit t1', exact: true }).waitFor();
  assert.equal(await page.evaluate(() => location.hash), '#/t/t1/edit');
  assert.equal(await localAlternates.inputValue(), '192.0.2.20, 192.0.2.21');
  assert.equal(await remoteAlternates.inputValue(), '198.51.100.20, 198.51.100.21');
@@ -1454,6 +1455,7 @@ try {
  assert.equal(Object.hasOwn(state.lastUpdate, 'stream_pin'), false);
  await streamPage.locator('#dlg-link .dfoot [data-close]').click();
  await streamPage.getByRole('button', { name: 'Edit', exact: true }).click();
+ await streamPage.getByRole('dialog', { name: 'Edit t1', exact: true }).waitFor();
  assert.equal(await realClientIP.isChecked(), true);
  await realClientIP.uncheck();
  await streamTLS.uncheck();
