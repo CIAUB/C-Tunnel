@@ -289,8 +289,13 @@ func applyLink(link string) {
 	if err != nil {
 		log.Fatal(err)
 	}
-	if err := tunnel.Import(st, &tc); err != nil {
+	live, err := tunnel.ImportForApply(st, &tc)
+	if err != nil {
 		log.Fatal(err)
+	}
+	if live {
+		fmt.Println("Real client IP setting saved.")
+		return
 	}
 	if err := tunnel.Apply(tc); err != nil {
 		if errors.Is(err, tunnel.ErrStreamPeerIdentityRequired) {

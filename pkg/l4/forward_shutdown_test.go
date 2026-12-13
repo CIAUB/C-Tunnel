@@ -195,3 +195,38 @@ func TestKCPAbortReleasesBlockedWriter(t *testing.T) {
 		t.Fatal("keepalive did not stop")
 	}
 }
+
+// An idle pooled KCP worker can be blocked reading the next target. Graceful
+// Close lingers to deliver FIN, but cancellation must release the idle reader.
+func TestCanceledKCPPoolReturnsBeforeLinger(t *testing.T) {
+	port := freePort(t)
+	listener := Config{Role: "iran", Port: port, Transport: "udp", Token: testToken,
+		Forwards: []Forward{{Listen: freePort(t), Target: 1}}}
+	runTestTunnelEnd(t, listener, "listening")
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	dialer := Config{Role: "kharej", RemoteIP: "127.0.0.1", Port: port, Transport: "udp", Token: testToken, Pool: 2}
+	var stats Stats
+	done := make(chan error, 1)
+	go func() { done <- Run(ctx, dialer, &stats) }()
+	deadline := time.Now().Add(6 * time.Second)
+	for stats.Links.Load() < 2 {
+		select {
+		case err := <-done:
+			t.Fatalf("dialer exited before pool was ready: %v", err)
+		case <-time.After(10 * time.Millisecond):
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("idle KCP pool did not come up")
+		}
+	}
+	cancel()
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-time.After(kcpLinger / 2):
+		t.Fatal("canceled idle KCP pool waited for linger")
+	}
+}

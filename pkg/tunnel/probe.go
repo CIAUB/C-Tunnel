@@ -164,7 +164,11 @@ func wakeTunnel(ip string) {
 }
 
 func probeTCPEcho(addr string, count int, timeout time.Duration) (rttMs, jitterMs, lossPct float64, ok bool) {
-	c, err := net.DialTimeout("tcp", addr, timeout)
+	return probeTCPEchoFrom(net.Dialer{Timeout: timeout}, addr, count, timeout)
+}
+
+func probeTCPEchoFrom(dialer net.Dialer, addr string, count int, timeout time.Duration) (rttMs, jitterMs, lossPct float64, ok bool) {
+	c, err := dialer.Dial("tcp", addr)
 	if err != nil {
 		return 0, 0, 100, false
 	}
@@ -259,10 +263,6 @@ func pingIP(ip string, v6 bool, count int, wait time.Duration) PingResult {
 		args = append([]string{"-6"}, args...)
 	}
 	return pingResult(args)
-}
-
-func pingDevice(ip, device string) PingResult {
-	return pingResult([]string{"-4", "-n", "-I", device, "-c", "3", "-i", "0.2", "-w", "2", "-q", ip})
 }
 
 func pingResult(args []string) PingResult {

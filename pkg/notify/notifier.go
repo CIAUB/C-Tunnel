@@ -597,10 +597,10 @@ func (n *Notifier) method(tc catalog.TunnelConfig) string {
 
 func (n *Notifier) state(lang string, tc catalog.TunnelConfig) (icon, word string) {
 	switch {
+	case n.Alive(tc):
+		return "🟢", tr(lang, "st.up")
 	case !n.Enabled(tc):
 		return "⏸", tr(lang, "st.stopped")
-	case n.Alive(tc) || (n.Probe != nil && n.Probe(tc)):
-		return "🟢", tr(lang, "st.up")
 	default:
 		return "🔴", tr(lang, "st.down")
 	}

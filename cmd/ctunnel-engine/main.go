@@ -23,6 +23,8 @@ import (
 )
 
 type config struct {
+	envPath                string
+	overrides              map[string]string
 	kind, role, dev        string
 	name                   string
 	localIP, remoteIP      string
@@ -171,6 +173,8 @@ func loadConfigWithOverrides(path string, overrides map[string]string) (config, 
 		}
 	}
 	cfg := config{
+		envPath:     path,
+		overrides:   overrides,
 		kind:        m.Name,
 		name:        env["NAME"],
 		role:        env["ROLE"],

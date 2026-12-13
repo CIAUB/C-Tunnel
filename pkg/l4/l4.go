@@ -104,6 +104,8 @@ type Config struct {
 	StrictAuth bool
 	// SendRealClientIP adds PROXY v2 to public TCP forwards at the backend.
 	SendRealClientIP bool
+	// RealClientIPEnabled supplies the current policy for new public TCP streams.
+	RealClientIPEnabled func() bool
 	// StreamTLS secures native TCP and WebSocket carriers before peer authentication.
 	StreamTLS bool
 	// The dialer pins the listener's TLS identity. The listener loads it from disk.
@@ -223,6 +225,12 @@ func (c *Config) check() error {
 		if c.Transport == "pck" || c.Transport == "udpmux" || isDPIUDPTransport(c.Transport) {
 			c.Conns = prof.pckConns
 		}
+	}
+	// The FEC packet listener has one shard group for the remote peer.
+	// Multiplex all user streams on one KCP carrier so the group cannot
+	// combine shards from independent UDP sockets.
+	if c.isDialer() && hasDPIKCPFEC(c.Transport) {
+		c.Conns = 1
 	}
 	// Legacy stream sockets share a directional key, so they must allocate
 	// send sequences together. Each ordered stream keeps its own replay window.

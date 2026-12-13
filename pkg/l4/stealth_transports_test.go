@@ -209,6 +209,9 @@ func TestDPIKCPLeavesSingleSocketAndFECSequencesIndependent(t *testing.T) {
 			if cfg.sharedTX != nil {
 				t.Fatal("packet sequence unexpectedly shared")
 			}
+			if cfg.Conns != 1 {
+				t.Fatalf("dialer uses %d independent carriers, want 1", cfg.Conns)
+			}
 		})
 	}
 }

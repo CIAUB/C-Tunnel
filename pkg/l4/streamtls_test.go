@@ -174,24 +174,30 @@ func TestStreamTLSDialerDoesNotRetryLegacy(t *testing.T) {
 			defer cancel()
 			serverResult := make(chan error, 1)
 			go func() {
-				raw, err := listener.Accept()
-				if err != nil {
-					serverResult <- err
-					return
+				for _, expected := range []string{magicV4, magicV3} {
+					raw, err := listener.Accept()
+					if err != nil {
+						serverResult <- err
+						return
+					}
+					conn, err := streamtls.Wrap(ctx, raw, tlsCfg, true, streamtls.Options{})
+					if err != nil {
+						raw.Close()
+						serverResult <- err
+						return
+					}
+					var magic [4]byte
+					_, err = io.ReadFull(conn, magic[:])
+					conn.Close()
+					if err != nil {
+						serverResult <- err
+						return
+					}
+					if string(magic[:]) != expected {
+						t.Errorf("dialer sent %q, want authenticated %q", magic, expected)
+					}
 				}
-				defer raw.Close()
-				conn, err := streamtls.Wrap(ctx, raw, tlsCfg, true, streamtls.Options{})
-				if err != nil {
-					serverResult <- err
-					return
-				}
-				defer conn.Close()
-				var magic [4]byte
-				_, err = io.ReadFull(conn, magic[:])
-				if err == nil && string(magic[:]) != magicV3 {
-					t.Errorf("dialer sent %q instead of CT4v3", magic)
-				}
-				serverResult <- err
+				serverResult <- nil
 			}()
 			cfg := Config{
 				Role: "kharej", Transport: "tcp", Port: listener.Addr().(*net.TCPAddr).Port,

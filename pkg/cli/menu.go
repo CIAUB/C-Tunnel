@@ -123,7 +123,7 @@ var methodMenu = []methodFamily{
 			{"Stealth Raw (FakeTCP / ICMP)", "faketcp (hand-built TCP segments) · icmp (emergency ping tunnel)", []string{"faketcp", "icmp"}},
 		}},
 	{catalog.FamilyKernelL3, "L3 kernel",
-		"xgre, xgre-ip, 6to4, ipip, gre (ECO raw kernel or TURBO/HYPER BBR carrier), ip6gre (IPv6)",
+		"xgre, xgre-ip, 6to4, ipip, gre (ECO raw kernel or TURBO/HYPER BBR carrier)",
 		"frp+ multi-stream TCP carrier: xgre, xgre-ip, 6to4, ipip, gre",
 		[]methodGroup{
 			{"GRE / xGRE", "xgre, xgre-ip, gre", []string{"xgre", "xgre-ip", "gre"}},
@@ -171,28 +171,32 @@ func methodOpt(m catalog.MethodSpec, reverse bool) MenuOpt {
 	return MenuOpt{Title: "rev+" + m.Name, Desc: "Reverse " + desc}
 }
 
-// chooseMethod asks for the mode, then the family, then a group, then the
-// method; a step with a single choice is skipped.
+// chooseMethod asks for the IP family, mode, family of methods, group and
+// method. IPv6 underlay methods are available in direct mode only.
 func chooseMethod() (catalog.MethodSpec, bool, bool) {
 	none := func() (catalog.MethodSpec, bool, bool) { return catalog.MethodSpec{}, false, false }
-	mode := ChooseOpt("Tunnel Mode", []MenuOpt{
-		{"REVERSE", "Anti-DPI Reverse (Kharej dials into Iran; hides Kharej IP)"},
-		{"DIRECT", "Direct tunnel (Iran connects to Kharej; supports ECO / TURBO / HYPER)"},
-	})
-	if mode == 0 {
-		return none()
+	useIPv6 := Confirm("Use IPv6?", false)
+	reverse := false
+	if !useIPv6 {
+		mode := ChooseOpt("Tunnel Mode", []MenuOpt{
+			{"REVERSE", "Anti-DPI Reverse (Kharej dials into Iran; hides Kharej IP)"},
+			{"DIRECT", "Direct tunnel (Iran connects to Kharej; supports ECO / TURBO / HYPER)"},
+		})
+		if mode == 0 {
+			return none()
+		}
+		reverse = mode == 1
 	}
-	reverse := mode == 1
 	label := "DIRECT"
 	if reverse {
 		label = "REVERSE"
 	}
 	usable := func(name string) (catalog.MethodSpec, bool) {
 		m, ok := catalog.LookupMethod(name)
-		if !ok || m.Legacy {
+		if !ok || m.Legacy || m.IPv6Underlay != useIPv6 {
 			return catalog.MethodSpec{}, false
 		}
-		if reverse && (m.IPv6Underlay || (!m.L4() && !m.Crypt() && !m.SupportsFRP)) {
+		if reverse && !m.L4() && !m.Crypt() && !m.SupportsFRP {
 			return catalog.MethodSpec{}, false
 		}
 		return m, true
@@ -204,6 +208,8 @@ func chooseMethod() (catalog.MethodSpec, bool, bool) {
 		desc := f.direct
 		if reverse {
 			desc = f.reverse
+		} else if useIPv6 {
+			desc = "IPv6 underlay (Direct only)"
 		}
 		if desc == "" {
 			continue
@@ -503,7 +509,7 @@ func setupWizard(role string) {
 }
 
 func askRealClientIP(tc *catalog.TunnelConfig) {
-	Subtle("Use the same setting on both peers. Each forwarded TCP destination must accept PROXY protocol v2 (Xray: acceptProxyProtocol).")
+	Subtle("Enable on both peers for new TCP connections. First configure the destination to accept PROXY v2 (Xray: acceptProxyProtocol). If only Kharej is enabled, updated peers send a LOCAL header without an address. Match both settings with v2.2.0.")
 	tc.SendRealClientIP = Confirm("Send Real Client IP", tc.SendRealClientIP)
 }
 
@@ -660,6 +666,15 @@ func setupKharejLink(raw string) {
 	KV("Index", strconv.Itoa(tc.Index))
 	if tc.InterfaceLess() {
 		KV("Tunnel port", strconv.Itoa(tc.Port))
+		state := "Off"
+		if tc.SendRealClientIP {
+			if tc.Role == "iran" {
+				state = "On (share client addresses with the opted-in Kharej peer)"
+			} else {
+				state = "On (public TCP services must accept PROXY v2)"
+			}
+		}
+		KV("Send Real Client IP", state)
 	} else {
 		KV("Tunnel IPv4", tc.TunLocal4+" -> "+tc.TunRemote4)
 	}
@@ -710,12 +725,17 @@ func setupKharejLink(raw string) {
 	if !Confirm("Create and start this tunnel?", true) {
 		return
 	}
-	if err := tunnel.Import(st, &tc); err != nil {
+	live, err := tunnel.ImportForApply(st, &tc)
+	if err != nil {
 		Err(err.Error())
 		Pause()
 		return
 	}
-	applyAndReport(tc)
+	if live {
+		Ok("Real client IP setting saved.")
+	} else {
+		applyAndReport(tc)
+	}
 	if reassignedIndex {
 		Warn(fmt.Sprintf("Index was changed to %d on this server — update the other server to index %d (Manage -> Edit -> Subnet Index) or apply this link there:", tc.Index, tc.Index))
 		showLink(tc)

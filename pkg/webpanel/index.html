@@ -1488,7 +1488,7 @@ button.ov-message:hover{text-decoration:underline;text-underline-offset:3px}
       <p class="hint" id="fwd-hint">listen=target. Leave empty to forward nothing.</p></div>
     <div id="real-ip-wrap" hidden>
       <label class="switch" for="f-real-ip"><input id="f-real-ip" type="checkbox" aria-describedby="real-ip-help" disabled> Send Real Client IP</label>
-      <p class="hint" id="real-ip-help">Use the same setting on both peers. Each forwarded TCP destination must accept PROXY protocol v2 (Xray: <code>acceptProxyProtocol</code>).</p>
+      <p class="hint" id="real-ip-help">Enable this on both peers to send the client address on new TCP connections. First configure the destination to accept PROXY v2 (Xray: <code>acceptProxyProtocol</code>). If only Kharej is enabled, updated peers send a LOCAL header without an address. Match both settings with v2.2.0.</p>
     </div>
     <div class="prof-box" id="profile-box" role="group" aria-labelledby="f-prof-l">
       <div class="prof-head">
@@ -3117,7 +3117,8 @@ async function refresh({ force = false, reportErrors = false, generation = liveE
   const controller = initial ? null : new AbortController();
   overviewController = controller;
   const task = (async () => {
-    const data = await api("/api/overview", { signal: controller?.signal });
+    // Up to 250 peers are verified in groups of 12. Slow engine probes can take four seconds per group.
+    const data = await api("/api/overview", { signal: controller?.signal, timeout: 120000 });
     if (epoch !== sessionEpoch || (loaded && generation !== liveEpoch)) return;
     csrf = data.csrf_token;
     panel = data.panel || {};
@@ -4075,7 +4076,7 @@ async function saveTunnel(form, submitter, body, endpoint, dialog, errorID) {
     $(dialog).close(); form.reset(); form.saved = null; form.edit = null;
     $("f-name").disabled = false;
     syncForm();
-    toast(result.pending_peer_identity ? "Tunnel saved. Waiting for the listener setup link." : editing ? "Tunnel saved and restarted" : "Tunnel created and started", true);
+    toast(result.pending_peer_identity ? "Tunnel saved. Waiting for the listener setup link." : result.live_edit ? "Real client IP setting saved" : editing ? "Tunnel saved and restarted" : "Tunnel created and started", true);
     if (result.setup_link) showLink(result);
   } catch (err) { formError(errorID, err.message); toast(err.message); await refresh(); }
   finally {

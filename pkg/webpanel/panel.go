@@ -575,7 +575,7 @@ func (s *Server) handleOverview(w http.ResponseWriter, r *http.Request) {
 		status := statuses[i]
 		views = append(views, tunnelView{
 			TunnelConfig: t, Family: string(m.Family), Legacy: m.Legacy, LiveProfile: tunnel.LiveProfile(t), Status: status, Quota: tunnel.QuotaStatus(t), State: state(status),
-			PendingPeerIdentity: t.StreamTLS && !tunnel.IsPassivePeer(t) && t.StreamPin == "",
+			PendingPeerIdentity: !status.Up() && t.SupportsStreamTLS() && t.StreamTLS && !tunnel.IsPassivePeer(t) && t.StreamPin == "",
 			SetupLink:           link, SetupCmd: catalog.OneLineInstallCommand(link), MikroTik: tunnel.MikroTik(t),
 		})
 	}
@@ -763,6 +763,14 @@ func (s *Server) handleUpdate(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	if handled, err := tunnel.TryUpdateRealClientIP(st, &tc); handled {
+		if err != nil {
+			writeError(w, http.StatusBadRequest, err)
+			return
+		}
+		s.respondLiveEdit(w, tc)
+		return
+	}
 	if err := tunnel.Save(st, &tc); err != nil {
 		writeError(w, http.StatusBadRequest, err)
 		return
@@ -876,11 +884,22 @@ func (s *Server) handleImport(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, err)
 		return
 	}
-	if err := tunnel.Import(st, &tc); err != nil {
+	live, err := tunnel.ImportForApply(st, &tc)
+	if err != nil {
 		writeError(w, http.StatusBadRequest, err)
 		return
 	}
+	if live {
+		s.respondLiveEdit(w, tc)
+		return
+	}
 	s.applyAndRespond(w, tc)
+}
+
+func (s *Server) respondLiveEdit(w http.ResponseWriter, tc catalog.TunnelConfig) {
+	resp := savedTunnelResponse(tc)
+	resp["live_edit"] = true
+	writeJSON(w, http.StatusOK, resp)
 }
 
 // applyAndRespond starts a saved tunnel. A start failure is reported but the
@@ -889,12 +908,17 @@ func (s *Server) applyAndRespond(w http.ResponseWriter, tc catalog.TunnelConfig)
 	writeJSON(w, http.StatusOK, s.startTunnel(tc))
 }
 
-func (s *Server) startTunnel(tc catalog.TunnelConfig) map[string]any {
+func savedTunnelResponse(tc catalog.TunnelConfig) map[string]any {
 	link, _ := catalog.EncodeSetupLink(tc)
 	resp := map[string]any{"ok": true, "name": tc.Name, "setup_link": link, "setup_cmd": catalog.OneLineInstallCommand(link), "token": tc.Token, "mikrotik": tunnel.MikroTik(tc)}
 	if tc.StreamTLS && tunnel.IsPassivePeer(tc) {
 		resp["stream_listener"] = true
 	}
+	return resp
+}
+
+func (s *Server) startTunnel(tc catalog.TunnelConfig) map[string]any {
+	resp := savedTunnelResponse(tc)
 	if err := tunnel.Apply(tc); err != nil {
 		resp["ok"] = false
 		if errors.Is(err, tunnel.ErrStreamPeerIdentityRequired) {

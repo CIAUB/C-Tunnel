@@ -408,6 +408,18 @@ func TestRealClientIPCreateAndEdit(t *testing.T) {
 		}
 	}
 	check(true)
+	body["send_real_client_ip"] = false
+	res, out = c.do("PUT", "/api/tunnels/ir-ip", body)
+	if res.StatusCode != http.StatusOK || out["live_edit"] != true {
+		t.Fatalf("single-option edit restarted the tunnel: %d %v", res.StatusCode, out)
+	}
+	check(false)
+	body["send_real_client_ip"] = true
+	res, out = c.do("PUT", "/api/tunnels/ir-ip", body)
+	if res.StatusCode != http.StatusOK || out["live_edit"] != true {
+		t.Fatalf("single-option enable: %d %v", res.StatusCode, out)
+	}
+	check(true)
 	delete(body, "send_real_client_ip")
 	res, out = c.do("PUT", "/api/tunnels/ir-ip", body)
 	if res.StatusCode != http.StatusOK || out["ok"] != true {

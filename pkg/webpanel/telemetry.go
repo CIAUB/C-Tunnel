@@ -211,59 +211,66 @@ func (s *Server) currentTelemetry(views []tunnelView, now time.Time) telemetryVi
 	return out
 }
 
-// Overview refreshes every four seconds, often from several browsers at once.
-// Keep one bounded batch of probes in flight. GETs only read its recent results.
+// Concurrent overview requests share in-flight checks. Each response waits
+// for evidence about its own configuration and never publishes an old result.
 type peerStatusCache struct {
-	mu      sync.Mutex
-	rows    map[string]*peerSample
-	running bool
+	mu   sync.Mutex
+	rows map[string]*peerSample
 }
 
 type peerSample struct {
 	config   catalog.TunnelConfig
 	method   string
+	done     chan struct{}
 	verified bool
-	at       time.Time
 }
 
 func (p *peerStatusCache) apply(configs []catalog.TunnelConfig, states []tunnel.Status, verify func([]catalog.TunnelConfig, []tunnel.Status, func(int, bool))) {
 	p.mu.Lock()
-	defer p.mu.Unlock()
-	current := make(map[string]*peerSample, len(configs))
+	if p.rows == nil {
+		p.rows = make(map[string]*peerSample)
+	}
 	var pending []catalog.TunnelConfig
 	var local []tunnel.Status
-	var samples []*peerSample
+	var owned []*peerSample
+	samples := make([]*peerSample, len(configs))
 	for i, tc := range configs {
-		state := states[i]
-		if !state.Up() {
+		if !states[i].Up() {
 			continue
 		}
 		sample := p.rows[tc.Name]
-		if sample == nil || sample.method != state.Method || !reflect.DeepEqual(tc, sample.config) {
-			sample = &peerSample{config: tc, method: state.Method}
-		}
-		current[tc.Name] = sample
-		age := time.Since(sample.at)
-		states[i].LinkUp = sample.verified && age < 12*time.Second
-		if !p.running && age >= 4*time.Second {
+		if sample == nil || sample.method != states[i].Method || !reflect.DeepEqual(tc, sample.config) {
+			if pending == nil {
+				n := len(configs) - i
+				pending = make([]catalog.TunnelConfig, 0, n)
+				local = make([]tunnel.Status, 0, n)
+				owned = make([]*peerSample, 0, n)
+			}
+			sample = &peerSample{config: tc, method: states[i].Method, done: make(chan struct{})}
+			p.rows[tc.Name] = sample
 			pending = append(pending, tc)
-			local = append(local, state)
-			samples = append(samples, sample)
+			local = append(local, states[i])
+			owned = append(owned, sample)
 		}
+		samples[i] = sample
 	}
-	p.rows = current
-	if len(pending) == 0 {
-		return
-	}
-	p.running = true
-	go func() {
-		verify(pending, local, func(i int, ok bool) {
+	p.mu.Unlock()
+	if len(pending) > 0 {
+		verify(pending, local, func(i int, verified bool) {
+			sample := owned[i]
 			p.mu.Lock()
-			samples[i].verified, samples[i].at = ok, time.Now()
+			if p.rows[sample.config.Name] == sample {
+				delete(p.rows, sample.config.Name)
+			}
+			sample.verified = verified
+			close(sample.done)
 			p.mu.Unlock()
 		})
-		p.mu.Lock()
-		p.running = false
-		p.mu.Unlock()
-	}()
+	}
+	for i, sample := range samples {
+		if sample != nil {
+			<-sample.done
+			states[i].LinkUp = sample.verified
+		}
+	}
 }

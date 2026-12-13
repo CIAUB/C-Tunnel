@@ -162,3 +162,13 @@ func TestPckHandshakeListenerGuardScopesKnownPeerWithoutPort(t *testing.T) {
 		t.Fatalf("bad listener rule scopes: %v", rules)
 	}
 }
+
+func TestLoopbackCaptureIncludesLinkHeader(t *testing.T) {
+	for _, handshake := range []bool{false, true} {
+		egress := &pckEgress{Iface: &net.Interface{Flags: net.FlagLoopback}}
+		configurePckEgress(egress, handshake, true, nil)
+		if egress.LinkLen != pckEthHeaderLen {
+			t.Fatalf("handshake=%t, loopback capture offset=%d want %d", handshake, egress.LinkLen, pckEthHeaderLen)
+		}
+	}
+}

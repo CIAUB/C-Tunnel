@@ -225,15 +225,12 @@ func pckUnicastIPv4(ip net.IP) bool {
 	return ip.To4() != nil && (ip.IsGlobalUnicast() || ip.IsLoopback() || ip.IsLinkLocalUnicast())
 }
 
-func configurePckHandshakeEgress(egress *pckEgress, handshake, server bool, peer net.IP) {
-	if !handshake {
-		return
-	}
+func configurePckEgress(egress *pckEgress, handshake, server bool, peer net.IP) {
 	if egress.Iface.Flags&net.FlagLoopback != 0 {
 		// Linux AF_PACKET supplies an Ethernet-sized header on loopback.
 		egress.LinkLen = pckEthHeaderLen
 	}
-	if server && peer == nil {
+	if handshake && server && peer == nil {
 		// A wildcard listener cannot pick one next hop for all senders.
 		egress.NextHop = nil
 	}

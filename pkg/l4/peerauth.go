@@ -8,6 +8,7 @@ import (
 	"encoding/binary"
 	"encoding/hex"
 	"errors"
+	"hash"
 	"io"
 	"net"
 	"os"
@@ -30,6 +31,7 @@ import (
 // path attacker cannot downgrade future connections to unsealed legacy headers.
 
 const (
+	magicV4      = "CT4\x04" // per-stream public TCP metadata requests
 	magicV3      = "CT4\x03"
 	sealNonceLen = 8
 	sealHeaderSz = 3 + sealNonceLen + macLen // kind(1) + port(2) + nonce(8) + mac(16) = 27
@@ -45,7 +47,13 @@ var (
 )
 
 type sessionAuth struct {
-	key [32]byte
+	publicTCP   bool
+	legacyProxy bool
+	key         [32]byte
+	// Header MACs use the same key for the life of a carrier. A pooled TCP
+	// carrier carries only one public flow, so keep one small reusable hash.
+	mu  sync.Mutex
+	mac hash.Hash
 }
 
 func deriveAuthKey(token string) [32]byte {
@@ -65,29 +73,34 @@ func authMAC(key [32]byte, parts ...[]byte) []byte {
 	return m.Sum(nil)
 }
 
-func newSessionAuth(key [32]byte, transport string, cnonce, snonce, runID []byte) *sessionAuth {
-	s := &sessionAuth{}
+func newSessionAuth(key [32]byte, magic, transport string, cnonce, snonce, runID []byte) *sessionAuth {
+	s := &sessionAuth{publicTCP: magic == magicV4, legacyProxy: magic == magicV3 && strings.HasSuffix(transport, "/proxy-v2")}
 	copy(s.key[:], authMAC(key, []byte("k"), []byte(transport), cnonce, snonce, runID))
 	return s
 }
 
-func (s *sessionAuth) sealTag(kind byte, port int, nonce, addresses []byte) []byte {
-	var hdr [3]byte
-	hdr[0] = kind
-	binary.BigEndian.PutUint16(hdr[1:], uint16(port))
-	m := hmac.New(sha256.New, s.key[:])
-	m.Write([]byte("t"))
-	m.Write([]byte{0})
-	m.Write(hdr[:])
-	m.Write(nonce)
-	m.Write(addresses)
-	return m.Sum(nil)[:macLen]
+var targetDomain = []byte{'t', 0}
+var publicStreamDomain = []byte("public-tcp/stream\x00")
+var partTerminator = []byte{0}
+
+func (s *sessionAuth) sumInto(out []byte, parts ...[]byte) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.mac == nil {
+		s.mac = hmac.New(sha256.New, s.key[:])
+	} else {
+		s.mac.Reset()
+	}
+	for _, p := range parts {
+		s.mac.Write(p)
+	}
+	s.mac.Sum(out[:0])
 }
 
 // Authenticated targets retain the original 27-byte header for ordinary streams.
 // TCP4/TCP6 append a fixed-size address block, covered by the same MAC.
 func writeHeaderAuth(w io.Writer, auth *sessionAuth, target streamTarget) error {
-	block := target.addressBlock()
+	block := target.wireBlock()
 	if auth == nil {
 		if block != nil {
 			return ErrUnsealedTarget
@@ -101,7 +114,9 @@ func writeHeaderAuth(w io.Writer, auth *sessionAuth, target streamTarget) error 
 	if _, err := rand.Read(nonce); err != nil {
 		return err
 	}
-	copy(buf[3+sealNonceLen:sealHeaderSz], auth.sealTag(target.kind, target.port, nonce, block))
+	var tag [sha256.Size]byte
+	auth.sumInto(tag[:], targetDomain, buf[:3+sealNonceLen], block)
+	copy(buf[3+sealNonceLen:sealHeaderSz], tag[:macLen])
 	copy(buf[sealHeaderSz:], block)
 	wire := buf[:sealHeaderSz+len(block)]
 	n, err := w.Write(wire)
@@ -116,7 +131,7 @@ func readHeaderAuth(r io.Reader, auth *sessionAuth) (streamTarget, error) {
 	if auth == nil {
 		kind, port, err := readHeader(r)
 		target.kind, target.port = kind, port
-		if target.addressBlock() != nil {
+		if target.wireBlock() != nil {
 			return streamTarget{}, ErrUnsealedTarget
 		}
 		return target, err
@@ -126,14 +141,15 @@ func readHeaderAuth(r io.Reader, auth *sessionAuth) (streamTarget, error) {
 		return streamTarget{}, err
 	}
 	target.kind, target.port = buf[0], int(binary.BigEndian.Uint16(buf[1:3]))
-	block := target.addressBlock()
+	block := target.wireBlock()
 	if block != nil {
 		if _, err := io.ReadFull(r, block); err != nil {
 			return streamTarget{}, err
 		}
 	}
-	want := auth.sealTag(target.kind, target.port, buf[3:3+sealNonceLen], block)
-	if subtle.ConstantTimeCompare(buf[3+sealNonceLen:], want) != 1 {
+	var want [sha256.Size]byte
+	auth.sumInto(want[:], targetDomain, buf[:3+sealNonceLen], block)
+	if subtle.ConstantTimeCompare(buf[3+sealNonceLen:], want[:macLen]) != 1 {
 		return streamTarget{}, ErrUnsealedTarget
 	}
 	return target, nil
@@ -142,13 +158,14 @@ func readHeaderAuth(r io.Reader, auth *sessionAuth) (streamTarget, error) {
 // PeerGuard tracks whether the tunnel refuses legacy unsealed handshakes,
 // either via explicit StrictAuth or because the peer previously completed CT4\x03.
 type PeerGuard struct {
-	key      [32]byte
-	token    string
-	strict   bool
-	pinPath  string
-	pinned   atomic.Bool
-	fallback atomic.Int32 // 0=none, 1=CT4\x01, 2=CT4\x02
-	mu       sync.Mutex
+	v3RetryAt atomic.Int64 // cached after an older listener proves CT4v3
+	key       [32]byte
+	token     string
+	strict    bool
+	pinPath   string
+	pinned    atomic.Bool
+	fallback  atomic.Int32 // 0=none, 1=CT4\x01, 2=CT4\x02
+	mu        sync.Mutex
 }
 
 // NewPeerGuard loads any persisted upgrade pin for token from pinPath.
@@ -201,11 +218,15 @@ func (g *PeerGuard) Proved() {
 }
 
 func clientHandshakeV3(c net.Conn, key [32]byte, transport string, runID [runIDLen]byte) (*sessionAuth, error) {
+	return clientHandshakeSealed(c, key, magicV3, transport, runID)
+}
+
+func clientHandshakeSealed(c net.Conn, key [32]byte, magic, transport string, runID [runIDLen]byte) (*sessionAuth, error) {
 	_ = c.SetDeadline(time.Now().Add(handshakeTimeout))
 	defer c.SetDeadline(time.Time{})
 
 	hello := make([]byte, len(magicV3)+nonceLen+runIDLen+macLen)
-	copy(hello, magicV3)
+	copy(hello, magic)
 	cnonce := hello[len(magicV3) : len(magicV3)+nonceLen]
 	if _, err := rand.Read(cnonce); err != nil {
 		return nil, err
@@ -230,7 +251,7 @@ func clientHandshakeV3(c net.Conn, key [32]byte, transport string, runID [runIDL
 	if _, err := c.Write(confirm); err != nil {
 		return nil, err
 	}
-	return newSessionAuth(key, transport, cnonce, snonce, runID[:]), nil
+	return newSessionAuth(key, magic, transport, cnonce, snonce, runID[:]), nil
 }
 
 func serverHandshakeAuth(c net.Conn, token, transport string, guard *PeerGuard, strict bool) ([runIDLen]byte, *sessionAuth, error) {
@@ -245,7 +266,10 @@ func serverHandshakeAuth(c net.Conn, token, transport string, guard *PeerGuard, 
 	hdr := string(head[:len(magicV1)])
 	cnonce := head[len(magicV1):]
 
-	if hdr == magicV3 {
+	if hdr == magicV4 || hdr == magicV3 {
+		if hdr == magicV4 {
+			transport = publicTCPDomain(transport)
+		}
 		var key [32]byte
 		if guard != nil {
 			key = guard.key
@@ -281,7 +305,7 @@ func serverHandshakeAuth(c net.Conn, token, transport string, guard *PeerGuard, 
 		if guard != nil {
 			guard.Proved()
 		}
-		return runID, newSessionAuth(key, transport, cnonce, snonce, runID[:]), nil
+		return runID, newSessionAuth(key, hdr, transport, cnonce, snonce, runID[:]), nil
 	}
 
 	if strict || guard.Strict() {

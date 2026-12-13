@@ -854,53 +854,32 @@ func (n *Notifier) probeAllHealth(tcs []catalog.TunnelConfig) []tunnelHealth {
 		return out
 	}
 	var wg sync.WaitGroup
+	limit := make(chan struct{}, 12)
 	for i, tc := range tcs {
 		out[i] = tunnelHealth{tc: tc}
 		if tc.QuotaStopped {
 			out[i].stateKey = "exhausted"
 			continue
 		}
-		if !n.Enabled(tc) {
-			out[i].stateKey = "paused"
-			continue
-		}
-		wg.Add(1)
-		go func(idx int, t catalog.TunnelConfig) {
-			defer wg.Done()
-			var pr tunnel.PingResult
+		limit <- struct{}{}
+		wg.Go(func() {
+			defer func() { <-limit }()
+			if !n.Alive(tc) {
+				if !n.Enabled(tc) {
+					out[i].stateKey = "paused"
+					return
+				}
+				out[i].stateKey = "down"
+				out[i].ping = tunnel.PingResult{LossPct: 100}
+				return
+			}
+			out[i].stateKey = "up"
 			if n.Ping != nil {
-				pr = n.Ping(t)
+				out[i].ping = n.Ping(tc)
 			}
-			if pr.OK {
-				out[idx].stateKey = "up"
-				out[idx].ping = pr
-				return
-			}
-			if n.Alive(t) || (n.Probe != nil && n.Probe(t)) {
-				out[idx].stateKey = "up"
-				out[idx].ping = pr
-				return
-			}
-			out[idx].stateKey = "down"
-			out[idx].ping = tunnel.PingResult{LossPct: 100}
-		}(i, tc)
+		})
 	}
-	done := make(chan struct{})
-	go func() {
-		wg.Wait()
-		close(done)
-	}()
-	select {
-	case <-done:
-	case <-time.After(2500 * time.Millisecond):
-	}
-	// Snapshot safely if any slow goroutine hasn't finished yet.
-	for i := range out {
-		if out[i].stateKey == "" {
-			out[i].stateKey = "down"
-			out[i].ping = tunnel.PingResult{LossPct: 100}
-		}
-	}
+	wg.Wait()
 	return out
 }
 

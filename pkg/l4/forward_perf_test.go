@@ -90,7 +90,7 @@ func TestCanceledPlainCarrierHandshake(t *testing.T) {
 		name, magic string
 		fallback    int32
 	}{
-		{"v3", magicV3, 0}, {"cached-v2", magicV2, 2}, {"cached-v1", magicV1, 1},
+		{"v4", magicV4, 0}, {"cached-v2", magicV2, 2}, {"cached-v1", magicV1, 1},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			ln, err := net.Listen("tcp4", "127.0.0.1:0")

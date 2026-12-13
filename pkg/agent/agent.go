@@ -215,11 +215,7 @@ func Run(ctx context.Context, storeDir string) {
 	m := NewMonitor(storeDir)
 	defer m.paths.refresh(nil)
 	n := notify.New(storeDir, func(tc catalog.TunnelConfig) bool {
-		eff := tunnel.Effective(tc)
-		if eff.InterfaceLess() {
-			return tunnel.L4Links(tc.Name) > 0
-		}
-		return eff.TunRemote4 == "" || ping(eff.TunRemote4)
+		return tunnel.VerifiedPeer(tc, tunnel.GetStatus(tc))
 	}, enabled)
 	m.Switched = n.Failover
 	m.QuotaReached = n.QuotaAlert

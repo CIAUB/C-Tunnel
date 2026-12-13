@@ -742,6 +742,15 @@ func editMenu(st *catalog.Store, t catalog.TunnelConfig) {
 		if !changed {
 			continue
 		}
+		if handled, err := tunnel.TryUpdateRealClientIP(st, &t); handled {
+			if err != nil {
+				Err(err.Error())
+			} else {
+				Ok("Saved real client IP setting.")
+			}
+			Pause()
+			continue
+		}
 		if err := tunnel.Save(st, &t); err != nil {
 			Err(err.Error())
 			Pause()

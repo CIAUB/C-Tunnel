@@ -225,7 +225,7 @@ func newPckConn(server bool, listenPort uint16, carrier PcapCarrier, options Opt
 	if err := selectPckSource(egress, options.LocalIP, options.Handshake); err != nil {
 		return nil, err
 	}
-	configurePckHandshakeEgress(egress, options.Handshake, server, peer)
+	configurePckEgress(egress, options.Handshake, server, peer)
 
 	flags := carrier.Flags
 	if len(flags) == 0 {
@@ -813,7 +813,7 @@ func (c *pckConn) relinkAsync() {
 				}
 			}
 			if err == nil && eg != nil {
-				configurePckHandshakeEgress(eg, c.options.Handshake, c.server, c.peerIP)
+				configurePckEgress(eg, c.options.Handshake, c.server, c.peerIP)
 				tmp := &pckConn{
 					egress:  eg,
 					port:    c.port,

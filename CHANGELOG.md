@@ -1,5 +1,17 @@
 # Changelog
 
+## [2.2.1]
+
+### Added
+
+- The CLI asks `Use IPv6? [y/N]` before selecting a method or detecting or prompting for addresses in manual tunnel setup. Enter and `n` select IPv4. Imported setup links retain their IP family.
+
+### Fixed
+
+- **Send Real Client IP.** Editing only this option applies live on v2.2.1 engines and preserves existing TCP connections. With both ends enabled, new public TCP forwards deliver the verified IPv4 or IPv6 source address and port in a PROXY v2 header. Configure the destination to accept PROXY v2 before enabling it. Match both settings when interoperating with v2.2.0.
+- **Web Panel peer status.** The panel waits for the same peer verification used by the CLI and Telegram Bot across the tunnel catalog. XGRE+FRP with multiple lanes now verifies the peer over the selected tunnel route instead of requiring replies on a single interface. The panel shows a connected peer as **Connected**.
+- **Transport reliability.** RUDP-FEC and GAME-FEC use one carrier for their shared FEC and replay state. Pooled carriers release blocked reads on cancellation, and PCK accounts for the Linux loopback link header.
+
 ## [2.2.0]
 
 ### Added

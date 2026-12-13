@@ -158,6 +158,13 @@ func UpdateProfile(st *catalog.Store, name, profile string) (catalog.TunnelConfi
 // For Layer-4 tunnels (which do not use tunnel IPv4 subnets on the wire), any
 // local index or name collision with a different peer is resolved automatically.
 func Import(st *catalog.Store, tc *catalog.TunnelConfig) error {
+	_, err := ImportForApply(st, tc)
+	return err
+}
+
+// ImportForApply reports whether an existing tunnel accepted a live edit.
+// Callers starting the imported tunnel must skip Apply in that case.
+func ImportForApply(st *catalog.Store, tc *catalog.TunnelConfig) (bool, error) {
 	tc.Name = SanitizeName(MirrorName(tc.Name, tc.Role))
 	if strings.TrimSpace(tc.LocalIP) == "" || tc.LocalIP == "0.0.0.0" || tc.LocalIP == "::" {
 		if ip := detectLocalIP(tc.Method); ip != "" {
@@ -172,12 +179,12 @@ func Import(st *catalog.Store, tc *catalog.TunnelConfig) error {
 				tc.Ports = append([]string(nil), old.Ports...)
 			}
 			if old.StreamTLS && !tc.StreamTLS {
-				return errStreamProtectionDowngrade
+				return false, errStreamProtectionDowngrade
 			}
 		} else if isL4 {
 			tc.Name = "" // DefaultName will pick a unique kh-t<N> name below
 		} else {
-			return fmt.Errorf("a tunnel named %q to %s already exists; import it under another name", tc.Name, old.RemoteIP)
+			return false, fmt.Errorf("a tunnel named %q to %s already exists; import it under another name", tc.Name, old.RemoteIP)
 		}
 	}
 	if isL4 {
@@ -198,7 +205,7 @@ func Import(st *catalog.Store, tc *catalog.TunnelConfig) error {
 			// Legacy links derived both ports from the sender's index.
 			backup, err := BackupConfig(*tc)
 			if err != nil {
-				return err
+				return false, err
 			}
 			tc.BackupPort = backup.Port
 		}
@@ -213,7 +220,10 @@ func Import(st *catalog.Store, tc *catalog.TunnelConfig) error {
 			tc.Name = DefaultName(*tc, others)
 		}
 	}
-	return Save(st, tc)
+	if handled, running, err := tryUpdateRealClientIP(st, tc); handled {
+		return running, err
+	}
+	return false, Save(st, tc)
 }
 
 func detectLocalIP(method string) string {

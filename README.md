@@ -25,7 +25,7 @@ curl -fsSLo install.sh https://raw.githubusercontent.com/CIAUB/C-Tunnel/main/ins
   sudo ctunnel
 ```
 
-The installer selects the latest stable release and checks downloads against its SHA256SUMS. To select this release explicitly, run `sudo bash install.sh v2.2.0`.
+The installer selects the latest public stable release and verifies its SHA256SUMS. To pin a published release, use `sudo bash install.sh v2.2.1` once that version is public. During staging, extract the v2.2.1 offline bundle and run its `install.sh` locally.
 
 ## Connect the two servers
 
@@ -38,6 +38,16 @@ The installer selects the latest stable release and checks downloads against its
 In the tunnel form, open **Advanced** and enter the alternate local and peer IPs in matching order. The primary pair plus up to seven alternates are supported. Leave one list empty to reuse that side’s primary IP. Use addresses assigned to your hosts. For native WireGuard and Geneve, Linux routing determines the outgoing source address. Import the setup link on the second server to mirror the pairs and the backup method.
 
 Run the agent on both servers. Allow **UDP 7719** between the configured peer addresses for authenticated path measurements and coordination. If control traffic is unavailable and the data path fails, the two agents try the configured paths and methods independently. Switching restarts the transport. Existing TCP sessions must reconnect.
+
+## Changes in 2.2.1
+
+For manual tunnel creation, answer `y` at `Use IPv6? [y/N]` before method selection or IP detection. Press Enter or answer `n` for IPv4. Imported setup links retain their IP family.
+
+First configure the destination to accept PROXY protocol v2. For public TCP forwards on interface-less tunnels, enable **Send Real Client IP** on both peers to forward the IPv4 or IPv6 client address and port. With two v2.2.1 engines, changing only this option applies live and open TCP connections keep their original behavior. If only Kharej enables the option, the destination receives a PROXY v2 LOCAL header without a client address. If Kharej disables it, the destination receives the application stream directly. With a v2.2.0 peer, match the option on both peers.
+
+The Web Panel waits for the same peer verification used by the CLI and Telegram Bot, including on multi-lane XGRE+FRP.
+
+[CHANGELOG.md](CHANGELOG.md#221)
 
 ## Changes in 2.2.0
 
@@ -399,7 +409,7 @@ git clone https://github.com/CIAUB/C-Tunnel.git
 cd C-Tunnel
 go test ./...
 sudo bash install.sh                  # build and install from this checkout
-bash scripts/build-release.sh 2.2.0   # release assets and SHA256SUMS in dist/
+bash scripts/build-release.sh 2.2.1   # release assets and SHA256SUMS in dist/
 ```
 
 **Publishing a release:** set the version in `pkg/version/version.go`, commit, then push a tag

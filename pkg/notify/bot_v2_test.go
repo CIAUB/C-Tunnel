@@ -719,3 +719,19 @@ func TestPremiumEmojiRecoveryAfterStartupFailureAndRegularPackSkip(t *testing.T)
 		t.Fatalf("regular sticker set ID leaked into message/buttons: %s", msg)
 	}
 }
+
+func TestStatusViewsRequirePeerEvidence(t *testing.T) {
+	tc := catalog.TunnelConfig{Name: "peer", Method: "xgre", Reverse: true}
+	online := false
+	n := New(t.TempDir(), func(catalog.TunnelConfig) bool { return online }, func(catalog.TunnelConfig) bool { return true })
+	n.Ping = func(catalog.TunnelConfig) tunnel.PingResult { return tunnel.PingResult{OK: true} }
+	n.Probe = func(catalog.TunnelConfig) bool { return true }
+	for _, want := range []bool{false, true} {
+		online = want
+		got := n.probeAllHealth([]catalog.TunnelConfig{tc})[0]
+		icon, _ := n.state("en", tc)
+		if (got.stateKey == "up") != want || (icon == "🟢") != want {
+			t.Fatalf("peer evidence %v: /start = %q, /status icon = %q", want, got.stateKey, icon)
+		}
+	}
+}

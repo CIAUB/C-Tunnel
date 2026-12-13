@@ -1,6 +1,8 @@
 package cli
 
 import (
+	"bufio"
+	"strings"
 	"testing"
 
 	"ctunnel/pkg/catalog"
@@ -41,5 +43,29 @@ func TestRepoSlugRefusesShell(t *testing.T) {
 		if repoSlugRe.MatchString(bad) {
 			t.Errorf("accepted %q", bad)
 		}
+	}
+}
+
+func TestChooseMethodIPFamily(t *testing.T) {
+	originalReader := reader
+	t.Cleanup(func() { reader = originalReader })
+
+	for _, tc := range []struct {
+		name   string
+		input  string
+		method string
+	}{
+		{"yes", "y\n1\n", "ip6gre"},
+		{"uppercase yes", "Y\n1\n", "ip6gre"},
+		{"no", "n\n2\n4\n1\n1\n", "xgre"},
+		{"default", "\n2\n4\n1\n1\n", "xgre"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			reader = bufio.NewReader(strings.NewReader(tc.input))
+			method, reverse, ok := chooseMethod()
+			if !ok || reverse || method.Name != tc.method {
+				t.Fatalf("chooseMethod() = %q, reverse %t, ok %t; want direct %q", method.Name, reverse, ok, tc.method)
+			}
+		})
 	}
 }

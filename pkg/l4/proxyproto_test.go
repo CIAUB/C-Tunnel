@@ -188,3 +188,135 @@ func BenchmarkRealClientIPEncode(b *testing.B) {
 		target.proxyHeader(&buf)
 	}
 }
+
+// A 2.2 listener closes unknown handshakes. The retry must still mutually
+// authenticate with the v3 transport domain selected by the administrator.
+func TestPublicTCPDialToV22(t *testing.T) {
+	for _, enabled := range []bool{false, true} {
+		l := proxyBackend(t)
+		domain := "tcp"
+		if enabled {
+			domain += "/proxy-v2"
+		}
+		ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+		done := make(chan error, 1)
+		go func() {
+			first, err := l.AcceptTCP()
+			if err != nil {
+				done <- err
+				return
+			}
+			var head [4]byte
+			_, err = io.ReadFull(first, head[:])
+			first.Close()
+			if err != nil || string(head[:]) != magicV4 {
+				done <- errors.New("missing v4 attempt")
+				return
+			}
+			conn, err := l.AcceptTCP()
+			if err != nil {
+				done <- err
+				return
+			}
+			defer conn.Close()
+			_, auth, err := serverHandshakeAuth(conn, testToken, domain, nil, true)
+			if err == nil && (auth.publicTCP || auth.legacyProxy != enabled) {
+				err = errors.New("unexpected v3 session policy")
+			}
+			done <- err
+		}()
+		cfg := &Config{Transport: "tcp", Token: testToken, Port: l.Addr().(*net.TCPAddr).Port, RemoteIP: "127.0.0.1", SendRealClientIP: enabled}
+		conn, auth, err := dialAndHandshake(ctx, cfg, NewPeerGuard(testToken, true, ""), [runIDLen]byte{1})
+		cancel()
+		if err != nil {
+			t.Fatal(err)
+		}
+		conn.Close()
+		if auth == nil || auth.publicTCP || auth.legacyProxy != enabled {
+			t.Fatalf("unexpected negotiated policy for %v", enabled)
+		}
+		if err := <-done; err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+func TestPublicTCPAuthenticatedAddressRequest(t *testing.T) {
+	a, b := net.Pipe()
+	defer a.Close()
+	defer b.Close()
+	auth := &sessionAuth{key: deriveAuthKey(testToken), publicTCP: true}
+	target, err := publicTCPTarget(443, netip.MustParseAddrPort("192.0.2.5:45555"), netip.MustParseAddrPort("198.51.100.2:443"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	result := make(chan error, 1)
+	go func() { result <- (&Config{}).writeTarget(a, auth, target) }()
+	offer, err := readHeaderAuth(b, auth)
+	if err != nil || offer.kind != kindPublicTCP || offer.addressBlock() != nil {
+		t.Fatalf("invalid public offer %d: %v", offer.kind, err)
+	}
+	// A reply authenticated for another stream cannot solicit either endpoint.
+	offer.endpoints[0] ^= 1
+	if err := writeHeaderAuth(b, offer.replyAuth(auth), streamTarget{kind: kindRequestIP, port: target.port}); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-result; !errors.Is(err, ErrUnsealedTarget) {
+		t.Fatalf("mismatched stream request: %v", err)
+	}
+}
+
+func BenchmarkPublicTCPNegotiation(b *testing.B) {
+	for _, tc := range []struct {
+		name            string
+		enabled, modern bool
+	}{{"v22-off", false, false}, {"v22-on", true, false}, {"v4-off", false, true}, {"v4-on", true, true}} {
+		b.Run(tc.name, func(b *testing.B) {
+			auth := &sessionAuth{key: deriveAuthKey(testToken), legacyProxy: !tc.modern && tc.enabled, publicTCP: tc.modern}
+			cfg := Config{SendRealClientIP: tc.enabled}
+			target, err := publicTCPTarget(8443, netip.MustParseAddrPort("[2001:db8::1]:12345"), netip.MustParseAddrPort("[2001:db8::2]:443"))
+			if err != nil {
+				b.Fatal(err)
+			}
+			if !tc.enabled {
+				target = streamTarget{kind: kindPublicRaw, port: target.port}
+			}
+			a, p := net.Pipe()
+			exit := make(chan error, 1)
+			go func() {
+				for {
+					_, err := cfg.readTarget(p, auth)
+					if err != nil {
+						exit <- err
+						return
+					}
+				}
+			}()
+			b.ReportAllocs()
+			for b.Loop() {
+				if err := cfg.writeTarget(a, auth, target); err != nil {
+					b.Fatal(err)
+				}
+			}
+			a.Close()
+			p.Close()
+			<-exit
+		})
+	}
+}
+
+func TestPublicTCPIncompatibleLegacyCarrierReturnsPromptly(t *testing.T) {
+	a, b := net.Pipe()
+	defer a.Close()
+	defer b.Close()
+	s := &server{cfg: &Config{Transport: "tcp"}, st: &Stats{}, ready: make(chan struct{})}
+	s.pool.push(pooledConn{c: a, auth: &sessionAuth{legacyProxy: true}})
+	ctx, cancel := context.WithTimeout(t.Context(), time.Second)
+	defer cancel()
+	// A public accept after opt-out must not send bare payload down a legacy
+	// carrier that authenticated with /proxy-v2.
+	_, err := s.stream(ctx, streamTarget{kind: kindPublicRaw, port: 80})
+	if !errors.Is(err, ErrUnsealedTarget) {
+		t.Fatalf("mismatched legacy carrier: %v", err)
+	}
+}

@@ -161,11 +161,11 @@ func dialAndHandshake(ctx context.Context, cfg *Config, guard *PeerGuard, runID 
 		return cfg.wrapStreamTLS(ctx, conn, false)
 	}
 
-	handshake := func(conn net.Conn, id [runIDLen]byte, legacy bool) (*sessionAuth, error) {
+	handshake := func(conn net.Conn, id [runIDLen]byte, magic string) (*sessionAuth, error) {
 		stop := context.AfterFunc(ctx, func() { abortCarrier(conn) })
 		var auth *sessionAuth
 		var err error
-		if legacy {
+		if magic == magicV2 {
 			err = clientHandshake(conn, cfg.Token, id)
 		} else {
 			var key [32]byte
@@ -174,7 +174,11 @@ func dialAndHandshake(ctx context.Context, cfg *Config, guard *PeerGuard, runID 
 			} else {
 				key = deriveAuthKey(cfg.Token)
 			}
-			auth, err = clientHandshakeV3(conn, key, cfg.authTransport(), id)
+			domain := cfg.authTransport()
+			if magic == magicV4 {
+				domain = publicTCPDomain(cfg.Transport)
+			}
+			auth, err = clientHandshakeSealed(conn, key, magic, domain, id)
 		}
 		stop()
 		if ctx.Err() != nil {
@@ -185,7 +189,7 @@ func dialAndHandshake(ctx context.Context, cfg *Config, guard *PeerGuard, runID 
 
 	var zero [runIDLen]byte
 	// Prefer legacy immediately only if we already fell back in this run and peer isn't strict/pinned.
-	if !cfg.StreamTLS && !cfg.SendRealClientIP && guard != nil && !guard.Strict() {
+	if !cfg.StreamTLS && !cfg.realClientIP() && guard != nil && !guard.Strict() {
 		if fb := guard.fallback.Load(); fb == 1 || fb == 2 {
 			conn, err := open()
 			if err != nil {
@@ -195,7 +199,7 @@ func dialAndHandshake(ctx context.Context, cfg *Config, guard *PeerGuard, runID 
 			if fb == 1 {
 				id = zero
 			}
-			if _, err := handshake(conn, id, true); err != nil {
+			if _, err := handshake(conn, id, magicV2); err != nil {
 				conn.Close()
 				return nil, nil, err
 			}
@@ -207,7 +211,22 @@ func dialAndHandshake(ctx context.Context, cfg *Config, guard *PeerGuard, runID 
 	if err != nil {
 		return nil, nil, err
 	}
-	auth, err := handshake(conn, runID, false)
+	magic := magicV4
+	if guard != nil && time.Now().Unix() < guard.v3RetryAt.Load() {
+		magic = magicV3
+	}
+	auth, err := handshake(conn, runID, magic)
+	if magic == magicV4 && ctx.Err() == nil && isExpectedPeerClose(err) {
+		conn.Close()
+		conn, err = open()
+		if err != nil {
+			return nil, nil, err
+		}
+		auth, err = handshake(conn, runID, magicV3)
+		if err == nil && guard != nil {
+			guard.v3RetryAt.Store(time.Now().Add(time.Minute).Unix())
+		}
+	}
 	if err == nil {
 		if guard != nil {
 			guard.Proved()
@@ -218,12 +237,12 @@ func dialAndHandshake(ctx context.Context, cfg *Config, guard *PeerGuard, runID 
 
 	// Graceful upgrade fallback to CT4\x02 / CT4\x01 only when peer is not strict/pinned
 	// and closed during the v3 handshake (typical of an older server).
-	if !cfg.StreamTLS && !cfg.SendRealClientIP && !guard.Strict() && ctx.Err() == nil && isExpectedPeerClose(err) {
+	if !cfg.StreamTLS && !cfg.realClientIP() && !guard.Strict() && ctx.Err() == nil && isExpectedPeerClose(err) {
 		c2, err2 := open()
 		if err2 != nil {
 			return nil, nil, err2
 		}
-		if _, err2 = handshake(c2, runID, true); err2 == nil {
+		if _, err2 = handshake(c2, runID, magicV2); err2 == nil {
 			if guard != nil {
 				if runID == zero {
 					guard.fallback.Store(1)
@@ -240,7 +259,7 @@ func dialAndHandshake(ctx context.Context, cfg *Config, guard *PeerGuard, runID 
 			if err3 != nil {
 				return nil, nil, err3
 			}
-			if _, err3 = handshake(c3, zero, true); err3 == nil {
+			if _, err3 = handshake(c3, zero, magicV2); err3 == nil {
 				if guard != nil {
 					guard.fallback.Store(1)
 				}
@@ -270,10 +289,10 @@ func (c *client) admitDirect(ctx context.Context, conn net.Conn, ip string) {
 	c.lastPeer.Store(time.Now().UnixNano())
 	if !Mux(c.cfg.Transport) {
 		c.st.Links.Add(1)
-		stop := context.AfterFunc(ctx, func() { conn.Close() })
+		stop := context.AfterFunc(ctx, func() { abortCarrier(conn) })
 		for {
 			_ = conn.SetReadDeadline(time.Now().Add(idleRead))
-			target, err := readHeaderAuth(conn, auth)
+			target, err := c.cfg.readTarget(conn, auth)
 			if err != nil {
 				conn.Close()
 				break
@@ -306,7 +325,7 @@ func (c *client) admitDirect(ctx context.Context, conn net.Conn, ip string) {
 		}
 		go func() {
 			_ = stream.SetReadDeadline(time.Now().Add(handshakeTimeout))
-			target, err := readHeaderAuth(stream, auth)
+			target, err := c.cfg.readTarget(stream, auth)
 			_ = stream.SetReadDeadline(time.Time{})
 			if err != nil {
 				stream.Close()
@@ -365,11 +384,11 @@ func (c *client) poolWorker(ctx context.Context, burst bool) {
 		}
 		c.idle.Add(1)
 		c.st.Links.Add(1)
-		stop := context.AfterFunc(ctx, func() { conn.Close() })
+		stop := context.AfterFunc(ctx, func() { abortCarrier(conn) })
 		handed := false
 		for {
 			_ = conn.SetReadDeadline(time.Now().Add(idleRead))
-			target, err := readHeaderAuth(conn, auth)
+			target, err := c.cfg.readTarget(conn, auth)
 			if err != nil {
 				conn.Close()
 				break
@@ -425,7 +444,7 @@ func (c *client) muxWorker(ctx context.Context) {
 			}
 			go func() {
 				_ = stream.SetReadDeadline(time.Now().Add(handshakeTimeout))
-				target, err := readHeaderAuth(stream, auth)
+				target, err := c.cfg.readTarget(stream, auth)
 				_ = stream.SetReadDeadline(time.Time{})
 				if err != nil {
 					stream.Close()
@@ -521,18 +540,14 @@ func (c *client) serve(ctx context.Context, st net.Conn, target streamTarget) {
 		return
 	}
 	switch kind {
-	case kindTCP, kindTCP4, kindTCP6:
-		if target.addressBlock() != nil && !c.cfg.SendRealClientIP {
-			st.Close()
-			return
-		}
+	case kindTCP, kindTCP4, kindTCP6, kindPublicRaw:
 		local, err := c.dialBackendTCP(ctx, port)
 		if err != nil {
 			c.logErr("backend tcp port %d unreachable: %v", port, err)
 			st.Close()
 			return
 		}
-		if target.addressBlock() != nil {
+		if target.addressBlock() != nil || kind == kindPublicRaw {
 			var buf [proxyPrefixSize + proxyMaxBlock]byte
 			header := target.proxyHeader(&buf)
 			_ = local.SetWriteDeadline(time.Now().Add(headerWriteTimeout))

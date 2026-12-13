@@ -3,6 +3,7 @@ package webpanel
 import (
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"ctunnel/pkg/catalog"
@@ -105,46 +106,69 @@ func TestOverviewReadsBackgroundHistoryWithoutSampling(t *testing.T) {
 }
 
 func TestOverviewSharesPendingPeerCheck(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		var cache peerStatusCache
+		configs := []catalog.TunnelConfig{{Name: "sample", Method: "xgre", Reverse: true}}
+		local := func() []tunnel.Status { return []tunnel.Status{{Service: "active", LinkUp: true, Method: "xgre"}} }
+		var calls atomic.Int32
+		allow := make(chan struct{})
+		check := func(_ []catalog.TunnelConfig, _ []tunnel.Status, record func(int, bool)) {
+			calls.Add(1)
+			<-allow
+			record(0, true)
+		}
+		replies := make(chan bool, 10)
+		for range cap(replies) {
+			go func() {
+				states := local()
+				cache.apply(configs, states, check)
+				replies <- states[0].Up()
+			}()
+		}
+		synctest.Wait()
+		if got := calls.Load(); got != 1 || len(replies) != 0 {
+			t.Errorf("pending verification: %d probes and %d early responses", got, len(replies))
+		}
+		close(allow)
+		for range cap(replies) {
+			if !<-replies {
+				t.Error("verified peer missing from first overview")
+			}
+		}
+		states := local()
+		cache.apply(configs, states, func(_ []catalog.TunnelConfig, _ []tunnel.Status, record func(int, bool)) { record(0, false) })
+		if states[0].Up() {
+			t.Fatal("overview reused an earlier positive after disconnect")
+		}
+	})
+}
+
+func BenchmarkOverviewPeerStatus(b *testing.B) {
 	var cache peerStatusCache
-	configs := []catalog.TunnelConfig{{Name: "sample", Method: "tcp", RemoteIP: "192.0.2.1"}}
-	local := func() []tunnel.Status { return []tunnel.Status{{Service: "active", LinkUp: true, Method: "tcp"}} }
-	var calls atomic.Int32
-	started, allow := make(chan struct{}), make(chan struct{})
-	check := func(_ []catalog.TunnelConfig, _ []tunnel.Status, record func(int, bool)) {
-		if calls.Add(1) == 1 {
-			close(started)
+	var configs []catalog.TunnelConfig
+	var local []tunnel.Status
+	for _, m := range catalog.Methods {
+		configs = append(configs, catalog.TunnelConfig{Name: m.Name, Method: m.Name})
+		local = append(local, tunnel.Status{Service: "active", LinkUp: true, Method: m.Name})
+	}
+	verify := func(tcs []catalog.TunnelConfig, _ []tunnel.Status, record func(int, bool)) {
+		for i := range tcs {
+			record(i, true)
 		}
-		<-allow
-		record(0, true)
 	}
-	states := local()
-	cache.apply(configs, states, check)
-	if states[0].LinkUp {
-		t.Fatal("unverified peer shown online")
-	}
-	<-started
-	for range 10 {
-		cache.apply(configs, local(), check)
-	}
-	close(allow)
-	for deadline := time.Now().Add(time.Second); ; {
-		states = local()
-		cache.apply(configs, states, check)
-		if states[0].LinkUp {
-			break
+	b.ReportAllocs()
+	b.ResetTimer()
+	b.RunParallel(func(pb *testing.PB) {
+		states := make([]tunnel.Status, len(local))
+		for pb.Next() {
+			copy(states, local)
+			cache.apply(configs, states, verify)
+			for i := range states {
+				if !states[i].Up() {
+					b.Errorf("lost verified state for %s", configs[i].Name)
+					return
+				}
+			}
 		}
-		if time.Now().After(deadline) {
-			t.Fatal("completed check not published")
-		}
-		time.Sleep(time.Millisecond)
-	}
-	if calls.Load() != 1 {
-		t.Fatalf("launched %d duplicate checks", calls.Load())
-	}
-	configs[0].RemoteIP = "192.0.2.2"
-	states = local()
-	cache.apply(configs, states, check)
-	if states[0].LinkUp {
-		t.Fatal("reconfigured peer reused an old verification")
-	}
+	})
 }

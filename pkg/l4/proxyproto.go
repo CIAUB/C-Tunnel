@@ -1,15 +1,25 @@
 package l4
 
 import (
+	"crypto/rand"
 	"encoding/binary"
 	"errors"
 	"net"
 	"net/netip"
+	"strings"
+	"time"
 )
 
+func publicTCPDomain(transport string) string {
+	return strings.TrimSuffix(transport, "/proxy-v2") + "/public-tcp-v1"
+}
+
 const (
-	kindTCP4 = 4 // public TCP forward with authenticated IPv4 socket endpoints
-	kindTCP6 = 5 // public TCP forward with authenticated IPv6 socket endpoints
+	kindPublicTCP = 6
+	kindRequestIP = 7
+	kindPublicRaw = 8 // public ingress declined address disclosure
+	kindTCP4      = 4 // public TCP forward with authenticated IPv4 socket endpoints
+	kindTCP6      = 5 // public TCP forward with authenticated IPv6 socket endpoints
 
 	proxySignature  = "\r\n\r\n\x00\r\nQUIT\n"
 	proxyPrefixSize = 16
@@ -58,6 +68,12 @@ func publicTCPTarget(port int, source, destination netip.AddrPort) (streamTarget
 func (t *streamTarget) proxyHeader(buf *[proxyPrefixSize + proxyMaxBlock]byte) []byte {
 	block := t.addressBlock()
 	copy(buf[:], proxySignature)
+	if t.kind == kindPublicRaw {
+		// LOCAL / UNSPEC: a PROXY-aware backend consumes this trusted prefix
+		// before application data, even if that data resembles another header.
+		buf[12], buf[13], buf[14], buf[15] = 0x20, 0, 0, 0
+		return buf[:proxyPrefixSize]
+	}
 	buf[12], buf[13] = 0x21, 0x11 // v2 PROXY, INET STREAM
 	if t.kind == kindTCP6 {
 		buf[13] = 0x21 // INET6 STREAM
@@ -68,22 +84,142 @@ func (t *streamTarget) proxyHeader(buf *[proxyPrefixSize + proxyMaxBlock]byte) [
 }
 
 func (c *Config) forwardTarget(user net.Conn, port int) (streamTarget, error) {
-	if c.SendRealClientIP {
-		src, srcOK := user.RemoteAddr().(*net.TCPAddr)
-		dst, dstOK := user.LocalAddr().(*net.TCPAddr)
-		if !srcOK || !dstOK {
-			return streamTarget{}, errors.New("expected an accepted TCP connection")
-		}
-		return publicTCPTarget(port, src.AddrPort(), dst.AddrPort())
+	if !c.realClientIP() {
+		return streamTarget{kind: kindPublicRaw, port: port}, nil
 	}
-	return streamTarget{kind: kindTCP, port: port}, nil
+	src, srcOK := user.RemoteAddr().(*net.TCPAddr)
+	dst, dstOK := user.LocalAddr().(*net.TCPAddr)
+	if !srcOK || !dstOK {
+		return streamTarget{}, errors.New("expected an accepted TCP connection")
+	}
+	return publicTCPTarget(port, src.AddrPort(), dst.AddrPort())
 }
 
-// Bind opt-in to the peer proof so a mismatched or older peer cannot
-// accidentally relay an application-supplied first record as a PROXY header.
+func (c *Config) realClientIP() bool {
+	if c.RealClientIPEnabled != nil {
+		return c.RealClientIPEnabled()
+	}
+	return c.SendRealClientIP
+}
+
+// CT4v3 peers bind opt-in to their handshake proof.
 func (c *Config) authTransport() string {
-	if c.SendRealClientIP {
+	if c.realClientIP() {
 		return c.Transport + "/proxy-v2"
 	}
 	return c.Transport
+}
+
+// A new public TCP stream starts with an authenticated offer containing a fresh
+// challenge. Bind the backend's choice and endpoints to this particular offer.
+// An observer cannot solicit client addresses by changing a plaintext flag.
+func (t *streamTarget) wireBlock() []byte {
+	if t.kind == kindPublicTCP {
+		return t.endpoints[:16]
+	}
+	return t.addressBlock()
+}
+
+func (t *streamTarget) replyAuth(auth *sessionAuth) *sessionAuth {
+	reply := &sessionAuth{}
+	auth.sumInto(reply.key[:], publicStreamDomain, t.wireBlock(), partTerminator)
+	return reply
+}
+
+func (c *Config) writeTarget(st net.Conn, auth *sessionAuth, target streamTarget) error {
+	if target.kind == kindPublicRaw {
+		if auth == nil || !auth.publicTCP {
+			if auth != nil && auth.legacyProxy {
+				return ErrUnsealedTarget
+			}
+			target.kind = kindTCP
+		}
+		return writeHeaderAuth(st, auth, target)
+	}
+	if target.addressBlock() == nil {
+		return writeHeaderAuth(st, auth, target)
+	}
+	if auth == nil || !auth.publicTCP {
+		if auth == nil || !auth.legacyProxy {
+			return ErrUnsealedTarget
+		}
+		return writeHeaderAuth(st, auth, target)
+	}
+	offer := streamTarget{kind: kindPublicTCP, port: target.port}
+	if _, err := rand.Read(offer.wireBlock()); err != nil {
+		return err
+	}
+	if err := writeHeaderAuth(st, auth, offer); err != nil {
+		return err
+	}
+	sub := offer.replyAuth(auth)
+	reply, err := readHeaderAuth(st, sub)
+	if err != nil {
+		return err
+	}
+	if reply.port != target.port {
+		return ErrUnsealedTarget
+	}
+	switch reply.kind {
+	case kindTCP:
+		return nil
+	case kindRequestIP:
+		return writeHeaderAuth(st, sub, target)
+	default:
+		return ErrUnsealedTarget
+	}
+}
+
+func (c *Config) readTarget(st net.Conn, auth *sessionAuth) (streamTarget, error) {
+	target, err := readHeaderAuth(st, auth)
+	if err != nil {
+		return streamTarget{}, err
+	}
+	if target.kind == kindPublicRaw {
+		if auth == nil || !auth.publicTCP {
+			return streamTarget{}, ErrUnsealedTarget
+		}
+		if !c.realClientIP() {
+			target.kind = kindTCP
+		}
+		return target, nil
+	}
+	if target.kind != kindPublicTCP {
+		if target.addressBlock() != nil {
+			if auth == nil || !auth.legacyProxy {
+				return streamTarget{}, ErrUnsealedTarget
+			}
+			if !c.realClientIP() {
+				target.kind = kindTCP
+			}
+		} else if target.kind == kindTCP && (auth == nil || !auth.publicTCP && !auth.legacyProxy) && c.realClientIP() {
+			// A pre-upgrade carrier cannot distinguish public streams from local ones.
+			return streamTarget{}, ErrUnsealedTarget
+		}
+		return target, nil
+	}
+	if auth == nil || !auth.publicTCP {
+		return streamTarget{}, ErrUnsealedTarget
+	}
+	_ = st.SetDeadline(time.Now().Add(headerWriteTimeout))
+	defer st.SetDeadline(time.Time{})
+	sub := target.replyAuth(auth)
+	reply := streamTarget{kind: kindTCP, port: target.port}
+	if c.realClientIP() {
+		reply.kind = kindRequestIP
+	}
+	if err := writeHeaderAuth(st, sub, reply); err != nil {
+		return streamTarget{}, err
+	}
+	if reply.kind == kindTCP {
+		return reply, nil
+	}
+	endpoints, err := readHeaderAuth(st, sub)
+	if err != nil {
+		return streamTarget{}, err
+	}
+	if endpoints.addressBlock() == nil || endpoints.port != target.port {
+		return streamTarget{}, ErrUnsealedTarget
+	}
+	return endpoints, nil
 }

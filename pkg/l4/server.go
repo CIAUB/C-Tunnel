@@ -672,9 +672,9 @@ func (s *server) stream(ctx context.Context, target streamTarget) (net.Conn, err
 		wait := s.ready
 		s.mu.Unlock()
 		if c, auth := s.take(); c != nil {
-			_ = c.SetWriteDeadline(time.Now().Add(headerWriteTimeout))
-			err := writeHeaderAuth(c, auth, target)
-			_ = c.SetWriteDeadline(time.Time{})
+			_ = c.SetDeadline(time.Now().Add(headerWriteTimeout))
+			err := s.cfg.writeTarget(c, auth, target)
+			_ = c.SetDeadline(time.Time{})
 			if err == nil {
 				if target.kind == kindUDP {
 					return quicDatagramFlow(c, true)
@@ -682,6 +682,18 @@ func (s *server) stream(ctx context.Context, target streamTarget) (net.Conn, err
 				return s.cfg.frameMuxTCP(c, target.kind), nil
 			}
 			c.Close()
+			// Opening another stream on the same legacy mux cannot change
+			// its authenticated policy. Fail this stream without spinning.
+			if errors.Is(err, ErrUnsealedTarget) {
+				return nil, err
+			}
+			select {
+			case <-ctx.Done():
+				return nil, ctx.Err()
+			case <-deadline.C:
+				return nil, err
+			default:
+			}
 			continue
 		}
 		if retry == nil && s.cfg.Transport == catalog.MethodQUICDatagram {

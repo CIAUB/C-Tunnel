@@ -8,7 +8,7 @@ on:
       tag:
         description: Existing release tag to rebuild
         required: true
-        default: v2.2.0
+        default: v2.2.1
         type: string
 
 permissions:
@@ -23,7 +23,11 @@ env:
 
 jobs:
   release:
-    if: github.event_name != 'workflow_dispatch' || github.ref == 'refs/heads/main'
+    # The v2.2.1 staging release uses locally verified assets.
+    if: >-
+      (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') ||
+      (github.event_name == 'push' &&
+       (github.repository != 'CIAUB/C-Tunnel-staging' || github.ref_name != 'v2.2.1'))
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4

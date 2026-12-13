@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"syscall"
 	"time"
 
@@ -32,6 +33,17 @@ func runL4Context(ctx context.Context, cfg config) error {
 	carrier, err := l4Config(cfg, dir)
 	if err != nil {
 		return err
+	}
+	if cfg.envPath != "" {
+		var enabled atomic.Bool
+		enabled.Store(cfg.sendRealClientIP)
+		stop, err := serveRealIPReload(cfg, &enabled)
+		if err != nil {
+			log.Printf("real client IP live updates unavailable: %v", err)
+		} else {
+			defer stop()
+			carrier.RealClientIPEnabled = enabled.Load
+		}
 	}
 	carrier.OnReady = func() { markReady(cfg) }
 	st := &l4.Stats{}

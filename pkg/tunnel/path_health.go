@@ -47,16 +47,35 @@ func MeasureFailover(tc catalog.TunnelConfig) PingResult {
 		rtt, jit := statsFloat(samples)
 		return PingResult{OK: verified > 0, RTTMs: rtt, JitterMs: jit, LossPct: float64(3-verified) * 100 / 3, Probe: "l4-stream"}
 	}
-	if !IsConcreteIP(eff.TunRemote4) {
-		return PingResult{LossPct: 100}
+	return measurePeerPath(eff)
+}
+
+func measurePeerPath(tc catalog.TunnelConfig) PingResult {
+	failed := PingResult{LossPct: 100}
+	path, ok := peerPingPath(tc)
+	if !ok {
+		return failed
 	}
-	// First try a challenge/response over the data plane. ICMP-only peers can
-	// still be measured on their own interface if the echo service is unavailable.
-	rtt, jit, loss, ok := probeTCPEcho(net.JoinHostPort(eff.TunRemote4, strconv.Itoa(agentBenchPort)), 3, time.Second)
-	if ok {
-		return PingResult{OK: true, RTTMs: rtt, JitterMs: jit, LossPct: loss, Probe: "tunnel-echo"}
+	source := net.ParseIP(path.source)
+	matches := source != nil && (source.IsGlobalUnicast() || source.IsLinkLocalUnicast()) && path.routeMatches(tc)
+	if path.multiLane && !matches {
+		return failed
 	}
-	return pingDevice(eff.TunRemote4, Dev(tc.Name))
+	if matches {
+		dialer := net.Dialer{LocalAddr: &net.TCPAddr{IP: source}, Timeout: time.Second}
+		rtt, jit, loss, ok := probeTCPEchoFrom(dialer, net.JoinHostPort(path.target, strconv.Itoa(agentBenchPort)), 3, time.Second)
+		if ok && path.routeMatches(tc) {
+			return PingResult{OK: true, RTTMs: rtt, JitterMs: jit, LossPct: loss, Probe: "tunnel-echo"}
+		}
+	}
+	if path.multiLane && !path.routeMatches(tc) {
+		return failed
+	}
+	result := pingResult([]string{path.family, "-n", "-I", path.bind, "-c", "3", "-i", "0.2", "-w", "2", "-q", path.target})
+	if result.OK && path.multiLane && !path.routeMatches(tc) {
+		return failed
+	}
+	return result
 }
 
 // EngineReadyDir contains the systemd invocation that opened the sockets and
