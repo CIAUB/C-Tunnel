@@ -346,10 +346,7 @@ func ResolvePanelURL(storeDir string, cfg Config) (string, bool) {
 	}
 	dom := strings.TrimSpace(pc.Domain)
 	if dom != "" && strings.TrimSpace(pc.CertFile) != "" {
-		host := dom
-		if port != 443 {
-			host = net.JoinHostPort(dom, strconv.Itoa(port))
-		}
+		host := panelURLAuthority(dom, port, 443)
 		return "https://" + host + bp + "/", true
 	}
 	// Default HTTP panel URL: domain -> first concrete tunnel LocalIP -> server IP.
@@ -371,11 +368,17 @@ func ResolvePanelURL(storeDir string, cfg Config) (string, bool) {
 	if host == "" {
 		return "", false
 	}
-	hostPort := host
-	if port != 80 {
-		hostPort = net.JoinHostPort(host, strconv.Itoa(port))
+	return "http://" + panelURLAuthority(host, port, 80) + bp + "/", false
+}
+
+func panelURLAuthority(host string, port, defaultPort int) string {
+	if port != defaultPort {
+		return net.JoinHostPort(host, strconv.Itoa(port))
 	}
-	return "http://" + hostPort + bp + "/", false
+	if ip := net.ParseIP(host); ip != nil && ip.To4() == nil {
+		return "[" + host + "]"
+	}
+	return host
 }
 
 // MaskedToken shows enough of the token to recognise it, never all of it.

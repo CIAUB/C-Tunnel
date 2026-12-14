@@ -20,11 +20,11 @@ import (
 func TestTunnelIPsReadsLocalTunnelAddresses(t *testing.T) {
 	Dir = t.TempDir()
 	state := `{"tunnels":[{"name":"kh-1","tun_local4":"10.77.1.2"},{"name":"kh-2","tun_local4":" 10.77.2.2 "},` +
-		`{"name":"bad","tun_local4":"nope"},{"name":"lo","tun_local4":"127.0.0.1"},{"name":"none"}]}`
+		`{"name":"bad","tun_local4":"nope"},{"name":"lo","tun_local4":"127.0.0.1"},{"name":"none"},{"method":"ip6ip6","tun_local4":"10.77.3.1","carrier_local6":"fd00::1"},{"method":"tcp","tun_local4":"10.77.4.1"}]}`
 	if err := os.WriteFile(filepath.Join(Dir, "state.json"), []byte(state), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if got, want := tunnelIPs(), []string{"10.77.1.2", "10.77.2.2"}; !reflect.DeepEqual(got, want) {
+	if got, want := tunnelIPs(), []string{"10.77.1.2", "10.77.2.2", "fd00::1"}; !reflect.DeepEqual(got, want) {
 		t.Fatalf("tunnelIPs = %v, want %v", got, want)
 	}
 	Dir = t.TempDir()

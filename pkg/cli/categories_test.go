@@ -143,3 +143,19 @@ func TestGamingCategoriesAndFilters(t *testing.T) {
 		t.Fatalf("gmr=%d gmd=%d", len(gotRev), len(gotDir))
 	}
 }
+
+func TestTunnelEndpointHintAddressFamilies(t *testing.T) {
+	for _, row := range []struct {
+		tunnel catalog.TunnelConfig
+		want   string
+	}{
+		{catalog.TunnelConfig{RemoteIP: "192.0.2.10", Port: 24001}, "192.0.2.10:24001"},
+		{catalog.TunnelConfig{RemoteIP: "2001:db8::10", Port: 24001}, "[2001:db8::10]:24001"},
+		{catalog.TunnelConfig{Method: "sit", TunLocal4: "10.77.1.1", CarrierLocal6: "fd77:1::1"}, "fd77:1::1"},
+		{catalog.TunnelConfig{Method: "ip6ip6", TunLocal4: "10.77.1.1", CarrierLocal6: "fd77:1::1"}, "fd77:1::1"},
+	} {
+		if got := tunnelEndpointHint(row.tunnel); got != row.want {
+			t.Errorf("endpoint %q, want %q", got, row.want)
+		}
+	}
+}

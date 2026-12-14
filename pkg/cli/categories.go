@@ -2,7 +2,9 @@ package cli
 
 import (
 	"fmt"
+	"net"
 	"sort"
+	"strconv"
 	"strings"
 
 	"ctunnel/pkg/catalog"
@@ -277,15 +279,15 @@ func tunnelEndpointHint(t catalog.TunnelConfig) string {
 	}
 	if t.RemoteIP != "" && t.RemoteIP != "0.0.0.0" && t.RemoteIP != "::" {
 		if t.Port > 0 {
-			return fmt.Sprintf("%s:%d", t.RemoteIP, t.Port)
+			return net.JoinHostPort(t.RemoteIP, strconv.Itoa(t.Port))
 		}
 		return t.RemoteIP
 	}
 	if t.Port > 0 {
 		return fmt.Sprintf("listen :%d", t.Port)
 	}
-	if t.TunLocal4 != "" {
-		return t.TunLocal4
+	if local, _ := t.InnerIPs(); local != "" {
+		return local
 	}
 	return "-"
 }

@@ -214,9 +214,6 @@ func Normalize(tc *catalog.TunnelConfig, others []catalog.TunnelConfig) error {
 	if tc.Index < 1 || tc.Index > MaxIndex {
 		return fmt.Errorf("index must be 1-%d", MaxIndex)
 	}
-	if err := checkIP("this server IP", tc.LocalIP, m.IPv6Underlay); err != nil {
-		return err
-	}
 	if tc.NoInterface && !m.SupportsNoInterface() {
 		tc.NoInterface = false
 	}
@@ -265,25 +262,33 @@ func Normalize(tc *catalog.TunnelConfig, others []catalog.TunnelConfig) error {
 	} else if tc.Carrier && (m.Crypt() || m.Name == "wireguard" || m.L4() || m.IPv6Underlay || tc.Profile == catalog.ProfileEco || tc.Profile == catalog.ProfileAuto) {
 		tc.Carrier = false
 	}
+	local := net.ParseIP(tc.LocalIP)
+	ipv6 := m.IPv6Underlay || (local != nil && local.To4() == nil && (m.SupportsIPv6Endpoint() || (m.SupportsFRP && (tc.Reverse || tc.Carrier))))
+	if err := checkIP("this server IP", tc.LocalIP, ipv6); err != nil {
+		return err
+	}
 	if err := normalizeStreamTLS(tc); err != nil {
 		return err
 	}
 	if tc.Reverse && m.IPv6Underlay {
-		return fmt.Errorf("%s needs an IPv6 path; REVERSE mode works with the IPv4 methods (gre, ipip, xgre, stealth-tcp...)", m.Name)
+		return fmt.Errorf("%s supports Direct mode only; choose a reverse-capable method for this peer", m.Name)
 	}
 	if IsPassivePeer(*tc) && strings.TrimSpace(tc.RemoteIP) == "" {
-		if m.IPv6Underlay {
+		if ipv6 {
 			tc.RemoteIP = "::"
 		} else {
 			tc.RemoteIP = "0.0.0.0"
 		}
 	}
-	if err := checkIP("remote server IP", tc.RemoteIP, m.IPv6Underlay); err != nil {
+	if err := checkIP("remote server IP", tc.RemoteIP, ipv6); err != nil {
 		return err
 	}
 
+	// Use the same family spelling in storage, engine sockets and iproute2.
+	tc.LocalIP = local.String()
+	tc.RemoteIP = net.ParseIP(tc.RemoteIP).String()
 	if tc.PathCount() > 1 {
-		if err := normalizePaths(tc, m.IPv6Underlay); err != nil {
+		if err := normalizePaths(tc, ipv6); err != nil {
 			return err
 		}
 	}

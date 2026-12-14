@@ -1,6 +1,7 @@
 package webpanel
 
 import (
+	"encoding/json"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -121,5 +122,47 @@ func TestDefaultLocalIPPrefersPublicForL4BehindNAT(t *testing.T) {
 	gotDirectL3 := defaultLocalIP(catalog.TunnelConfig{Role: "iran", Method: "gre"})
 	if gotDirectL3 != loc {
 		t.Fatalf("defaultLocalIP(direct gre) = %q, want local %q", gotDirectL3, loc)
+	}
+}
+
+func TestFormAddressFamily(t *testing.T) {
+	for _, tc := range []struct {
+		ip, family string
+		wantError  bool
+	}{
+		{"2001:db8::10", "6", false},
+		{"192.0.2.10", "4", false},
+		{"2001:db8::10", "", false},
+		{"2001:db8::10", "4", true},
+		{"192.0.2.10", "6", true},
+		{"192.0.2.10", "other", true},
+	} {
+		cfg := catalog.TunnelConfig{LocalIP: tc.ip}
+		if err := setFormLocalIP(&cfg, tc.family); (err != nil) != tc.wantError {
+			t.Errorf("IP %q family %q: error %v, want error %t", tc.ip, tc.family, err, tc.wantError)
+		}
+	}
+}
+
+func TestMTURecommendationUsesOuterIPFamily(t *testing.T) {
+	var server Server
+	estimate := func(local string) (mtu, floor int) {
+		t.Helper()
+		req := httptest.NewRequest(http.MethodGet, "/api/mtu?method=gre&local_ip="+local, nil)
+		rec := httptest.NewRecorder()
+		server.handleMTU(rec, req)
+		var body struct {
+			MTU   int `json:"tunnel_mtu"`
+			Floor int `json:"floor"`
+		}
+		if err := json.Unmarshal(rec.Body.Bytes(), &body); rec.Code != http.StatusOK || err != nil {
+			t.Fatalf("MTU response %d: %s (%v)", rec.Code, rec.Body.String(), err)
+		}
+		return body.MTU, body.Floor
+	}
+	ipv4, floor4 := estimate("192.0.2.10")
+	ipv6, floor6 := estimate("2001:db8::10")
+	if ipv4-ipv6 != 20 || floor4 != 576 || floor6 != floor4 {
+		t.Fatalf("IPv4 MTU/floor = %d/%d, IPv6 = %d/%d; want 20-byte difference and unchanged floor", ipv4, floor4, ipv6, floor6)
 	}
 }

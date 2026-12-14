@@ -357,8 +357,19 @@ func selfSignedCert(sni string) (tls.Certificate, error) {
 	return tls.Certificate{Certificate: [][]byte{der}, PrivateKey: key}, nil
 }
 
+func deriveKCPKey(token string) []byte {
+	return pbkdf2.Key([]byte(token), []byte("ctunnel-l4-kcp-v1"), 4096, 32, sha256.New)
+}
+
 func kcpBlock(token string) (kcp.BlockCrypt, error) {
-	return kcp.NewAESBlockCrypt(pbkdf2.Key([]byte(token), []byte("ctunnel-l4-kcp-v1"), 4096, 32, sha256.New))
+	return kcp.NewAESBlockCrypt(deriveKCPKey(token))
+}
+
+func (cfg *Config) dialKCPBlock() (kcp.BlockCrypt, error) {
+	if cfg.Transport == "udp" && cfg.udpDialKey != nil {
+		return kcp.NewAESBlockCrypt(cfg.udpDialKey)
+	}
+	return kcpBlock(cfg.Token)
 }
 
 const (
@@ -656,7 +667,7 @@ func dialUDPKCP(cfg *Config, addr string, block kcp.BlockCrypt) (*kcp.UDPSession
 }
 
 func dialKCP(cfg *Config, addr string) (net.Conn, error) {
-	block, err := kcpBlock(cfg.Token)
+	block, err := cfg.dialKCPBlock()
 	if err != nil {
 		return nil, err
 	}

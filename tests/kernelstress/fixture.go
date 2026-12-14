@@ -15,8 +15,10 @@ import (
 )
 
 func prepare(directory string) {
+	family := os.Getenv("CT_MATRIX_UNDERLAY")
+	ipv6Only := family == "6"
 	for _, m := range catalog.Methods {
-		if m.L4() {
+		if m.L4() || (family == "4" && m.IPv6Underlay) {
 			continue
 		}
 		modes := []string{"direct"}
@@ -43,6 +45,10 @@ func prepare(directory string) {
 		}
 		for _, variant := range modes {
 			mode, option, _ := strings.Cut(variant, "-")
+			ipv6Carrier := m.SupportsFRP && (mode == "carrier" || mode == "reverse")
+			if ipv6Only && !m.SupportsIPv6Endpoint() && !ipv6Carrier {
+				continue
+			}
 			row := m.Name + "_" + variant
 			listener := "kharej"
 			if mode == "reverse" {
@@ -57,7 +63,7 @@ func prepare(directory string) {
 				}
 			}
 			a, b := "192.0.2.1", "192.0.2.2"
-			if m.IPv6Underlay {
+			if m.IPv6Underlay || ipv6Only {
 				a, b = "2001:db8::1", "2001:db8::2"
 			}
 			for i, role := range []string{"iran", "kharej"} {

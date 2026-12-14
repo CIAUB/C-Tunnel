@@ -24,6 +24,36 @@ os.makedirs('/run/netns')
 
 def ns(role, *args):
     return ['ip', 'netns', 'exec', role, *map(str, args)]
+def outer_protocol(key):
+    method, variant = key.split('_', 1)
+    if variant in ('fou', 'udp'):
+        return 17
+    if method in ('6to4', 'ipip', 'gre', 'xgre', 'xgre-ip') and variant.startswith(('reverse', 'carrier')):
+        return 6
+    if method in ('stealth-tcp', 'stealth-ws', 'faketcp'):
+        return 6
+    if method == 'icmp':
+        return 1
+    if method in ('6to4', '6to4-gre', 'sit', 'ip6ip6'):
+        return 41
+    if method in ('ipip', 'ipip6'):
+        return 4
+    if method in ('gre', 'ip6gre', 'gretap', 'ip6gretap', 'xgre', 'xgre-ip', 'eoip', 'ecmp-lanes'):
+        return 47
+    if method == 'xfrm-ipsec':
+        return 50
+    if method == 'etherip':
+        return 97
+    if method == 'l2tpv3':
+        return 115
+    if method in ('wireguard', 'fou-gre', 'gue-ipip', 'bareudp', 'vxlan', 'geneve',
+                  'quic-v1', 'srtp-direct', 'wg-stealth', 'rudp-fec', 'dnscrypt-udp',
+                  'ntp-direct', 'openvpn-dco', 'stun-turn', 'gtp-u', 'esp-udp',
+                  'game-udp', 'game-fec', 'game-dup', 'game-dtls'):
+        return 17
+    raise ValueError(f'no expected outer IP protocol for {key}')
+
+
 rows = (w / 'kernel-configs.tsv').read_text().splitlines()
 rows.sort(key=lambda r: (not r.startswith('xgre_reverse\t'), not r.startswith('xgre_')))
 unknown = set(sys.argv[1:]) - {row.split('\t', 1)[0] for row in rows}
@@ -40,12 +70,21 @@ for row in rows:
         for role in roles:
             run(['ip', 'netns', 'add', role])
         run(['ip', 'link', 'add', 'name', 'veth-a', 'type', 'veth', 'peer', 'name', 'veth-b'])
+        family = os.getenv('CT_MATRIX_UNDERLAY', '')
+        ipv6_only = family == '6'
         for i, (role, dev) in enumerate(zip(roles, ['veth-a', 'veth-b']), 1):
             run(['ip', 'link', 'set', dev, 'netns', role])
             run(ns(role, 'sysctl', '-qw', 'net.ipv6.conf.default.accept_dad=0', 'net.ipv6.conf.all.accept_dad=0'))
-            for cmd in [['link', 'set', 'lo', 'up'], ['link', 'set', dev, 'up'], ['addr', 'add', f'192.0.2.{i}/24', 'dev', dev], ['-6', 'addr', 'add', f'2001:db8::{i}/64', 'dev', dev, 'nodad']]:
+            addresses = []
+            if family != '4':
+                addresses.append(['-6', 'addr', 'add', f'2001:db8::{i}/64', 'dev', dev, 'nodad'])
+            if not ipv6_only:
+                addresses.append(['addr', 'add', f'192.0.2.{i}/24', 'dev', dev])
+            for cmd in [['link', 'set', 'lo', 'up'], ['link', 'set', dev, 'up'], *addresses]:
                 run(['ip', '-n', role, *cmd])
         for role in roles:
+            if ipv6_only and run(['ip', '-n', role, '-4', '-o', 'addr', 'show', 'dev', 'veth-a' if role == 'iran' else 'veth-b']).strip():
+                raise RuntimeError('unexpected IPv4 underlay address')
             folder = w / 'kc' / key / role
             run(ns(role, 'env', 'CT_DIR=' + str(folder), 'bash', repo / 'scripts/ctunnel-kernel.sh', 'up', role))
             if engine == 'true':
@@ -68,6 +107,13 @@ for row in rows:
         if ping.returncode:
             diag = sp.run(ns('iran', 'ping', '-n', '-c', '1', '-W', '1', dst), capture_output=True, text=True)
             raise RuntimeError('data path ping failed: ' + diag.stdout.strip() + '; ' + run(['ip', '-n', 'iran', 'route', 'get', dst]) + '; ' + run(ns('kharej', 'ss', '-nt')))
+        capture = None
+        if family in ('4', '6'):
+            protocol = outer_protocol(key)
+            capture = sp.Popen(ns('iran', sys.executable, here / 'underlay.py', family, protocol), stdout=sp.PIPE, stderr=sp.STDOUT, text=True)
+            children.append(capture)
+            if not select.select([capture.stdout], [], [], 10)[0] or capture.stdout.readline().strip() != 'ready':
+                raise RuntimeError('underlay observation did not start')
         client = sp.Popen(ns('iran', sys.executable, here / 'traffic.py', 'client', dst), stdout=sp.PIPE, stderr=sp.PIPE, text=True)
         children.append(client)
         checks = {}
@@ -79,7 +125,13 @@ for row in rows:
             raise RuntimeError(err)
         measurements = json.loads(out)
         failure |= measurements['errors'] != 0 or not all(checks.values())
-        print(json.dumps({'mode': key, **measurements, 'peer_checks': checks}), flush=True)
+        if capture:
+            output, _ = capture.communicate(timeout=65)
+            observed = json.loads(output)
+            if len(observed) != 2 or any(protocol not in seen for seen in observed.values()):
+                raise RuntimeError(f'expected outer IP protocol {protocol} in both directions, observed {observed}')
+            measurements['outer_ipv6_next_headers' if ipv6_only else 'outer_ipv4_protocols'] = observed
+        print(json.dumps({'mode': key, 'ipv6_only_underlay': ipv6_only, **measurements, 'peer_checks': checks}), flush=True)
         if key == 'xgre_reverse' and os.getenv('CT_MATRIX_BROWSER') == '1':
             with open(w / 'kernel-browser.log', 'w') as log:
                 result = sp.run(ns('iran', w / 'matrix-browser.test', '-test.v', '-test.run', '^TestBrowserXGREPeerTransitions$'), cwd=repo / 'pkg/webpanel', env={**os.environ, 'CTUNNEL_BROWSER_XGRE': '1', 'CTUNNEL_BROWSER_XGRE_LIVE': '1'}, stdout=log, stderr=sp.STDOUT, timeout=300)

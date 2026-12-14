@@ -64,16 +64,17 @@ func ProbeAlive(tc catalog.TunnelConfig) bool {
 	}
 
 	// L3 / L2 tunnel: wake up idle carrier / ARP / WireGuard endpoint first.
-	if eff.TunRemote4 != "" {
-		wakeTunnel(eff.TunRemote4)
-		if _, _, _, ok := probeTCPEcho(net.JoinHostPort(eff.TunRemote4, strconv.Itoa(agentBenchPort)), 2, 1500*time.Millisecond); ok {
+	_, target := eff.InnerIPs()
+	if target != "" {
+		wakeTunnel(target)
+		if _, _, _, ok := probeTCPEcho(net.JoinHostPort(target, strconv.Itoa(agentBenchPort)), 2, 1500*time.Millisecond); ok {
 			return true
 		}
-		if res := pingIP(eff.TunRemote4, false, 3, 1500*time.Millisecond); res.OK {
+		if _, ok := pingTarget(target, 1500*time.Millisecond); ok {
 			return true
 		}
 	}
-	if eff.CarrierRemote6 != "" {
+	if eff.CarrierRemote6 != "" && eff.CarrierRemote6 != target {
 		if res := pingIP(eff.CarrierRemote6, true, 3, 1500*time.Millisecond); res.OK {
 			return true
 		}
@@ -120,14 +121,17 @@ func measurePingFor(eff catalog.TunnelConfig) PingResult {
 		}
 		return PingResult{LossPct: 100}
 	}
-	if res, ok := pingTarget(eff.TunRemote4, 1000*time.Millisecond); ok {
+	_, target := eff.InnerIPs()
+	if res, ok := pingTarget(target, 1000*time.Millisecond); ok {
 		return res
 	}
-	if res, ok := pingTarget(eff.CarrierRemote6, 1000*time.Millisecond); ok {
-		return res
+	if eff.CarrierRemote6 != target {
+		if res, ok := pingTarget(eff.CarrierRemote6, 1000*time.Millisecond); ok {
+			return res
+		}
 	}
-	if eff.TunRemote4 != "" {
-		if rtt, jit, loss, ok := probeTCPEcho(net.JoinHostPort(eff.TunRemote4, strconv.Itoa(agentBenchPort)), 3, 1000*time.Millisecond); ok {
+	if target != "" {
+		if rtt, jit, loss, ok := probeTCPEcho(net.JoinHostPort(target, strconv.Itoa(agentBenchPort)), 3, 1000*time.Millisecond); ok {
 			return PingResult{OK: true, RTTMs: rtt, JitterMs: jit, LossPct: loss, Probe: "tunnel-echo"}
 		}
 	}
@@ -156,7 +160,7 @@ func readL4PeerIP(name string) string {
 }
 
 func wakeTunnel(ip string) {
-	c, err := net.DialTimeout("udp4", net.JoinHostPort(ip, strconv.Itoa(agentBenchPort)), 200*time.Millisecond)
+	c, err := net.DialTimeout("udp", net.JoinHostPort(ip, strconv.Itoa(agentBenchPort)), 200*time.Millisecond)
 	if err == nil {
 		_, _ = c.Write([]byte{0})
 		_ = c.Close()

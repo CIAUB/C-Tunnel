@@ -207,6 +207,34 @@ func Local4() string {
 	return ""
 }
 
+// Local6List lists usable interface IPv6 addresses for binding tunnels.
+func Local6List() []string {
+	out := []string{}
+	ifaces, _ := net.Interfaces()
+	seen := map[string]bool{}
+	for _, ifc := range ifaces {
+		if !UsableForTunnels(ifc) {
+			continue
+		}
+		addrs, _ := ifc.Addrs()
+		for _, addr := range addrs {
+			if ipnet, ok := addr.(*net.IPNet); ok && ipnet.IP.To4() == nil && ipnet.IP.IsGlobalUnicast() && !seen[ipnet.IP.String()] {
+				seen[ipnet.IP.String()] = true
+				out = append(out, ipnet.IP.String())
+			}
+		}
+	}
+	return out
+}
+
+// Local6 returns a usable address for binding an IPv6 tunnel.
+func Local6() string {
+	if list := Local6List(); len(list) > 0 {
+		return list[0]
+	}
+	return ""
+}
+
 var client6 = &http.Client{
 	Transport: &http.Transport{
 		Proxy: nil,

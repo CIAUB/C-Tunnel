@@ -29,6 +29,8 @@ type Notifier struct {
 	StoreDir string
 	Now      func() time.Time
 	Alive    func(tc catalog.TunnelConfig) bool
+	// LocalUp distinguishes a running local tunnel from a verified peer.
+	LocalUp func(tc catalog.TunnelConfig) bool
 	// Probe sends a real active test payload through tc before declaring an
 	// idle tunnel disconnected. When nil, Alive is called a second time.
 	Probe func(tc catalog.TunnelConfig) bool
@@ -595,11 +597,26 @@ func (n *Notifier) method(tc catalog.TunnelConfig) string {
 	return tc.Method
 }
 
-func (n *Notifier) state(lang string, tc catalog.TunnelConfig) (icon, word string) {
+func (n *Notifier) peerState(tc catalog.TunnelConfig) string {
 	switch {
 	case n.Alive(tc):
-		return "🟢", tr(lang, "st.up")
+		return "up"
+	case n.LocalUp != nil && n.LocalUp(tc):
+		return "awaiting"
 	case !n.Enabled(tc):
+		return "paused"
+	default:
+		return "down"
+	}
+}
+
+func (n *Notifier) state(lang string, tc catalog.TunnelConfig) (icon, word string) {
+	switch n.peerState(tc) {
+	case "up":
+		return "🟢", tr(lang, "st.up")
+	case "awaiting":
+		return "🟡", tr(lang, "st.awaiting")
+	case "paused":
 		return "⏸", tr(lang, "st.stopped")
 	default:
 		return "🔴", tr(lang, "st.down")

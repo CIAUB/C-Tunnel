@@ -11,6 +11,7 @@ import (
 	"net/netip"
 	"strconv"
 	"testing"
+	"testing/synctest"
 	"time"
 )
 
@@ -319,4 +320,119 @@ func TestPublicTCPIncompatibleLegacyCarrierReturnsPromptly(t *testing.T) {
 	if !errors.Is(err, ErrUnsealedTarget) {
 		t.Fatalf("mismatched legacy carrier: %v", err)
 	}
+}
+
+func TestPublicTargetNegotiationDeadline(t *testing.T) {
+	target, err := publicTCPTarget(443, netip.MustParseAddrPort("192.0.2.1:1111"), netip.MustParseAddrPort("192.0.2.2:443"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		name        string
+		delay       time.Duration
+		ready       bool
+		wantSuccess bool
+		wantElapsed time.Duration
+	}{
+		{"delayed-reply", 6 * time.Second, true, true, 6 * time.Second},
+		{"unresponsive-peer", 0, true, false, handshakeTimeout},
+		{"empty-pool", 0, false, false, streamWait},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				cfg := &Config{Transport: "udp", SendRealClientIP: true}
+				s := &server{cfg: cfg, st: &Stats{}, ready: make(chan struct{})}
+				if tc.ready {
+					local, remote := net.Pipe()
+					defer remote.Close()
+					auth := &sessionAuth{key: deriveAuthKey(testToken), publicTCP: true}
+					s.pool.push(pooledConn{c: local, auth: auth})
+					if tc.wantSuccess {
+						done := make(chan struct{})
+						defer func() { remote.Close(); <-done }()
+						go func() {
+							defer close(done)
+							// The carrier is already available. Only the authenticated
+							// peer response is delayed, as on a congested carrier.
+							got, err := cfg.readTarget(&slowWriteConn{Conn: remote, delay: tc.delay}, auth)
+							if err != nil || got != target {
+								t.Errorf("peer received target %+v, err %v", got, err)
+								return
+							}
+							_, _ = remote.Write([]byte("banner"))
+						}()
+					}
+				}
+				started := time.Now()
+				st, err := s.stream(t.Context(), target)
+				if elapsed := time.Since(started); elapsed != tc.wantElapsed {
+					t.Errorf("setup took %v, want %v", elapsed, tc.wantElapsed)
+				}
+				if !tc.wantSuccess {
+					if err == nil {
+						st.Close()
+						t.Fatal("stalled stream opened")
+					}
+					return
+				}
+				if err != nil {
+					t.Fatal(err)
+				}
+				defer st.Close()
+				var banner [6]byte
+				if _, err := io.ReadFull(st, banner[:]); err != nil || string(banner[:]) != "banner" {
+					t.Fatalf("server-first banner %q, %v", banner, err)
+				}
+			})
+		})
+	}
+}
+
+func TestPublicTargetPeerRestartDuringNegotiation(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		cfg := &Config{Transport: "udp", Token: testToken, SendRealClientIP: true, Logf: t.Logf}
+		s := &server{cfg: cfg, ready: make(chan struct{}), st: &Stats{}}
+		connect := func(run byte) (net.Conn, *sessionAuth) {
+			local, remote := net.Pipe()
+			s.pending.take("test")
+			done := make(chan struct{})
+			go func() { defer close(done); s.admit(t.Context(), local, "test") }()
+			auth, err := clientHandshakeSealed(remote, deriveAuthKey(testToken), magicV4, publicTCPDomain(cfg.Transport), [runIDLen]byte{run})
+			if err != nil {
+				t.Fatal(err)
+			}
+			<-done
+			return remote, auth
+		}
+		old, oldAuth := connect(1)
+		defer old.Close()
+		target, err := publicTCPTarget(443, netip.MustParseAddrPort("192.0.2.1:1111"), netip.MustParseAddrPort("192.0.2.2:443"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		result := make(chan error, 1)
+		go func() {
+			st, err := s.stream(t.Context(), target)
+			if err == nil {
+				st.Close()
+			}
+			result <- err
+		}()
+		if _, err := readHeaderAuth(old, oldAuth); err != nil {
+			t.Fatal(err)
+		}
+		// A lost UDP peer leaves a silent carrier after the offer is sent.
+		// The new peer proves a different process identity during setup.
+		fresh, auth := connect(2)
+		defer fresh.Close()
+		peerDone := make(chan struct{})
+		go func() { defer close(peerDone); _, _ = cfg.readTarget(fresh, auth) }()
+		started := time.Now()
+		err = <-result
+		fresh.Close()
+		<-peerDone
+		if err != nil || time.Since(started) != 0 {
+			t.Fatalf("setup after authenticated restart took %v: %v", time.Since(started), err)
+		}
+	})
 }

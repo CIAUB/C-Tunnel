@@ -167,7 +167,7 @@ func Import(st *catalog.Store, tc *catalog.TunnelConfig) error {
 func ImportForApply(st *catalog.Store, tc *catalog.TunnelConfig) (bool, error) {
 	tc.Name = SanitizeName(MirrorName(tc.Name, tc.Role))
 	if strings.TrimSpace(tc.LocalIP) == "" || tc.LocalIP == "0.0.0.0" || tc.LocalIP == "::" {
-		if ip := detectLocalIP(tc.Method); ip != "" {
+		if ip := detectLocalIP(*tc); ip != "" {
 			tc.LocalIP = ip
 		}
 	}
@@ -226,10 +226,15 @@ func ImportForApply(st *catalog.Store, tc *catalog.TunnelConfig) (bool, error) {
 	return false, Save(st, tc)
 }
 
-func detectLocalIP(method string) string {
+func detectLocalIP(tc catalog.TunnelConfig) string {
 	netw, target := "udp4", "8.8.8.8:80"
-	if m, ok := catalog.LookupMethod(method); ok && m.IPv6Underlay {
+	m, _ := catalog.LookupMethod(tc.Method)
+	peer := net.ParseIP(tc.RemoteIP)
+	if m.IPv6Underlay || tc.LocalIP == "::" || (peer != nil && peer.To4() == nil) {
 		netw, target = "udp6", "[2001:4860:4860::8888]:80"
+	}
+	if peer != nil && !peer.IsUnspecified() {
+		target = net.JoinHostPort(peer.String(), "80")
 	}
 	c, err := net.DialTimeout(netw, target, 600*time.Millisecond)
 	if err != nil {

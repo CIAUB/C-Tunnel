@@ -13,13 +13,17 @@ import (
 // RouterOS, EtherIP uses proto 97. Each engine filters by remote IP (and tunnel ID for
 // EoIP), so several bridges can run on one server.
 func runRawBridge(cfg config) error {
-	proto, hlen := "ip4:47", eoip.HeaderLen
+	family := "ip4"
+	if local := net.ParseIP(cfg.localIP); local != nil && local.To4() == nil {
+		family = "ip6"
+	}
+	proto, hlen := family+":47", eoip.HeaderLen
 	if cfg.kind == "etherip" {
-		proto, hlen = "ip4:97", eoip.EtherIPHeaderLen
+		proto, hlen = family+":97", eoip.EtherIPHeaderLen
 	}
 	remote := net.ParseIP(cfg.remoteIP)
-	if remote == nil || remote.To4() == nil {
-		return fmt.Errorf("REMOTE_IP %q must be IPv4", cfg.remoteIP)
+	if remote == nil || (remote.To4() == nil) != (family == "ip6") {
+		return fmt.Errorf("REMOTE_IP %q must match the local address family", cfg.remoteIP)
 	}
 	pc, err := net.ListenPacket(proto, cfg.path.LocalHost())
 	if err != nil {

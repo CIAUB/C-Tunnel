@@ -1415,6 +1415,7 @@ button.ov-message:hover{text-decoration:underline;text-underline-offset:3px}
         </div>
       </div>
     </div>
+    <div><label for="f-address-family">IP address family</label><select id="f-address-family"><option value="4">IPv4</option><option value="6">IPv6</option></select></div>
     <p id="kharej-hint" class="hint" hidden>Fill in what the Iran server shows for this tunnel: its IP, method, port and secret. Or close this and use Add from link.</p>
     <div class="proto-picker" role="group" aria-label="Protocol selection">
       <div class="proto-cur">
@@ -1429,7 +1430,7 @@ button.ov-message:hover{text-decoration:underline;text-underline-offset:3px}
       <select id="f-method" class="sr" aria-label="Method"></select>
     </div>
     <div class="grid2">
-      <div><label for="f-remote" id="f-remote-l">Remote server IP</label><input id="f-remote" class="num" required></div>
+      <div><label for="f-remote" id="f-remote-l">Remote server IP</label><input id="f-remote" dir="ltr" class="num" required></div>
       <div><label for="f-index">Subnet / Tunnel Index (1-250)</label><input id="f-index" type="number" min="1" max="250" placeholder="auto (next free)"></div>
     </div>
     <div id="l4-wrap" class="grid2" hidden>
@@ -1523,7 +1524,7 @@ button.ov-message:hover{text-decoration:underline;text-underline-offset:3px}
       <div class="stack" id="adv-stack">
         <div class="grid2">
           <div><label for="f-name">Name (max 10)</label><input id="f-name" maxlength="10" placeholder="ir-&lt;port&gt;" pattern="[a-z0-9][a-z0-9\-]*"></div>
-          <div><label for="f-local">This server IP</label><input id="f-local" class="num"><div class="ip-choices" id="f-ips"></div></div>
+          <div><label for="f-local">This server IP</label><input id="f-local" dir="ltr" class="num"><div class="ip-choices" id="f-ips"></div></div>
         </div>
         <div class="grid2">
           <div><label for="f-local-alts">Alternate local IPs</label><input id="f-local-alts" dir="ltr" class="num" aria-describedby="f-path-hint"></div>
@@ -2713,7 +2714,14 @@ function updateTunnel(c, t) {
     c.peerPort = peerPort;
     const concrete = peerIP && peerIP !== "0.0.0.0" && peerIP !== "::";
     c.peer.replaceChildren(concrete ? copyButton(peerIP, "ip") : "any (dials in)");
-    if (peerPort) c.peer.append(" :", copyButton(String(peerPort), "port"));
+    if (peerPort) {
+      if (concrete && peerIP.includes(":")) {
+        c.peer.prepend("[");
+        c.peer.append("]:", copyButton(String(peerPort), "port"));
+      } else {
+        c.peer.append(concrete ? ":" : " :", copyButton(String(peerPort), "port"));
+      }
+    }
   }
   if (c.peerBtn) {
     const lbl = t.role === "kharej" ? "Iran IP" : "Kharej IP";
@@ -3713,6 +3721,7 @@ function renderProtoPicker() {
   for (const m of methods) {
     const isEditingThisLegacy = m.Legacy && editingLegacyMethod === m.Name;
     if (m.Legacy && !isEditingThisLegacy) continue;
+    if (!matchesFormAddressFamily(m)) continue;
     if (rev && !isEditingThisLegacy) {
       if (m.IPv6Underlay) continue;
       if (!isL4(m.Name) && !isCryptMethod(m) && !supportsFRP(m)) continue;
@@ -3761,6 +3770,14 @@ if ($("proto-search")) {
   });
 }
 
+function matchesFormAddressFamily(method) {
+  if (!method) return false;
+  const reverse = $("f-reverse").value === "1";
+  const carrier = tunnelProfile === "turbo" || tunnelProfile === "hyper";
+  return $("f-address-family").value === "6"
+    ? !!(method.IPv6Underlay || method.SupportsIPv6Endpoint || (supportsFRP(method) && (reverse || carrier)))
+    : !method.IPv6Underlay;
+}
 function syncForm() {
   const l4 = isL4($("f-method").value);
   $("f-reverse").disabled = false;
@@ -3770,7 +3787,7 @@ function syncForm() {
     const mm = methods.find(x => x.Name === o.value);
     const keepLegacy = !!(mm && mm.Legacy && editingLegacyMethod === mm.Name);
     const disallowRev = rev && !keepLegacy && mm && (mm.IPv6Underlay || (!isL4(mm.Name) && !isCryptMethod(mm) && !supportsFRP(mm)));
-    o.hidden = o.disabled = (!!(mm && mm.Legacy) && !keepLegacy) || disallowRev;
+    o.hidden = o.disabled = (!!(mm && mm.Legacy) && !keepLegacy) || disallowRev || !matchesFormAddressFamily(mm);
   }
   if ($("f-method").selectedOptions[0] && $("f-method").selectedOptions[0].disabled) {
     const first = Array.from($("f-method").options).find(o => !o.disabled);
@@ -3795,7 +3812,7 @@ function syncForm() {
     const mm = methods.find(x => x.Name === o.value);
     const incompatibleTLS = (quic && !supportsStreamTLS(mm, rev, carrierOn)) ||
       (o.value === "quic-datagram" && ($("f-stream-tls").disabled || !$("f-stream-tls").checked));
-    o.hidden = o.disabled = !!o.value && (o.value === method || !!(mm && mm.Legacy) || incompatibleTLS ||
+    o.hidden = o.disabled = !!o.value && (o.value === method || !!(mm && mm.Legacy) || incompatibleTLS || !matchesFormAddressFamily(mm) ||
       (rev && !!(mm && (mm.IPv6Underlay || (!isL4(mm.Name) && !isCryptMethod(mm) && !supportsFRP(mm))))) || isL4(o.value) !== l4);
   }
   if ($("f-backup").selectedOptions[0] && $("f-backup").selectedOptions[0].disabled) $("f-backup").value = "";
@@ -3829,8 +3846,9 @@ function syncForm() {
   $("lanes-wrap").hidden = !(m && m.SupportsLanes);
   $("tid-wrap").hidden = !(m && ["eoip", "l2tpv3"].includes(m.Name));
   if ($("prof-hint")) $("prof-hint").textContent = profileHintText(m, rev, l4, tunnelProfile);
-  if (m) $("f-remote").placeholder = revIran ? "Optional in reverse mode (Kharej dials in)" : passiveKharej ? "Optional (Iran dials in)" : (m.IPv6Underlay ? "IPv6 address" : "203.0.113.10");
+  if (m) $("f-remote").placeholder = revIran ? "Optional in reverse mode (Kharej dials in)" : passiveKharej ? "Optional (Iran dials in)" : ($("f-address-family").value === "6" ? "2001:db8::10" : "203.0.113.10");
   renderProtoPicker();
+  renderHostIPs();
 }
 function supportsNoInterface(name) {
   return ["stealth-tcp", "stealth-ws", "game-dtls", "game-udp", "game-fec", "game-dup", "wg-stealth", "rudp-fec"].includes(name);
@@ -3859,6 +3877,7 @@ $("f-stream-tls").onchange = syncForm;
 $("f-fec-mode").onchange = syncForm;
 $("f-role").onchange = syncForm;
 $("f-method").onchange = syncForm;
+$("f-address-family").onchange = () => { protoFamFilter = "all"; syncForm(); };
 $("f-reverse").onchange = syncForm;
 $("f-backup").onchange = syncForm;
 $("f-port").oninput = syncForm;
@@ -3915,6 +3934,7 @@ function openCreate(t) {
   form.querySelector('[type="submit"]').textContent = t ? "Save and restart" : "Create and start";
   if (t) {
     const mm = methods.find(x => x.Name === t.method);
+    $("f-address-family").value = (t.local_ip || "").includes(":") || mm?.IPv6Underlay ? "6" : "4";
     if (mm && mm.Legacy) editingLegacyMethod = mm.Name;
     $("f-role").value = t.role; $("f-reverse").value = t.reverse ? "1" : "0"; $("f-method").value = t.method;
     tunnelProfile = (t.profile === "auto" || t.profile === "turbo" || t.profile === "hyper") ? t.profile : (t.carrier && !t.reverse ? "turbo" : "eco");
@@ -4095,7 +4115,7 @@ $("create-form").addEventListener("submit", async e => {
   const noIface = supportsNoInterface(method) && !!($("f-noiface") && $("f-noiface").checked);
   const carrierOn = !rev && !l4 && !noIface && m && supportsFRP(m) && (tunnelProfile === "turbo" || tunnelProfile === "hyper");
   const body = {
-    role: $("f-role").value, method, reverse: rev,
+    role: $("f-role").value, method, reverse: rev, address_family: $("f-address-family").value,
     carrier: carrierOn,
     direct_l4: !rev && l4,
     no_interface: noIface,
@@ -5187,11 +5207,14 @@ function deployFromRow(r) {
   openCreate(null);
   $("f-role").value = $("t-role").value || "iran";
   $("f-reverse").value = rev ? "1" : "0";
+  const linkVal = $("t-link").value.trim();
+  const hostMatch = /^ctunnel-test:\/\/(?:\[([^\]]+)\]|([^:/?#]+))/i.exec(linkVal);
+  if (hostMatch) {
+    $("f-remote").value = hostMatch[1] || hostMatch[2];
+    $("f-address-family").value = hostMatch[1] ? "6" : "4";
+  }
   $("f-method").value = base;
   setProfile((!rev && !l4 && (r.method || "").startsWith("turbo+")) ? "turbo" : "eco");
-  const linkVal = $("t-link").value.trim();
-  const hostMatch = /^ctunnel-test:\/\/([^:/?#]+)/i.exec(linkVal);
-  if (hostMatch && hostMatch[1]) $("f-remote").value = hostMatch[1];
   $("f-local").value = $("t-local").value.trim();
   $("f-token").value = $("t-secret").value.trim();
   $("f-ports").value = $("t-forwards").value.trim();
@@ -5745,10 +5768,7 @@ function scheduleSponsorFallback() {
 sponsorMotion.addEventListener("change", syncSponsor);
 
 /* ---------- this server's addresses ---------- */
-// The public IPv4 and the addresses on this server are both offered; the user
-// picks the one a tunnel should use. Nothing is filled in silently: a field left
-// empty lets the server choose, the public address when it is on this server,
-// else the local one.
+// Offer the addresses that match each form. When left empty, the server chooses.
 let hostIPs = null, hostIPRequest = null;
 async function loadHostIPs() {
   if (hostIPs || hostIPRequest) return;
@@ -5773,7 +5793,10 @@ function renderHostIPs() {
   for (const [boxId, inputId] of [["f-ips", "f-local"], ["t-ips", "t-local"]]) {
     const box = $(boxId); if (!box) continue;
     box.replaceChildren();
-    for (const [label, ip, hint] of options) {
+    const choices = boxId === "f-ips" && $("f-address-family").value === "6"
+      ? (hostIPs.local6 || []).map(ip => ["Local", ip, "An IPv6 address on this server"])
+      : options;
+    for (const [label, ip, hint] of choices) {
       const b = document.createElement("button"); b.type = "button"; b.className = "btn";
       b.textContent = label + ": " + ip; b.title = hint;
       b.onclick = () => { $(inputId).value = ip; };

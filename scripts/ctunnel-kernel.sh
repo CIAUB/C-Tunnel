@@ -52,16 +52,20 @@ key_args() {
     if [[ "${GRE_KEY}" -gt 0 ]]; then echo "key $(( GRE_KEY + $1 ))"; fi
 }
 
-# FOU / GUE wrapping for kernel IPv4 tunnels when PORT > 0.
+# FOU listeners belong to one outer address family.
+fou_socket() {
+    if [[ "${LOCAL_IP}" == *:* ]]; then ip -6 fou "$@"; else ip fou "$@"; fi
+}
 fou_args() {
     local ipproto="$1"
     [[ "${PORT}" -gt 0 ]] || return 0
     modload fou
+    [[ "${LOCAL_IP}" != *:* ]] || modload fou6
     if [[ "${ipproto}" == "gue" ]]; then
-        ip fou add port "${PORT}" gue 2>/dev/null || true
+        fou_socket add port "${PORT}" gue 2>/dev/null || true
         echo "encap gue encap-sport auto encap-dport ${PORT}"
     else
-        ip fou add port "${PORT}" ipproto "${ipproto}" 2>/dev/null || true
+        fou_socket add port "${PORT}" ipproto "${ipproto}" 2>/dev/null || true
         echo "encap fou encap-sport auto encap-dport ${PORT}"
     fi
 }
@@ -89,6 +93,15 @@ fw_comment() { echo "ctunnel:${NAME}"; }
 fw_clear() {
     local table rule tag failed=0
     tag="$(fw_comment)"
+    if type -P ip6tables >/dev/null 2>&1; then
+        while read -r rule; do
+            [[ -n "${rule}" ]] || continue
+            rule="${rule//\"/}"
+            # shellcheck disable=SC2086
+            ip6tables -w 10 -t filter ${rule/#-A /-D } 2>/dev/null || failed=1
+        done < <(ip6tables -w 10 -t filter -S INPUT 2>/dev/null | grep -E -- "--comment \"?${tag}\"?( |$)" || true)
+    fi
+    [[ "${failed}" -eq 0 ]] || die "failed to remove IPv6 firewall rules for ${NAME}"
     type -P iptables >/dev/null 2>&1 || return 0
     for table in raw filter nat mangle; do
         while read -r rule; do
@@ -167,9 +180,10 @@ tune_dev() {
 # receives them. A VPS card often has one queue, so every tunnel packet lands on
 # one CPU. RPS on that card spreads them; a card with its own RPS mask is left alone.
 tune_underlay() {
-    local mask="$1" u q
-    [[ "${mask}" == "1" || "${REMOTE_IP}" == *:* || "${REMOTE_IP}" == "0.0.0.0" ]] && return 0
-    u="$(ip -4 route get "${REMOTE_IP}" 2>/dev/null | sed -n 's/.* dev \([^ ]*\).*/\1/p' | head -n1 || true)"
+    local mask="$1" u q family=-4
+    [[ "${mask}" == "1" || "${REMOTE_IP}" == "::" || "${REMOTE_IP}" == "0.0.0.0" ]] && return 0
+    [[ "${REMOTE_IP}" != *:* ]] || family=-6
+    u="$(ip "${family}" route get "${REMOTE_IP}" 2>/dev/null | sed -n 's/.* dev \([^ ]*\).*/\1/p' | head -n1 || true)"
     [[ -n "${u}" && -d /sys/class/net/"${u}"/queues ]] || return 0
     for q in /sys/class/net/"${u}"/queues/rx-*/rps_cpus; do
         if [[ -w "${q}" ]] && [[ "$(tr -d '0,\n' < "${q}")" == "" ]]; then echo "${mask}" > "${q}" 2>/dev/null || true; fi
@@ -179,6 +193,8 @@ tune_underlay() {
 addr4() { ip addr add "${TUN_LOCAL4}" peer "${TUN_REMOTE4}/32" dev "$1"; }
 
 ipsec_up() {
+    local prefix=32
+    [[ "${LOCAL_IP}" != *:* ]] || prefix=128
     local reqid_out="${IPSEC_SPI_OUT}" reqid_in="${IPSEC_SPI_IN}"
     ipsec_down
     ip xfrm state add src "${LOCAL_IP}" dst "${REMOTE_IP}" proto esp spi "${IPSEC_SPI_OUT}" reqid "${reqid_out}" \
@@ -186,16 +202,18 @@ ipsec_up() {
     ip xfrm state add src "${REMOTE_IP}" dst "${LOCAL_IP}" proto esp spi "${IPSEC_SPI_IN}" reqid "${reqid_in}" \
         mode transport aead 'rfc4106(gcm(aes))' "${IPSEC_KEY_IN}" 128 replay-window 1024
     # Only GRE between the two servers is encrypted; SSH and everything else stay untouched.
-    ip xfrm policy add src "${LOCAL_IP}/32" dst "${REMOTE_IP}/32" proto gre dir out \
+    ip xfrm policy add src "${LOCAL_IP}/${prefix}" dst "${REMOTE_IP}/${prefix}" proto gre dir out \
         tmpl src "${LOCAL_IP}" dst "${REMOTE_IP}" proto esp reqid "${reqid_out}" mode transport
-    ip xfrm policy add src "${REMOTE_IP}/32" dst "${LOCAL_IP}/32" proto gre dir in \
+    ip xfrm policy add src "${REMOTE_IP}/${prefix}" dst "${LOCAL_IP}/${prefix}" proto gre dir in \
         tmpl src "${REMOTE_IP}" dst "${LOCAL_IP}" proto esp reqid "${reqid_in}" mode transport
 }
 
 ipsec_down() {
     [[ -n "${IPSEC_SPI_OUT:-}" ]] || return 0
-    ip xfrm policy delete src "${LOCAL_IP}/32" dst "${REMOTE_IP}/32" proto gre dir out 2>/dev/null || true
-    ip xfrm policy delete src "${REMOTE_IP}/32" dst "${LOCAL_IP}/32" proto gre dir in 2>/dev/null || true
+    local prefix=32
+    [[ "${LOCAL_IP}" != *:* ]] || prefix=128
+    ip xfrm policy delete src "${LOCAL_IP}/${prefix}" dst "${REMOTE_IP}/${prefix}" proto gre dir out 2>/dev/null || true
+    ip xfrm policy delete src "${REMOTE_IP}/${prefix}" dst "${LOCAL_IP}/${prefix}" proto gre dir in 2>/dev/null || true
     ip xfrm state delete src "${LOCAL_IP}" dst "${REMOTE_IP}" proto esp spi "${IPSEC_SPI_OUT}" 2>/dev/null || true
     ip xfrm state delete src "${REMOTE_IP}" dst "${LOCAL_IP}" proto esp spi "${IPSEC_SPI_IN}" 2>/dev/null || true
 }
@@ -211,7 +229,7 @@ links_down() {
     done
     ip link del "${DEV}-6" 2>/dev/null || true
     if [[ "${PORT:-0}" -gt 0 ]] && uses_fou; then
-        ip fou del port "${PORT}" 2>/dev/null || true
+        fou_socket del port "${PORT}" 2>/dev/null || true
     fi
     ip route del "${TUN_REMOTE4:-0.0.0.0}/32" proto 77 2>/dev/null || true
     if [[ "${KIND}" == "l2tpv3" ]]; then
@@ -224,7 +242,10 @@ links_down() {
 gre_up() {
     local ktype="$1" fou="" i d nexthops=() extra=()
     [[ "${ktype}" == "gre" || "${ktype}" == "gretap" ]] && fou="$(fou_args 47)"
-    if [[ "${KIND}" == "xgre" ]]; then
+    if [[ "${LOCAL_IP}" == *:* ]]; then
+        case "${ktype}" in gre) ktype=ip6gre ;; gretap) ktype=ip6gretap ;; esac
+        extra=(encaplimit none)
+    elif [[ "${KIND}" == "xgre" ]]; then
         extra=(ignore-df nopmtudisc)
     fi
     for ((i = 0; i < LANES; i++)); do
@@ -248,15 +269,17 @@ gre_up() {
 }
 
 xgre_ip_up() {
-    local fou="" i xd d nexthops=() x_local="172.30.${INDEX}.1" x_remote="172.30.${INDEX}.2"
+    local ktype=gre extra=(ignore-df nopmtudisc)
+    if [[ "${LOCAL_IP}" == *:* ]]; then ktype=ip6gre; extra=(encaplimit none); fi
+    local fou="" i xd nexthops=() x_local="172.30.${INDEX}.1" x_remote="172.30.${INDEX}.2"
     [[ "${ROLE}" == "kharej" ]] && { x_local="172.30.${INDEX}.2"; x_remote="172.30.${INDEX}.1"; }
     fou="$(fou_args 47)"
     for ((i = 0; i < LANES; i++)); do
         xd="${DEV}-x"
         [[ "${i}" -gt 0 ]] && xd="${DEV}-x.${i}"
         # shellcheck disable=SC2046,SC2086
-        ip link add name "${xd}" type gre local "${LOCAL_IP}" remote "${REMOTE_IP}" ttl 255 ignore-df nopmtudisc $(key_args "${i}") ${fou} ||
-            ip link add name "${xd}" type gre local "${LOCAL_IP}" remote "${REMOTE_IP}" ttl 255 $(key_args "${i}") ${fou}
+        ip link add name "${xd}" type "${ktype}" local "${LOCAL_IP}" remote "${REMOTE_IP}" ttl 255 "${extra[@]}" $(key_args "${i}") ${fou} ||
+            ip link add name "${xd}" type "${ktype}" local "${LOCAL_IP}" remote "${REMOTE_IP}" ttl 255 $(key_args "${i}") ${fou}
         ip link set dev "${xd}" mtu $(( MTU + 20 )) txqueuelen "$(profile_txq)" up
         if [[ "${LANES}" -gt 1 ]]; then
             ip addr add "${x_local}/32" dev "${xd}"
@@ -334,10 +357,19 @@ cmd_up() {
         ipip|gue-ipip)
             if [[ "${KIND}" == "gue-ipip" ]]; then fou="$(fou_args gue)"; else fou="$(fou_args 4)"; fi
             # shellcheck disable=SC2086
-            ip link add name "${DEV}" type ipip local "${LOCAL_IP}" remote "${REMOTE_IP}" ttl 255 ${fou}
+            if [[ "${LOCAL_IP}" == *:* ]]; then
+                ip link add name "${DEV}" type ip6tnl mode ipip6 local "${LOCAL_IP}" remote "${REMOTE_IP}" hoplimit 255 encaplimit none ${fou}
+            else
+                ip link add name "${DEV}" type ipip local "${LOCAL_IP}" remote "${REMOTE_IP}" ttl 255 ${fou}
+            fi
             tune_dev "${DEV}"; addr4 "${DEV}"
             ;;
-        gre|xgre|fou-gre|ecmp-lanes|xfrm-ipsec) gre_up gre ;;
+        xfrm-ipsec)
+            # Install transport policies before the GRE interface can carry packets.
+            ipsec_up
+            gre_up gre
+            ;;
+        gre|xgre|fou-gre|ecmp-lanes) gre_up gre ;;
         xgre-ip) xgre_ip_up ;;
         gretap) gre_up gretap ;;
         ip6gre) gre_up ip6gre ;;
@@ -362,16 +394,18 @@ cmd_up() {
             tune_dev "${DEV}"; addr4 "${DEV}"
             # bareudp has no peer of its own: the route to the far tunnel address
             # names the outer destination (lightweight tunnel encap).
+            local outer=ip limit=ttl firewall=iptables prefix=32
+            if [[ "${LOCAL_IP}" == *:* ]]; then outer=ip6; limit=hoplimit; firewall=ip6tables; prefix=128; fi
             ip route replace "${TUN_REMOTE4}/32" dev "${DEV}" proto 77 src "${TUN_LOCAL4}" \
-                encap ip id 0 dst "${REMOTE_IP}" src "${LOCAL_IP}" ttl 64
+                encap "${outer}" id 0 dst "${REMOTE_IP}" src "${LOCAL_IP}" "${limit}" 64
             # Unlike GRE, bareudp takes UDP from any address and hands what is inside
             # to the stack. Only the peer may feed it, or anyone could inject packets.
-            if type -P iptables >/dev/null 2>&1; then
-                iptables -w -I INPUT -p udp --dport "${PORT}" ! -s "${REMOTE_IP}/32" \
+            if type -P "${firewall}" >/dev/null 2>&1; then
+                command "${firewall}" -w 10 -I INPUT -p udp --dport "${PORT}" ! -s "${REMOTE_IP}/${prefix}" \
                     -m comment --comment "$(fw_comment)" -j DROP ||
                     die "failed to restrict bareudp port ${PORT} to ${REMOTE_IP}"
             else
-                log "iptables not found: bareudp port ${PORT} accepts packets from any address"
+                log "${firewall} not found: bareudp port ${PORT} accepts packets from any address"
             fi
             ;;
         geneve)
@@ -400,7 +434,9 @@ cmd_up() {
             printf '%s\n' "${WG_PRIVATE}" > "${keyfile}"
             local endpoint_args=()
             if [[ "${REVERSE}" != "1" || "${ROLE}" != "iran" ]]; then
-                endpoint_args=(endpoint "${REMOTE_IP}:${PORT}" persistent-keepalive 15)
+                local endpoint="${REMOTE_IP}:${PORT}"
+                if [[ "${REMOTE_IP}" == *:* ]]; then endpoint="[${REMOTE_IP}]:${PORT}"; fi
+                endpoint_args=(endpoint "${endpoint}" persistent-keepalive 15)
             fi
             if ! wg set "${DEV}" listen-port "${PORT}" private-key "${keyfile}" \
                 peer "${WG_PEER_PUBLIC}" allowed-ips 0.0.0.0/0 "${endpoint_args[@]}"; then
@@ -420,7 +456,6 @@ cmd_up() {
             ;;
         *) die "unknown KIND ${KIND}" ;;
     esac
-    [[ "${KIND}" == "xfrm-ipsec" ]] && ipsec_up
     fw_apply
     if [[ "${REVERSE}" == "1" && "${ROLE}" == "kharej" && -n "${TUN_REMOTE4:-}" ]]; then
         (ping -c 3 -W 1 -I "${DEV}" "${TUN_REMOTE4}" >/dev/null 2>&1 || true) &

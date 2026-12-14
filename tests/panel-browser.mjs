@@ -92,9 +92,11 @@ function hostRates() {
  return { rx_rate: sample(7864320, 0), tx_rate: sample(4194304, 2) };
 }
 const overview = () => ({ csrf_token: 'fixture-csrf', version: displayVersion, panel: config(), methods: [
- { Name: 'gre', Title: 'Kernel GRE', Family: 'L3-Direct', IPv6Underlay: false },
+ { Name: 'gre', Title: 'Kernel GRE', Family: 'L3-Direct', IPv6Underlay: false, SupportsIPv6Endpoint: true },
  { Name: 'dtls-1.3', Title: 'Encrypted UDP', Family: 'UDP-Crypt', IPv6Underlay: false },
- { Name: 'tcp', Title: 'TCP', Family: 'Reverse-L4', SupportsFRP: false },
+ { Name: 'tcp', Title: 'TCP', Family: 'Reverse-L4', SupportsFRP: false, SupportsIPv6Endpoint: true },
+ { Name: 'ip6gre', Title: 'IPv6 GRE', Family: 'L3-Direct', IPv6Underlay: true, SupportsIPv6Endpoint: true },
+ { Name: '6to4', Title: '6to4', Family: 'L3-Direct', SupportsFRP: true },
  { Name: 'wss', Title: 'WSS', Family: 'Reverse-L4', SupportsFRP: false },
  { Name: 'quic-datagram', Title: 'QUIC DATAGRAM', Family: 'Reverse-L4', SupportsFRP: false },
  { Name: 'faketcp', Title: 'FakeTCP', Family: 'Stealth', SupportsFRP: false },
@@ -133,7 +135,7 @@ const server = createServer(async (req, res) => {
   if (route === '/api/overview') { send(200, overview()); return; }
   const requestURL = new URL(route, 'http://fixture.invalid');
   if (['/api/sponsor', '/api/sponsor/image'].includes(requestURL.pathname)) { serveSponsor(req, res, requestURL, send); return; }
-  if (route === '/api/hostips') { send(200, {}); return; }
+  if (route === '/api/hostips') { send(200, { public: '198.51.100.10', local: ['192.0.2.10'], local6: ['2001:db8::10'] }); return; }
   if (route === '/api/auto-refresh') {
    if (req.method === 'POST') state.restartHours = body.hours;
    send(200, { hours: state.restartHours || 0, now: new Date().toISOString(), next: new Date(Date.now() + 3600000).toISOString() }); return;
@@ -309,6 +311,64 @@ async function login(page, race = false) {
  await page.getByRole('button', { name: 'Log in', exact: true }).click();
  await page.getByRole('tab', { name: 'Tunnels', exact: true }).waitFor();
 }
+if (process.argv.includes('--ipv6-frp-only')) {
+ try {
+  const page = await browser.newPage();
+  await login(page);
+  await page.getByRole('tab', { name: 'Tunnels', exact: true }).click();
+  await page.getByRole('button', { name: 'New tunnel', exact: true }).click();
+  await page.getByLabel('IP address family', { exact: true }).selectOption('6');
+  const method = page.locator('#f-method option[value="6to4"]');
+  assert.equal(await method.isDisabled(), false, 'reverse 6to4 uses the IPv6-capable carrier');
+  await page.locator('[data-tmode="0"]').click();
+  await page.locator('[data-prof="eco"]').click();
+  assert.equal(await method.isDisabled(), true, 'native 6to4 requires IPv4');
+  await page.locator('[data-prof="turbo"]').click();
+  assert.equal(await method.isDisabled(), false, 'direct TURBO 6to4 uses the IPv6-capable carrier');
+ } finally {
+  await browser.close();
+  server.closeAllConnections();
+  await new Promise(resolve => server.close(resolve));
+ }
+ console.log('IPv6 6to4 availability passed: reverse and TURBO enabled, native ECO disabled.');
+ process.exit(0);
+}
+if (process.argv.includes('--ipv6-only')) {
+ try {
+  const page = await browser.newPage();
+  await login(page);
+  await page.getByRole('tab', { name: 'Tunnels', exact: true }).click();
+  await page.getByRole('button', { name: 'New tunnel', exact: true }).click();
+  const family = page.getByLabel('IP address family', { exact: true });
+  assert.equal(await family.inputValue(), '4');
+  assert.equal(await page.locator('#f-method option[value="ip6gre"]').isDisabled(), true);
+  await page.locator('[data-tmode="0"]').click();
+  await family.selectOption('6');
+  assert.equal(await page.locator('#f-method option[value="faketcp"]').isDisabled(), true);
+  assert.equal(await page.locator('#f-method option[value="ip6gre"]').isDisabled(), false);
+  await page.locator('#f-method').selectOption('ip6gre');
+  await page.getByLabel('Kharej server IP', { exact: true }).fill('2001:db8::20');
+  await page.locator('#dlg-new summary').click();
+  await page.getByRole('button', { name: 'Local: 2001:db8::10', exact: true }).click();
+  assert.equal(await page.locator('#f-local').inputValue(), '2001:db8::10');
+  await page.locator('#create-form [type=submit]').click();
+  await page.locator('#dlg-link').waitFor({ state: 'visible' });
+  assert.equal(state.lastCreate.address_family, '6');
+  assert.equal(state.lastCreate.local_ip, '2001:db8::10');
+  assert.equal(state.lastCreate.remote_ip, '2001:db8::20');
+  await page.locator('#dlg-link .dfoot [data-close]').click();
+  await page.getByRole('button', { name: 'Edit', exact: true }).click();
+  assert.equal(await family.inputValue(), '6');
+  assert.equal(await page.locator('#f-method').inputValue(), 'ip6gre');
+ } finally {
+  await browser.close();
+  server.closeAllConnections();
+  await new Promise(resolve => server.close(resolve));
+ }
+ console.log('IPv6 tunnel form passed');
+ process.exit(0);
+}
+
 const errors = [];
 const consoleErrors = [];
 const expectedHTTP = new Map();

@@ -14,6 +14,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"ctunnel/pkg/catalog"
 )
 
 // A forwarded port reaches this server DNATed to its tunnel IP
@@ -25,24 +27,26 @@ import (
 // RefreshEvery is how often added or removed tunnels are picked up.
 var RefreshEvery = 5 * time.Second
 
-// TunnelIPs returns the local tunnel IPv4 of every tunnel in <dir>/state.json.
+// TunnelIPs returns the local tunnel address of every tunnel in <dir>/state.json.
 func TunnelIPs(dir string) []string {
 	b, err := os.ReadFile(filepath.Join(dir, "state.json"))
 	if err != nil {
 		return nil
 	}
 	var st struct {
-		Tunnels []struct {
-			TunLocal4 string `json:"tun_local4"`
-		} `json:"tunnels"`
+		Tunnels []catalog.TunnelConfig `json:"tunnels"`
 	}
 	if json.Unmarshal(b, &st) != nil {
 		return nil
 	}
 	var ips []string
 	for _, t := range st.Tunnels {
-		ip := net.ParseIP(strings.TrimSpace(t.TunLocal4)).To4()
-		if ip == nil || ip.IsUnspecified() || ip.IsLoopback() {
+		if t.InterfaceLess() {
+			continue
+		}
+		local, _ := t.InnerIPs()
+		ip := net.ParseIP(strings.TrimSpace(local))
+		if ip == nil || !ip.IsGlobalUnicast() || ip.IsLoopback() {
 			continue
 		}
 		ips = append(ips, ip.String())
@@ -54,7 +58,7 @@ func TunnelIPs(dir string) []string {
 // bound while its tunnel is down or restarting.
 func Listen(ctx context.Context, addr string) (net.Listener, error) {
 	lc := net.ListenConfig{Control: freebind}
-	return lc.Listen(ctx, "tcp4", addr)
+	return lc.Listen(ctx, "tcp", addr)
 }
 
 // ServeAll keeps one listener on 127.0.0.1 and one on each address hosts
@@ -148,5 +152,5 @@ func ServePrepared(ctx context.Context, port int, hosts func() []string, prepare
 // ListenPacket is Listen for UDP.
 func ListenPacket(ctx context.Context, addr string) (net.PacketConn, error) {
 	lc := net.ListenConfig{Control: freebind}
-	return lc.ListenPacket(ctx, "udp4", addr)
+	return lc.ListenPacket(ctx, "udp", addr)
 }

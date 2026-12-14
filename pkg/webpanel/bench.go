@@ -90,7 +90,8 @@ func (s *Server) handleBench(w http.ResponseWriter, r *http.Request) {
 			defer cancel()
 			for i, tc := range tunnels {
 				// Layer-4 tunnels have no tunnel IP for the agent to answer on.
-				if !statuses[i].Up() || tc.TunRemote4 == "" || tc.InterfaceLess() {
+				_, remote := tc.InnerIPs()
+				if !statuses[i].Up() || remote == "" || tc.InterfaceLess() {
 					b.mu.Lock()
 					b.Skipped = append(b.Skipped, tc.Name)
 					b.mu.Unlock()
@@ -99,7 +100,7 @@ func (s *Server) handleBench(w http.ResponseWriter, r *http.Request) {
 				b.mu.Lock()
 				b.Current = tc.Name
 				b.mu.Unlock()
-				res := RunBench(ctx, net.JoinHostPort(tc.TunRemote4, strconv.Itoa(agent.BenchPort)))
+				res := RunBench(ctx, net.JoinHostPort(remote, strconv.Itoa(agent.BenchPort)))
 				row := benchRow{Name: tc.Name, Method: statuses[i].Method, RTTMs: res.AvgMs, JitterMs: res.JitterMs,
 					LossPct: res.LossPct, Down: res.DownloadMbps, Up: res.UploadMbps, Error: res.SpeedError}
 				if res.LossPct >= 100 {

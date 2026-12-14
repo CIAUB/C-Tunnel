@@ -75,6 +75,9 @@ func TestBrowserXGREPeerTransitions(t *testing.T) {
 	}
 	panel, store, _ := setup(t)
 	tc := catalog.TunnelConfig{Name: name, Method: "xgre", Reverse: true, Role: "iran", LocalIP: "192.0.2.1", RemoteIP: "192.0.2.2"}
+	if live {
+		tc.LocalIP, tc.RemoteIP = "2001:db8::1", "2001:db8::2"
+	}
 	if err := tunnel.Normalize(&tc, nil); err != nil {
 		t.Fatal(err)
 	}

@@ -145,6 +145,9 @@ func (c *Config) writeTarget(st net.Conn, auth *sessionAuth, target streamTarget
 		}
 		return writeHeaderAuth(st, auth, target)
 	}
+	// A v4 offer requires an authenticated peer reply and may also require
+	// an endpoint record. Bound the entire exchange like a peer handshake.
+	_ = st.SetDeadline(time.Now().Add(handshakeTimeout))
 	offer := streamTarget{kind: kindPublicTCP, port: target.port}
 	if _, err := rand.Read(offer.wireBlock()); err != nil {
 		return err
@@ -201,7 +204,7 @@ func (c *Config) readTarget(st net.Conn, auth *sessionAuth) (streamTarget, error
 	if auth == nil || !auth.publicTCP {
 		return streamTarget{}, ErrUnsealedTarget
 	}
-	_ = st.SetDeadline(time.Now().Add(headerWriteTimeout))
+	_ = st.SetDeadline(time.Now().Add(handshakeTimeout))
 	defer st.SetDeadline(time.Time{})
 	sub := target.replyAuth(auth)
 	reply := streamTarget{kind: kindTCP, port: target.port}

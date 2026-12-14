@@ -46,7 +46,7 @@ func TestRepoSlugRefusesShell(t *testing.T) {
 	}
 }
 
-func TestChooseMethodIPFamily(t *testing.T) {
+func TestConfirmIPv6Family(t *testing.T) {
 	originalReader := reader
 	t.Cleanup(func() { reader = originalReader })
 
@@ -55,17 +55,36 @@ func TestChooseMethodIPFamily(t *testing.T) {
 		input  string
 		method string
 	}{
-		{"yes", "y\n1\n", "ip6gre"},
-		{"uppercase yes", "Y\n1\n", "ip6gre"},
-		{"no", "n\n2\n4\n1\n1\n", "xgre"},
-		{"default", "\n2\n4\n1\n1\n", "xgre"},
+		{"yes", "y\n", "ipv6"},
+		{"uppercase yes", "Y\n", "ipv6"},
+		{"no", "n\n", "ipv4"},
+		{"default", "\n", "ipv4"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			reader = bufio.NewReader(strings.NewReader(tc.input))
-			method, reverse, ok := chooseMethod()
-			if !ok || reverse || method.Name != tc.method {
-				t.Fatalf("chooseMethod() = %q, reverse %t, ok %t; want direct %q", method.Name, reverse, ok, tc.method)
+			if got := Confirm("Use IPv6?", false); got != (tc.method == "ipv6") {
+				t.Fatalf("IPv6 selection = %t for input %q, want %s", got, tc.input, tc.method)
 			}
 		})
+	}
+}
+
+func TestChooseMethodForIPv6(t *testing.T) {
+	originalReader := reader
+	t.Cleanup(func() { reader = originalReader })
+
+	for _, tc := range []struct {
+		input, method string
+		reverse       bool
+	}{
+		{"1\n1\n1\n1\n", "tcp", true},
+		{"1\n4\n2\n2\n", "6to4", true},
+		{"2\n4\n3\n", "ip6gre", false},
+	} {
+		reader = bufio.NewReader(strings.NewReader(tc.input))
+		method, reverse, ok := chooseMethod(true)
+		if !ok || method.Name != tc.method || reverse != tc.reverse {
+			t.Errorf("chooseMethod(true) = (%q, %t, %t), want (%q, %t, true)", method.Name, reverse, ok, tc.method, tc.reverse)
+		}
 	}
 }

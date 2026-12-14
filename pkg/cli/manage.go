@@ -606,10 +606,15 @@ func editMenu(st *catalog.Store, t catalog.TunnelConfig) {
 		if peerVal == "" || peerVal == "0.0.0.0" || peerVal == "::" {
 			peerVal = "any"
 		}
+		indexHint := fmt.Sprintf("%d (10.77.%d.0/30)", t.Index, t.Index)
+		if tunnel.IPv6Only(t.Method) {
+			local, _ := t.InnerIPs()
+			indexHint = fmt.Sprintf("%d (local tunnel IPv6 %s)", t.Index, local)
+		}
 		opts := []MenuOpt{
 			{peerLabel, peerVal},
 			{"Performance Profile", tunnel.DisplayProfile(t) + " (AUTO / ECO / TURBO / HYPER)"},
-			{"Subnet Index", fmt.Sprintf("%d (10.77.%d.0/30)", t.Index, t.Index)},
+			{"Subnet Index", indexHint},
 			{"Tunnel Port", portText(t.Port)},
 			{"MTU", strconv.Itoa(t.MTU)},
 			{"Bandwidth Limit", rateText(t.RateMbps)},
@@ -669,7 +674,11 @@ func editMenu(st *catalog.Store, t catalog.TunnelConfig) {
 				changed = false
 			}
 		case 3:
-			newIdx := askInt("New subnet index (1-250; updates 10.77.N.0/30 automatically)", t.Index)
+			prompt := "New subnet index (1-250; updates 10.77.N.0/30 automatically)"
+			if tunnel.IPv6Only(t.Method) {
+				prompt = "New subnet index (1-250; updates the default IPv6 subnet)"
+			}
+			newIdx := askInt(prompt, t.Index)
 			if newIdx == t.Index {
 				changed = false
 			} else if newIdx < 1 || newIdx > tunnel.MaxIndex {

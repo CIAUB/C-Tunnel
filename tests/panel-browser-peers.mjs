@@ -20,18 +20,38 @@ try {
   const overview = () => page.waitForResponse(r => r.url() === base + '/api/overview' && r.ok());
   const first = overview();
   await page.getByRole('button', {name:'Log in',exact:true}).click();
-  assert.equal((await (await first).json()).tunnels[0].state, 'up');
+  const tunnel = (await (await first).json()).tunnels[0];
+  assert.equal(tunnel.state, 'up');
+  if (live) {
+    assert.equal(tunnel.local_ip, '2001:db8::1');
+    assert.equal(tunnel.remote_ip, '2001:db8::2');
+  }
   await page.getByRole('tab', {name:'Tunnels',exact:true}).click();
   const badge = page.getByRole('article', {name,exact:true}).locator('.state');
   await badge.filter({hasText:/^Connected$/}).waitFor();
-  if (live) execFileSync('ip', ['netns','exec','kharej','ip','link','set','veth-b','down']);
+  await page.mouse.move(80, 80);
+  if (live) {
+    execFileSync('ip', ['-n', 'kharej', 'link', 'set', 'veth-b', 'down']);
+    console.log('After veth down:', execFileSync('ip', ['-n', 'kharej', '-6', '-o', 'addr', 'show', 'dev', 'veth-b'], { encoding: 'utf8' }).trim());
+  }
   else unlinkSync(flag);
   try {
     await badge.filter({hasText:/^Awaiting peer$/}).waitFor();
   } finally {
-    if (live) execFileSync('ip', ['netns','exec','kharej','ip','link','set','veth-b','up']);
+    if (live) {
+      execFileSync('ip', ['-n', 'kharej', 'link', 'set', 'veth-b', 'up']);
+      const addresses = execFileSync('ip', ['-n', 'kharej', '-6', '-o', 'addr', 'show', 'dev', 'veth-b'], { encoding: 'utf8' });
+      const routes = execFileSync('ip', ['-n', 'kharej', '-6', 'route', 'show', 'dev', 'veth-b'], { encoding: 'utf8' });
+      console.log('After veth up, IPv6 addresses:', addresses.trim(), 'routes:', routes.trim());
+      if (!addresses.includes('2001:db8::2/64')) {
+        console.log('Restoring static fixture address removed by link-down');
+        execFileSync('ip', ['-n', 'kharej', '-6', 'addr', 'replace', '2001:db8::2/64', 'dev', 'veth-b', 'nodad']);
+        console.log('Restored routes:', execFileSync('ip', ['-n', 'kharej', '-6', 'route', 'show', 'dev', 'veth-b'], { encoding: 'utf8' }).trim());
+      }
+    }
     else writeFileSync(flag, 'up');
   }
+  await page.mouse.move(100, 100);
   await badge.filter({hasText:/^Connected$/}).waitFor();
   assert.deepEqual(errors, []);
   await page.close();

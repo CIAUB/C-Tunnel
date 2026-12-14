@@ -14,6 +14,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"runtime/pprof"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -144,12 +145,12 @@ func stressExchange(host string, port int, payload []byte) error {
 }
 
 func stressPayload(c net.Conn, payload, got []byte) error {
-	if _, err := c.Write(payload); err != nil {
-		return err
+	if n, err := c.Write(payload); err != nil {
+		return fmt.Errorf("payload write %d/%d: %w", n, len(payload), err)
 	}
 
-	if _, err := io.ReadFull(c, got); err != nil {
-		return err
+	if n, err := io.ReadFull(c, got); err != nil {
+		return fmt.Errorf("payload echo %d/%d: %w", n, len(got), err)
 	}
 	if !bytes.Equal(got, payload) {
 		return fmt.Errorf("%w: corrupted payload", errStressIntegrity)
@@ -220,7 +221,10 @@ func stressTrackResources(t *testing.T, method, name string) {
 }
 
 func stressFixture(t *testing.T, method string, direct, secure, ipv6 bool, pool int) (listener, dialer Config, forward int) {
-	target := stressEcho(t)
+	return stressFixtureTo(t, method, direct, secure, ipv6, pool, stressEcho(t))
+}
+
+func stressFixtureTo(t *testing.T, method string, direct, secure, ipv6 bool, pool, target int) (listener, dialer Config, forward int) {
 	carrier := freePort(t)
 	forward = freePort(t)
 	for forward == carrier {
@@ -254,32 +258,37 @@ func stressFixture(t *testing.T, method string, direct, secure, ipv6 bool, pool 
 func stressMode(t *testing.T, method, name string, direct, secure bool, load func(*testing.T, string, int, int)) {
 	stressTrackResources(t, method, name)
 	listener, dialer, forward := stressFixture(t, method, direct, secure, false, stressWorkers)
-	var listenerStats, dialerStats Stats
+	stressRestartEpochs(t, listener, dialer, name, forward, load)
+}
+
+func stressRestartEpochs(t *testing.T, listener, dialer Config, name string, forward int, load func(*testing.T, string, int, int)) {
+	var listenerStats Stats
+	dialerStats := new(Stats)
 	stressPeer(t, listener, &listenerStats)
-	stop := stressPeer(t, dialer, &dialerStats)
+	stop := stressPeer(t, dialer, dialerStats)
 	for epoch := 0; epoch < 2; epoch++ {
 		if epoch == 1 {
 			stop()
-			stressPeer(t, dialer, &dialerStats)
+			dialerStats = new(Stats)
+			stressPeer(t, dialer, dialerStats)
 		}
 		deadline := time.Now().Add(12 * time.Second)
-		if !Mux(method) {
-			for listenerStats.Links.Load() < stressWorkers {
-				if time.Now().After(deadline) {
-					t.Fatalf("pool has %d of %d ready", listenerStats.Links.Load(), stressWorkers)
-				}
-				time.Sleep(10 * time.Millisecond)
-			}
+		needed := int64(stressWorkers)
+		if Mux(listener.Transport) {
+			needed = 1
 		}
-		for {
-			err := stressExchange("127.0.0.1", forward, []byte("ready"))
-			if err == nil {
-				break
-			}
+		// A surviving listener may still count the previous peer's carriers.
+		for min(listenerStats.Links.Load(), dialerStats.Links.Load()) < needed {
 			if time.Now().After(deadline) {
-				t.Fatalf("epoch %d readiness: %v", epoch, err)
+				t.Fatalf("need %d links: listener=%d new dialer=%d", needed, listenerStats.Links.Load(), dialerStats.Links.Load())
 			}
-			time.Sleep(40 * time.Millisecond)
+			time.Sleep(10 * time.Millisecond)
+		}
+		if err := stressExchange("127.0.0.1", forward, []byte("ready")); err != nil {
+			t.Fatalf("epoch %d first exchange: %v", epoch, err)
+		}
+		if dialer.Path.Local.IsValid() && !net.ParseIP(listenerStats.GetPeerIP()).Equal(net.ParseIP(dialer.LocalIP)) {
+			t.Fatalf("listener saw peer %q, want %q", listenerStats.GetPeerIP(), dialer.LocalIP)
 		}
 		load(t, name, forward, epoch)
 	}
@@ -289,6 +298,7 @@ func stressLoadEpoch(t *testing.T, name string, forward, epoch int) {
 	const workers, rounds, size = stressWorkers, 4, 64 << 10
 	start := stressSnapshot(t)
 	begin := time.Now()
+	latencies := make([]time.Duration, workers*rounds)
 	errs := make(chan error, workers*rounds)
 	var wg sync.WaitGroup
 	for w := 0; w < workers; w++ {
@@ -302,7 +312,10 @@ func stressLoadEpoch(t *testing.T, name string, forward, epoch int) {
 				if w%2 == 1 {
 					host = "::1"
 				}
-				if err := stressExchange(host, forward, body); err != nil {
+				started := time.Now()
+				err := stressExchange(host, forward, body)
+				latencies[w*rounds+r] = time.Since(started)
+				if err != nil {
 					errs <- err
 				}
 			}
@@ -310,20 +323,30 @@ func stressLoadEpoch(t *testing.T, name string, forward, epoch int) {
 	}
 	wg.Wait()
 	elapsed := time.Since(begin)
+	slices.Sort(latencies)
+	t.Logf("LATENCY %s epoch=%d samples=%d p50=%s p95=%s p99=%s max=%s", name, epoch, len(latencies), latencies[(len(latencies)*50+99)/100-1], latencies[(len(latencies)*95+99)/100-1], latencies[(len(latencies)*99+99)/100-1], latencies[len(latencies)-1])
 	close(errs)
 	end := stressSnapshot(t)
 	failures := len(errs)
 	total := (workers*rounds - failures) * size * 2
 	rate := float64(total) / (1 << 20) / elapsed.Seconds()
 	t.Logf("LOAD %s epoch=%d workers=%d attempts=%d failures=%d bytes=%d seconds=%.6f MiBps=%.3f allocs=%d", name, epoch, workers, workers*rounds, failures, total, elapsed.Seconds(), rate, end.allocs-start.allocs)
-	if err := <-errs; err != nil {
-		t.Errorf("epoch %d first failure: %v", epoch, err)
+	for err := range errs {
+		t.Errorf("epoch %d failed exchange: %v", epoch, err)
 	}
 }
 
 // Keep clients running while both ends are stopped and restarted on alternate
 // loopback addresses with a different carrier, then restore the primary.
 func TestStressCarrierSwitch(t *testing.T) {
+	stressCarrierSwitch(t, [2]string{"127.0.0.11", "127.0.0.12"}, [2]string{"127.0.0.21", "127.0.0.22"})
+}
+
+func TestStressIPv6CarrierSwitch(t *testing.T) {
+	stressCarrierSwitch(t, [2]string{"2001:db8::11", "2001:db8::12"}, [2]string{"2001:db8::21", "2001:db8::22"})
+}
+
+func stressCarrierSwitch(t *testing.T, primary, backup [2]string) {
 	const workers = 16
 	for _, direct := range []bool{false, true} {
 		t.Run(fmt.Sprintf("direct=%t", direct), func(t *testing.T) {
@@ -349,7 +372,7 @@ func TestStressCarrierSwitch(t *testing.T) {
 				stopB := stressPeer(t, second, nil)
 				return func() { stopB(); stopA() }
 			}
-			stop := start("tcpmux", "127.0.0.11", "127.0.0.12")
+			stop := start("tcpmux", primary[0], primary[1])
 			var successes, failures, integrityErrors atomic.Uint64
 			ctx, cancel := context.WithCancel(t.Context())
 			var wg sync.WaitGroup
@@ -360,7 +383,11 @@ func TestStressCarrierSwitch(t *testing.T) {
 					defer wg.Done()
 					body := bytes.Repeat([]byte{byte(w)}, 32<<10)
 					for ctx.Err() == nil {
-						if err := stressExchange("127.0.0.1", forward, body); err != nil {
+						host := "127.0.0.1"
+						if w%2 == 1 {
+							host = "::1"
+						}
+						if err := stressExchange(host, forward, body); err != nil {
 							failures.Add(1)
 							if errors.Is(err, errStressIntegrity) {
 								integrityErrors.Add(1)
@@ -378,10 +405,10 @@ func TestStressCarrierSwitch(t *testing.T) {
 				switch stage {
 				case "backup":
 					stop()
-					stop = start("udpmux", "127.0.0.21", "127.0.0.22")
+					stop = start("udpmux", backup[0], backup[1])
 				case "restore":
 					stop()
-					stop = start("tcpmux", "127.0.0.11", "127.0.0.12")
+					stop = start("tcpmux", primary[0], primary[1])
 				}
 				// After the switch has completed, previous streams cannot satisfy this threshold.
 				live := successes.Load()

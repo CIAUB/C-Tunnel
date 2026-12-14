@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/hex"
+	"fmt"
 	"log"
 	"os"
 	"os/signal"
@@ -62,6 +63,13 @@ func l4Config(cfg config, dir string) (l4.Config, error) {
 	if err != nil {
 		return l4.Config{}, err
 	}
+	var udpBackendIPv6 bool
+	if value := os.Getenv("L4_UDP_BACKEND_IPV6"); value != "" {
+		udpBackendIPv6, err = strconv.ParseBool(value)
+		if err != nil {
+			return l4.Config{}, fmt.Errorf("invalid L4_UDP_BACKEND_IPV6: %w", err)
+		}
+	}
 	pinPath := ""
 	if base := filepath.Base(cfg.name); base != "" && base != "." && base != string(filepath.Separator) && base == cfg.name {
 		pinPath = filepath.Join("/etc/ctunnel/tunnels", base+".peerpin")
@@ -72,6 +80,7 @@ func l4Config(cfg config, dir string) (l4.Config, error) {
 		Direct:             !cfg.reverse,
 		Port:               cfg.port,
 		LocalIP:            cfg.localIP,
+		UDPBackendIPv6:     udpBackendIPv6,
 		RemoteIP:           cfg.remoteIP,
 		Path:               cfg.path,
 		Token:              cfg.secret,

@@ -204,6 +204,26 @@ var Methods = []MethodSpec{
 // interface or tunnel IP; forwarded ports served by the engine itself).
 func (m MethodSpec) L4() bool { return m.Family == FamilyReverseL4 || m.Name == "game-kcp" }
 
+// SupportsIPv6Endpoint reports whether this method can use IPv6 between peers.
+func (m MethodSpec) SupportsIPv6Endpoint() bool {
+	if m.IPv6Underlay || m.Family == FamilyUDPCrypt || m.Gaming() || m.StreamStealth() || (m.L4() && m.Name != "pck") {
+		return true
+	}
+	switch m.Name {
+	case "fou-gre", "gue-ipip", "eoip", "etherip", "ipip", "gre", "xgre", "xgre-ip", "ecmp-lanes", "gretap", "wireguard", "vxlan", "geneve", "bareudp", "l2tpv3", "xfrm-ipsec":
+		return true
+	}
+	return false
+}
+
+// InnerIPs returns the addresses configured on the tunnel interface.
+func (tc TunnelConfig) InnerIPs() (local, remote string) {
+	if tc.Method == "sit" || tc.Method == "ip6ip6" {
+		return tc.CarrierLocal6, tc.CarrierRemote6
+	}
+	return tc.TunLocal4, tc.TunRemote4
+}
+
 // StreamStealth reports whether m is a multi-stream TCP/WebSocket encrypted L3
 // Stealth tunnel (stealth-tcp or stealth-ws).
 func (m MethodSpec) StreamStealth() bool { return m.Name == "stealth-tcp" || m.Name == "stealth-ws" }

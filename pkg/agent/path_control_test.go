@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"net"
 	"net/netip"
+	"os"
 	"testing"
 	"time"
 
@@ -21,8 +22,9 @@ func controlConfig(t *testing.T) catalog.TunnelConfig {
 	}
 	return tc
 }
-func controlPort(t *testing.T) int {
-	c, err := net.ListenUDP("udp4", &net.UDPAddr{IP: net.IPv4(127, 54, 1, 1)})
+func controlPort(t *testing.T, bind string) int {
+	ip := net.ParseIP(bind)
+	c, err := net.ListenUDP("udp", &net.UDPAddr{IP: ip})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -31,7 +33,7 @@ func controlPort(t *testing.T) int {
 }
 func TestControlRepliesRequireConfiguredSourceTokenPathAndFreshChallenge(t *testing.T) {
 	tc := controlConfig(t)
-	hub := newPathHub(controlPort(t))
+	hub := newPathHub(controlPort(t, tc.LocalIP))
 	hub.refresh([]catalog.TunnelConfig{tc})
 	defer hub.refresh(nil)
 	want := tunnel.Selection{Path: 1, Backup: true}
@@ -145,12 +147,19 @@ func TestPathMonitorSelectsConsistentlyBetterIPAndResistsFlapping(t *testing.T) 
 
 func TestTwoMonitorsCoordinateOverAlternateDuringOneSidedDegradation(t *testing.T) {
 	tc := controlConfig(t)
+	if os.Getenv("CT_TEST_IPV6_PATHS") == "1" {
+		tc.LocalIP, tc.RemoteIP = "2001:db8:ac::1", "2001:db8:ac::2"
+		tc.LocalAlternates, tc.RemoteAlternates = []string{"2001:db8:ac::3"}, []string{"2001:db8:ac::4"}
+		if err := tunnel.Normalize(&tc, nil); err != nil {
+			t.Fatal(err)
+		}
+	}
 	remote := catalog.PeerConfig(tc)
 	remote.Name = "peer-b"
 	remote.Index = 37
 	cfg := [2]catalog.TunnelConfig{tc, remote}
 	now := time.Now()
-	port := controlPort(t)
+	port := controlPort(t, tc.LocalIP)
 	var mon [2]*Monitor
 	var active [2]tunnel.Selection
 	var degraded, ready bool

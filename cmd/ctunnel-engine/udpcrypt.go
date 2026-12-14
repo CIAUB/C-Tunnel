@@ -111,12 +111,12 @@ func runUDPCrypt(cfg config) error {
 		return err
 	}
 	learns := cfg.isPassive() || (stealth(cfg.kind) && !dialer)
-	if !learns && validPeer(cfg.remoteIP) {
+	if !learns {
 		port := cfg.port
 		if cfg.kind == "icmp" {
 			port = int(icmpID(cfg.secret))
 		}
-		if addr, err := netip.ParseAddr(cfg.remoteIP); err == nil {
+		if addr, err := netip.ParseAddr(cfg.remoteIP); err == nil && !addr.IsUnspecified() {
 			t.storePeer(netip.AddrPortFrom(addr.Unmap(), uint16(port)))
 		}
 	}
@@ -129,7 +129,8 @@ func runUDPCrypt(cfg config) error {
 	defer closeCarrier()
 
 	workers := workerCount(cfg.kind, cfg.profile)
-	batched := batching && !t.fec && !t.gaming
+	// The Linux mmsg backend currently stores IPv4 socket addresses.
+	batched := batching && !t.fec && !t.gaming && !t.usesIPv6()
 	devs, closeDevs, err := openDevices(cfg, workers, batched)
 	if err == nil && batched {
 		if oerr := enableOffload(devs[0]); oerr == nil {
@@ -178,6 +179,11 @@ func runUDPCrypt(cfg config) error {
 	return <-errc
 }
 
+func (t *udpTunnel) usesIPv6() bool {
+	addr, err := netip.ParseAddr(t.cfg.localIP)
+	return err == nil && addr.Unmap().Is6()
+}
+
 // openCarriers opens the sockets for cfg.kind and sets openSend and readers.
 // It returns what closes them.
 func (t *udpTunnel) openCarriers(dialer bool) (func(), error) {
@@ -186,7 +192,11 @@ func (t *udpTunnel) openCarriers(dialer bool) (func(), error) {
 		return openStealth(t, dialer)
 	}
 	var err error
-	t.conn, err = net.ListenUDP("udp4", cfg.path.UDPSource(cfg.port))
+	network := "udp4"
+	if t.usesIPv6() {
+		network = "udp6"
+	}
+	t.conn, err = net.ListenUDP(network, cfg.path.UDPSource(cfg.port))
 	if err != nil {
 		return nil, fmt.Errorf("listen udp :%d: %w", cfg.port, err)
 	}
@@ -390,13 +400,16 @@ func addrPort(u *net.UDPAddr) netip.AddrPort {
 
 // keepalive keeps NAT mappings open and lets the other side learn our address.
 func (t *udpTunnel) keepalive() {
-	c, err := t.openSend()
-	if err != nil {
-		log.Printf("keepalive: %v", err)
-		return
+	var c carrier
+	if t.conn == nil {
+		var err error
+		c, err = t.openSend()
+		if err != nil {
+			log.Printf("keepalive: %v", err)
+			return
+		}
 	}
-	hlen := t.framer.HeaderLen()
-	out := make([]byte, hlen+512)
+	out := make([]byte, t.framer.HeaderLen()+512)
 	interval := keepaliveInterval
 	if t.cfg.reverse && t.cfg.role == "kharej" {
 		interval = 5 * time.Second
@@ -406,26 +419,35 @@ func (t *udpTunnel) keepalive() {
 	}
 	for {
 		if peer := t.peer.Load(); peer != nil {
-			var wire []byte
-			if a := t.adaptiveFEC; a != nil {
-				var control [adaptiveFECEpochSize]byte
-				putAdaptiveFECEpoch(control[:], a.epoch)
-				wire = t.sealAdaptiveFEC(out, control[:], 0, dpi.ShardData0)
-			} else {
-				ct := t.tx.Seal(out[hlen:hlen], nil, t.cfg.padding)
-				if t.fec {
-					dpi.PutRUDPHeader(out[:8], 0, dpi.ShardData0, len(ct))
-				} else {
-					t.framer.PutHeader(out[:hlen], len(ct))
-				}
-				wire = out[:hlen+len(ct)]
-			}
-			if err := c.send([][]byte{wire}, addrPort(peer)); errors.Is(err, net.ErrClosed) {
+			if err := t.sendKeepalive(out, peer, c); errors.Is(err, net.ErrClosed) {
 				return
 			}
 		}
 		time.Sleep(interval)
 	}
+}
+
+func (t *udpTunnel) sendKeepalive(out []byte, peer *net.UDPAddr, c carrier) error {
+	hlen := t.framer.HeaderLen()
+	var wire []byte
+	if a := t.adaptiveFEC; a != nil {
+		var control [adaptiveFECEpochSize]byte
+		putAdaptiveFECEpoch(control[:], a.epoch)
+		wire = t.sealAdaptiveFEC(out, control[:], 0, dpi.ShardData0)
+	} else {
+		ct := t.tx.Seal(out[hlen:hlen], nil, t.cfg.padding)
+		if t.fec {
+			dpi.PutRUDPHeader(out[:8], 0, dpi.ShardData0, len(ct))
+		} else {
+			t.framer.PutHeader(out[:hlen], len(ct))
+		}
+		wire = out[:hlen+len(ct)]
+	}
+	if t.conn != nil {
+		_, err := t.conn.WriteToUDPAddrPort(wire, addrPort(peer))
+		return err
+	}
+	return c.send([][]byte{wire}, addrPort(peer))
 }
 
 func (t *udpTunnel) netToDevice(dev *os.File) error {

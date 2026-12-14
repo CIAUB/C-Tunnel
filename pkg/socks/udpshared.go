@@ -89,7 +89,11 @@ func (s *SharedUDP) associate(conn net.Conn) {
 	s.mu.Unlock()
 	defer s.forget(r)
 
-	if _, err := conn.Write(udpBindReply(&net.UDPAddr{IP: net.IPv4zero, Port: s.port})); err != nil {
+	wildcard := net.IPv4zero
+	if local, ok := conn.LocalAddr().(*net.TCPAddr); ok && local.IP.To4() == nil {
+		wildcard = net.IPv6zero
+	}
+	if _, err := conn.Write(udpBindReply(&net.UDPAddr{IP: wildcard, Port: s.port})); err != nil {
 		return
 	}
 	io.Copy(io.Discard, conn) // the association ends with its control connection

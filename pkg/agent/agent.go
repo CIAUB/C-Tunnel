@@ -217,6 +217,7 @@ func Run(ctx context.Context, storeDir string) {
 	n := notify.New(storeDir, func(tc catalog.TunnelConfig) bool {
 		return tunnel.VerifiedPeer(tc, tunnel.GetStatus(tc))
 	}, enabled)
+	n.LocalUp = func(tc catalog.TunnelConfig) bool { return tunnel.GetStatus(tc).Up() }
 	m.Switched = n.Failover
 	m.QuotaReached = n.QuotaAlert
 	go n.Run(ctx)
@@ -246,8 +247,9 @@ func relayTunnels(storeDir string) []tgrelay.Tunnel {
 			out = append(out, tgrelay.Tunnel{Name: tc.Name, BindIP: "127.0.0.1", Token: tc.Token})
 			continue
 		}
-		ip := net.ParseIP(strings.TrimSpace(tc.TunLocal4)).To4()
-		if ip == nil {
+		local, _ := tc.InnerIPs()
+		ip := net.ParseIP(strings.TrimSpace(local))
+		if ip == nil || ip.IsUnspecified() || ip.IsMulticast() {
 			continue
 		}
 		out = append(out, tgrelay.Tunnel{Name: tc.Name, BindIP: ip.String(), Token: tc.Token})

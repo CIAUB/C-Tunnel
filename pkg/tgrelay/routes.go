@@ -38,8 +38,9 @@ func IranRoutes(storeDir string) []Route {
 			}
 			continue
 		}
-		ip := net.ParseIP(strings.TrimSpace(tc.TunRemote4)).To4()
-		if ip == nil {
+		_, remote := tc.InnerIPs()
+		ip := net.ParseIP(strings.TrimSpace(remote))
+		if ip == nil || ip.IsUnspecified() || ip.IsMulticast() {
 			continue
 		}
 		for _, p := range ports {

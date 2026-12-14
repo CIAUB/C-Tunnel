@@ -84,6 +84,13 @@ func DefaultMTUForConfig(tc catalog.TunnelConfig, m catalog.MethodSpec, pathMTU 
 	if m.L4() {
 		return 0
 	}
+	if ip := net.ParseIP(tc.LocalIP); ip != nil && ip.To4() == nil && !m.IPv6Underlay {
+		if pathMTU <= 0 {
+			pathMTU = defaultInternetMTU
+		}
+		// Leave room for the longer outer IP header, including on TCP carriers.
+		pathMTU = max(1, pathMTU-20)
+	}
 	pad := tc.Padding
 	if pad == 0 && m.Crypt() {
 		pad = DefaultPad

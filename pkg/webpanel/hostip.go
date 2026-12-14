@@ -3,6 +3,7 @@ package webpanel
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net"
 	"net/http"
 	"strconv"
@@ -25,6 +26,9 @@ func usableForTunnels(ifc net.Interface) bool { return hostip.UsableForTunnels(i
 // (RFC1918 interface address) the public IPv4 is preferred so the peer dials a
 // reachable address.
 func defaultLocalIP(tc catalog.TunnelConfig) string {
+	if m, ok := catalog.LookupMethod(tc.Method); ok && m.IPv6Underlay {
+		return hostip.Local6()
+	}
 	loc := localIPv4()
 	if m, ok := catalog.LookupMethod(tc.Method); ok && (m.L4() || tc.Reverse || tc.Carrier || m.StreamStealth()) {
 		if ip := net.ParseIP(loc); ip == nil || ip.IsPrivate() {
@@ -36,10 +40,27 @@ func defaultLocalIP(tc catalog.TunnelConfig) string {
 	return loc
 }
 
-// handleHostIPs offers both addresses so the user picks the one the tunnel
-// should use: the public IPv4 and the addresses configured on this server.
+// setFormLocalIP uses the optional form selection to fill an empty local address.
+func setFormLocalIP(tc *catalog.TunnelConfig, family string) error {
+	if family != "" && family != "4" && family != "6" {
+		return fmt.Errorf("address family must be IPv4 or IPv6")
+	}
+	if strings.TrimSpace(tc.LocalIP) == "" {
+		if family == "6" {
+			tc.LocalIP = hostip.Local6()
+		} else {
+			tc.LocalIP = defaultLocalIP(*tc)
+		}
+	}
+	if ip := net.ParseIP(strings.TrimSpace(tc.LocalIP)); family != "" && ip != nil && (ip.To4() == nil) != (family == "6") {
+		return fmt.Errorf("this server IP must be IPv%s", family)
+	}
+	return nil
+}
+
+// handleHostIPs offers the public IPv4 and usable local addresses.
 func (s *Server) handleHostIPs(w http.ResponseWriter, r *http.Request) {
-	body, _ := json.Marshal(map[string]any{"public": hostip.Public4(), "local": hostip.Local4List()})
+	body, _ := json.Marshal(map[string]any{"public": hostip.Public4(), "local": hostip.Local4List(), "local6": hostip.Local6List()})
 	w.Header().Set("Content-Type", "application/json")
 	_, _ = w.Write(body)
 }
@@ -67,7 +88,7 @@ func (s *Server) handleMTU(w http.ResponseWriter, r *http.Request) {
 	lanes, _ := strconv.Atoi(q.Get("lanes"))
 	fecMode, valid := catalog.NormalizeFECMode(q.Get("fec_mode"))
 	tc := catalog.TunnelConfig{
-		Method: m.Name, FECMode: fecMode, Port: port, Padding: padding,
+		Method: m.Name, LocalIP: localIP, FECMode: fecMode, Port: port, Padding: padding,
 		Lanes: lanes, Reverse: reverse, Carrier: carrier,
 	}
 	if !valid || (fecMode == catalog.FECAdaptive && !tc.SupportsAdaptiveFEC()) {

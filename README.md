@@ -5,7 +5,7 @@
 <p align="center">
   <a href="https://github.com/CIAUB/C-Tunnel/releases/latest"><img src="https://img.shields.io/github/v/release/CIAUB/C-Tunnel?color=b91c1c&label=release" alt="Release"></a>
   <a href="https://github.com/CIAUB/C-Tunnel/actions/workflows/ci.yml"><img src="https://github.com/CIAUB/C-Tunnel/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
-  <img src="https://img.shields.io/badge/Go-1.26-00ADD8?logo=go&logoColor=white" alt="Go 1.26">
+  <img src="https://img.shields.io/badge/Go-1.26.2%2B-00ADD8?logo=go&logoColor=white" alt="Go 1.26.2+">
   <img src="https://img.shields.io/badge/Linux-amd64%20%7C%20arm64%20%7C%20armv7-333?logo=linux&logoColor=white" alt="Linux amd64 | arm64 | armv7">
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-AGPL--3.0-525252" alt="AGPL-3.0"></a>
   <a href="https://t.me/CiAUB_CH"><img src="https://img.shields.io/badge/Telegram-@CiAUB__CH-26A5E4?logo=telegram&logoColor=white" alt="Telegram"></a>
@@ -42,6 +42,10 @@ Run the agent on both servers. Allow **UDP 7719** between the configured peer ad
 ## Changes in 2.2.1
 
 For manual tunnel creation, answer `y` at `Use IPv6? [y/N]` before method selection or IP detection. Press Enter or answer `n` for IPv4. Imported setup links retain their IP family.
+
+IPv6 peer addresses are supported in 47 of the 52 catalog methods, including kernel, TUN, FRP, L4 and XGRE+FRP tunnels. The CLI, Web Panel and Telegram Bot use the same peer verification. PCK, FakeTCP and the ICMP data tunnel use IPv4. Native SIT and 6to4-GRE require outer IPv4. Raw Direct 6to4 also requires outer IPv4. For 6to4 with IPv6 peers, use the reverse TCP carrier or the direct TURBO/HYPER TCP carrier.
+
+For an interface-less tunnel whose UDP service listens only on `[::1]`, set `Environment=L4_UDP_BACKEND_IPV6=true` in the `[Service]` section of a systemd drop-in for the Kharej `ctunnel-engine@NAME.service` instance. Reload systemd and restart that instance. The default UDP destination is IPv4 loopback.
 
 First configure the destination to accept PROXY protocol v2. For public TCP forwards on interface-less tunnels, enable **Send Real Client IP** on both peers to forward the IPv4 or IPv6 client address and port. With two v2.2.1 engines, changing only this option applies live and open TCP connections keep their original behavior. If only Kharej enables the option, the destination receives a PROXY v2 LOCAL header without a client address. If Kharej disables it, the destination receives the application stream directly. With a v2.2.0 peer, match the option on both peers.
 
@@ -403,6 +407,8 @@ journalctl -u ctunnel@t1 -u ctunnel-engine@t1 -n 50
 
 <details>
 <summary>Building from source</summary>
+
+Building C-Tunnel v2.2.1 from source requires Go 1.26.2 or later.
 
 ```bash
 git clone https://github.com/CIAUB/C-Tunnel.git

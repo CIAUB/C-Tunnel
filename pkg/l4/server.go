@@ -130,6 +130,7 @@ func Run(ctx context.Context, cfg Config, st *Stats) error {
 }
 
 type pooledConn struct {
+	peerRun context.Context
 	c       net.Conn
 	runID   [runIDLen]byte
 	auth    *sessionAuth
@@ -158,6 +159,9 @@ type server struct {
 	busy     atomic.Int64
 	pinging  atomic.Int64
 	pingGen  atomic.Uint64
+
+	poolRun       context.Context
+	retirePoolRun context.CancelFunc
 
 	directMu sync.Mutex
 	inFlight int
@@ -484,9 +488,9 @@ func (s *server) admit(ctx context.Context, c net.Conn, ip string) {
 	}
 	s.pending.release(ip)
 	s.st.SetPeerIP(ip)
-	s.adopt(runID)
+	peerRun := s.adopt(ctx, runID)
 	if !Mux(s.cfg.Transport) {
-		if !s.pool.push(pooledConn{c: c, runID: runID, auth: auth, pingGen: s.pingGen.Load()}) {
+		if !s.pool.push(pooledConn{c: c, runID: runID, auth: auth, peerRun: peerRun, pingGen: s.pingGen.Load()}) {
 			c.Close()
 			return
 		}
@@ -524,16 +528,24 @@ func (s *server) admit(ctx context.Context, c net.Conn, ip string) {
 
 // adopt drops stale connections from an earlier peer process when the peer
 // reconnects with a new non-zero runID.
-func (s *server) adopt(runID [runIDLen]byte) {
+func (s *server) adopt(ctx context.Context, runID [runIDLen]byte) context.Context {
 	var zero [runIDLen]byte
 	if runID == zero {
-		return
+		return nil
 	}
 	s.mu.Lock()
 	if s.runID == runID {
+		peerRun := s.poolRun
 		s.mu.Unlock()
-		return
+		return peerRun
 	}
+	if !Mux(s.cfg.Transport) {
+		if s.retirePoolRun != nil {
+			s.retirePoolRun()
+		}
+		s.poolRun, s.retirePoolRun = context.WithCancel(ctx)
+	}
+	peerRun := s.poolRun
 	hadPrev := s.runID != zero
 	s.runID = runID
 	var stale []carrierMux
@@ -556,6 +568,7 @@ func (s *server) adopt(runID [runIDLen]byte) {
 		s.cfg.Logf("the Kharej server restarted: dropped %d connection(s) of its last run", dropped)
 	}
 	s.countLinks()
+	return peerRun
 }
 
 func (s *server) signal() {
@@ -671,9 +684,18 @@ func (s *server) stream(ctx context.Context, target streamTarget) (net.Conn, err
 		s.mu.Lock()
 		wait := s.ready
 		s.mu.Unlock()
-		if c, auth := s.take(); c != nil {
+		if c, auth, peerRun := s.take(); c != nil {
+			// A carrier removed from the idle pool can still be negotiating
+			// when a replacement process authenticates. Wake only its setup.
+			var stop func() bool
+			if peerRun != nil {
+				stop = context.AfterFunc(peerRun, func() { abortCarrier(c) })
+			}
 			_ = c.SetDeadline(time.Now().Add(headerWriteTimeout))
 			err := s.cfg.writeTarget(c, auth, target)
+			if stop != nil {
+				stop()
+			}
 			_ = c.SetDeadline(time.Time{})
 			if err == nil {
 				if target.kind == kindUDP {
@@ -723,19 +745,19 @@ func pooledAlive(c net.Conn) bool {
 	return !socketClosed(c)
 }
 
-func (s *server) take() (net.Conn, *sessionAuth) {
+func (s *server) take() (net.Conn, *sessionAuth, context.Context) {
 	if !Mux(s.cfg.Transport) {
 		for {
 			pc, ok := s.pool.pop()
 			if !ok {
 				s.countLinks()
 				s.triggerRefill()
-				return nil, nil
+				return nil, nil, nil
 			}
 			s.countLinks()
 			s.triggerRefill()
 			if pooledAlive(pc.c) {
-				return pc.c, pc.auth
+				return pc.c, pc.auth, pc.peerRun
 			}
 			_ = pc.c.Close()
 		}
@@ -746,10 +768,10 @@ func (s *server) take() (net.Conn, *sessionAuth) {
 		m := s.sessions[s.next%len(s.sessions)]
 		s.next++
 		if st, err := m.sess.OpenStream(); err == nil {
-			return st, m.auth
+			return st, m.auth, nil
 		}
 	}
-	return nil, nil
+	return nil, nil, nil
 }
 
 func (s *server) serveTCP(ctx context.Context, ln net.Listener, target int) {

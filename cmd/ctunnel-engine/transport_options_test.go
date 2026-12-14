@@ -77,3 +77,13 @@ func TestLoadRealClientIP(t *testing.T) {
 		}
 	}
 }
+
+func TestLocalUDPBackendSetting(t *testing.T) {
+	for _, value := range []string{"", "false", "true", "bad"} {
+		t.Setenv("L4_UDP_BACKEND_IPV6", value)
+		cfg, err := l4Config(config{}, t.TempDir())
+		if (err != nil) != (value == "bad") || cfg.UDPBackendIPv6 != (value == "true") {
+			t.Fatalf("value %q: ipv6=%t err=%v", value, cfg.UDPBackendIPv6, err)
+		}
+	}
+}

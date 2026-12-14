@@ -48,6 +48,12 @@ func TestMeasurePingPrefersICMPForL3AndL4(t *testing.T) {
 		t.Fatalf("expected ICMP to 10.77.1.2, got %v", pingTargets)
 	}
 
+	// An IPv6-only inner interface has no usable 10.77.x.x address.
+	ip6 := catalog.TunnelConfig{Method: "ip6ip6", TunRemote4: "10.77.3.2", CarrierRemote6: "fd00::2"}
+	if got := measurePingFor(ip6); !got.OK || pingTargets[len(pingTargets)-1] != ip6.CarrierRemote6 {
+		t.Fatalf("wrong IPv6 inner path: %+v, targets: %v", got, pingTargets)
+	}
+
 	// L4 passive reverse listener: MeasurePing reads L4Dir/<dev>/peer_ip and uses ICMP.
 	tmp := t.TempDir()
 	L4Dir = tmp

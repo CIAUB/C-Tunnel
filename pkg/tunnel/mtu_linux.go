@@ -11,6 +11,8 @@ import (
 	"strings"
 	"syscall"
 	"time"
+
+	"golang.org/x/sys/unix"
 )
 
 // probeICMPPathMTU performs a fast DF=1 ICMP Echo Path MTU discovery to remoteIP
@@ -18,7 +20,7 @@ import (
 // or CAP_NET_RAW is unavailable.
 func probeICMPPathMTU(ctx context.Context, remoteIP string, maxMTU int) int {
 	ip := net.ParseIP(strings.TrimSpace(remoteIP))
-	if ip == nil || ip.To4() == nil || ip.IsUnspecified() || ip.IsMulticast() || ip.Equal(net.IPv4bcast) || ip.IsLoopback() {
+	if ip == nil || ip.IsUnspecified() || ip.IsMulticast() || ip.Equal(net.IPv4bcast) || ip.IsLoopback() {
 		return 0
 	}
 	if maxMTU <= 0 || maxMTU > maxAutoPathMTU {
@@ -30,25 +32,43 @@ func probeICMPPathMTU(ctx context.Context, remoteIP string, maxMTU int) int {
 	pctx, cancel := context.WithTimeout(ctx, 2*time.Second)
 	defer cancel()
 
-	c, err := net.ListenPacket("ip4:icmp", "0.0.0.0")
+	network, listen := "ip4:icmp", "0.0.0.0"
+	header, request, reply := 20, byte(8), byte(0)
+	v6 := ip.To4() == nil
+	if v6 {
+		if maxMTU < minMTUIPv6 {
+			return 0
+		}
+		network, listen = "ip6:ipv6-icmp", "::"
+		header, request, reply = 40, 128, 129
+	}
+	c, err := net.ListenPacket(network, listen)
 	if err != nil {
 		return 0
 	}
 	defer c.Close()
 
-	if ipConn, ok := c.(*net.IPConn); ok {
-		if rc, err := ipConn.SyscallConn(); err == nil {
-			_ = rc.Control(func(fd uintptr) {
-				_ = syscall.SetsockoptInt(int(fd), syscall.IPPROTO_IP, syscall.IP_MTU_DISCOVER, syscall.IP_PMTUDISC_PROBE)
-			})
+	ipConn := c.(*net.IPConn)
+	rc, err := ipConn.SyscallConn()
+	if err != nil {
+		return 0
+	}
+	var optionErr error
+	if err := rc.Control(func(fd uintptr) {
+		if v6 {
+			optionErr = unix.SetsockoptInt(int(fd), unix.IPPROTO_IPV6, unix.IPV6_MTU_DISCOVER, unix.IPV6_PMTUDISC_PROBE)
+		} else {
+			optionErr = syscall.SetsockoptInt(int(fd), syscall.IPPROTO_IP, syscall.IP_MTU_DISCOVER, syscall.IP_PMTUDISC_PROBE)
 		}
+	}); err != nil || optionErr != nil {
+		return 0
 	}
 
 	var idBytes [2]byte
 	_, _ = rand.Read(idBytes[:])
 	echoID := binary.BigEndian.Uint16(idBytes[:])
 	var seq uint16
-	dst := &net.IPAddr{IP: ip.To4()}
+	dst := &net.IPAddr{IP: ip}
 	rx := make([]byte, 2048)
 
 	trySize := func(mtu int) (passed bool, nextHop int) {
@@ -57,13 +77,14 @@ func probeICMPPathMTU(ctx context.Context, remoteIP string, maxMTU int) int {
 		}
 		seq++
 		curSeq := seq
-		pkt := make([]byte, mtu-20) // raw ip4:icmp adds the 20B IPv4 header
-		pkt[0] = 8                  // Echo Request
+		pkt := make([]byte, mtu-header)
+		pkt[0] = request
 		pkt[1] = 0
 		binary.BigEndian.PutUint16(pkt[4:6], echoID)
 		binary.BigEndian.PutUint16(pkt[6:8], curSeq)
-		cs := icmpChecksum(pkt)
-		binary.BigEndian.PutUint16(pkt[2:4], cs)
+		if !v6 { // Linux computes the mandatory ICMPv6 pseudo-header checksum.
+			binary.BigEndian.PutUint16(pkt[2:4], icmpChecksum(pkt))
+		}
 
 		for attempt := 0; attempt < 2; attempt++ {
 			if pctx.Err() != nil {
@@ -88,17 +109,28 @@ func probeICMPPathMTU(ctx context.Context, remoteIP string, maxMTU int) int {
 				if n < 8 {
 					continue
 				}
-				// Echo Reply (type 0, code 0) from target with matching id/seq and size.
-				if rx[0] == 0 && rx[1] == 0 && n == len(pkt) {
+				// Match an echo reply to this probe and its destination.
+				if rx[0] == reply && rx[1] == 0 && n == len(pkt) {
 					if srcIP, ok := src.(*net.IPAddr); ok && srcIP.IP.Equal(dst.IP) &&
 						binary.BigEndian.Uint16(rx[4:6]) == echoID &&
 						binary.BigEndian.Uint16(rx[6:8]) == curSeq {
 						return true, 0
 					}
 				}
+				// ICMPv6 Packet Too Big quotes the IPv6 and ICMPv6 headers
+				// of our probe. Only use the hint after validating that quote.
+				if v6 && rx[0] == 2 && rx[1] == 0 && n >= 56 &&
+					rx[8]>>4 == 6 && rx[14] == unix.IPPROTO_ICMPV6 &&
+					net.IP(rx[32:48]).Equal(dst.IP) && rx[48] == request &&
+					binary.BigEndian.Uint16(rx[52:54]) == echoID &&
+					binary.BigEndian.Uint16(rx[54:56]) == curSeq {
+					if hint := binary.BigEndian.Uint32(rx[4:8]); hint >= minMTUIPv6 && hint < uint32(mtu) {
+						return false, int(hint)
+					}
+				}
 				// Destination Unreachable / Fragmentation Needed (type 3, code 4):
 				// bytes 6..7 hold RFC 1191 Next-Hop MTU, followed by the quoted IPv4+ICMP header.
-				if rx[0] == 3 && rx[1] == 4 && n >= 8+20+8 {
+				if !v6 && rx[0] == 3 && rx[1] == 4 && n >= 8+20+8 {
 					ihl := int(rx[8]&0x0f) * 4
 					if ihl >= 20 && 8+ihl+8 <= n && rx[8+ihl] == 8 &&
 						binary.BigEndian.Uint16(rx[8+ihl+4:8+ihl+6]) == echoID {

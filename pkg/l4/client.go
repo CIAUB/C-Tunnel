@@ -505,8 +505,14 @@ func (c *client) dialBackendTCP(ctx context.Context, port int) (net.Conn, error)
 }
 
 func (c *client) dialBackendUDP(port int) (net.Conn, error) {
+	var targets []string
+	if c.cfg.UDPBackendIPv6 {
+		targets = []string{net.JoinHostPort("::1", strconv.Itoa(port))}
+	} else {
+		targets = c.backendTargets(port)
+	}
 	var lastErr error
-	for _, addr := range c.backendTargets(port) {
+	for _, addr := range targets {
 		conn, err := net.Dial("udp", addr)
 		if err == nil {
 			if c.cfg.Transport == "udpmux" {

@@ -764,3 +764,28 @@ func TestReassignIndexUpdatesDerivedSubnets(t *testing.T) {
 		t.Fatalf("unexpected reassigned config: %+v", tc)
 	}
 }
+
+func TestIPv6PeerEndpoints(t *testing.T) {
+	mapped := catalog.TunnelConfig{Role: "iran", Method: "gre", LocalIP: "::ffff:192.0.2.1", RemoteIP: "::ffff:192.0.2.2"}
+	if err := Normalize(&mapped, nil); err != nil || mapped.LocalIP != "192.0.2.1" || mapped.RemoteIP != "192.0.2.2" {
+		t.Fatalf("mapped endpoints: %q, %q: %v", mapped.LocalIP, mapped.RemoteIP, err)
+	}
+	for _, method := range []string{"tcp", "ws", "udp", "gre", "wireguard", "game-udp"} {
+		tc := catalog.TunnelConfig{Role: "iran", Method: method, LocalIP: "2001:db8::1", RemoteIP: "2001:db8::2", LocalAlternates: []string{"2001:db8::3"}}
+		if err := Normalize(&tc, nil); err != nil {
+			t.Errorf("%s: %v", method, err)
+		}
+		tc.RemoteIP = "192.0.2.1"
+		if err := Normalize(&tc, nil); err == nil {
+			t.Errorf("%s accepted mixed-family path", method)
+		}
+	}
+	tc := catalog.TunnelConfig{Role: "iran", Method: "tcp", LocalIP: "2001:db8::1"}
+	if err := Normalize(&tc, nil); err != nil || tc.RemoteIP != "::" {
+		t.Fatalf("passive remote %q: %v", tc.RemoteIP, err)
+	}
+	tc = catalog.TunnelConfig{Role: "iran", Method: "sit", LocalIP: "2001:db8::1", RemoteIP: "2001:db8::2"}
+	if err := Normalize(&tc, nil); err == nil {
+		t.Fatal("SIT needs an IPv4 outer header")
+	}
+}

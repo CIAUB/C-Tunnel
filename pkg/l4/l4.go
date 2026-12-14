@@ -93,6 +93,8 @@ type Config struct {
 	Token    string      // the tunnel's 64-hex secret
 	Forwards []Forward
 	SNI      string
+	// UDPBackendIPv6 forwards UDP exclusively to the IPv6 loopback on this end.
+	UDPBackendIPv6 bool
 	// LocalSocket is the Unix socket path on Iran for Telegram relay streams.
 	LocalSocket string
 	// ProbeSocket is the Unix socket path for active tunnel echo/RTT probes.
@@ -121,6 +123,7 @@ type Config struct {
 	FECMode        string
 	streamConfig   *tls.Config
 	sharedTX       *crypto.FastAEAD
+	udpDialKey     []byte
 	// RateMbps caps per-direction throughput on this L4 tunnel (0 = unlimited).
 	RateMbps int
 	// Padding sets max random padding bytes for Stealth/Gaming/UDP-Crypt transports.
@@ -245,6 +248,13 @@ func (c *Config) check() error {
 			return err
 		}
 		c.sharedTX = tx
+	}
+	// Pooled UDP opens a new carrier for each flow. Reuse the derived key
+	// for this run, keeping independent cipher instances for every dial.
+	if c.Transport == "udp" && c.isDialer() {
+		c.udpDialKey = deriveKCPKey(c.Token)
+	} else {
+		c.udpDialKey = nil
 	}
 	if c.Logf == nil {
 		c.Logf = func(string, ...any) {}

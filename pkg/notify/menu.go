@@ -844,7 +844,7 @@ func (n *Notifier) panelDirectView(actorID int64) View {
 // tunnelHealth captures live tunnel status & active network probe metrics for /start.
 type tunnelHealth struct {
 	tc       catalog.TunnelConfig
-	stateKey string // "up", "down", "paused", "exhausted"
+	stateKey string // "up", "awaiting", "down", "paused", "exhausted"
 	ping     tunnel.PingResult
 }
 
@@ -864,18 +864,11 @@ func (n *Notifier) probeAllHealth(tcs []catalog.TunnelConfig) []tunnelHealth {
 		limit <- struct{}{}
 		wg.Go(func() {
 			defer func() { <-limit }()
-			if !n.Alive(tc) {
-				if !n.Enabled(tc) {
-					out[i].stateKey = "paused"
-					return
-				}
-				out[i].stateKey = "down"
-				out[i].ping = tunnel.PingResult{LossPct: 100}
-				return
-			}
-			out[i].stateKey = "up"
-			if n.Ping != nil {
+			out[i].stateKey = n.peerState(tc)
+			if out[i].stateKey == "up" && n.Ping != nil {
 				out[i].ping = n.Ping(tc)
+			} else if out[i].stateKey == "down" {
+				out[i].ping = tunnel.PingResult{LossPct: 100}
 			}
 		})
 	}
@@ -895,6 +888,9 @@ func healthLabels(lang string, h tunnelHealth) (statShort, statRich, pingStr, ne
 			return "OFF", "متوقف", "—", "خاموش", "OFF"
 		}
 		return "OFF", "Off", "—", "Stopped", "OFF"
+	case "awaiting":
+		label := tr(lang, "st.awaiting")
+		return "WAIT", label, "—", label, "WAIT"
 	case "down":
 		if lang == "fa" {
 			return "DOWN", "قطع", "—", "عدم پاسخ (100%)", "100%!"
@@ -939,6 +935,7 @@ func (n *Notifier) mainView(actorID int64) View {
 	results := n.probeAllHealth(tcs)
 
 	up, activeTotal := 0, 0
+	awaitingPeer := false
 	var rttSum float64
 	rttCount := 0
 	for _, r := range results {
@@ -949,8 +946,9 @@ func (n *Notifier) mainView(actorID int64) View {
 				rttSum += r.ping.RTTMs
 				rttCount++
 			}
-		} else if r.stateKey == "down" {
+		} else if r.stateKey == "down" || r.stateKey == "awaiting" {
 			activeTotal++
+			awaitingPeer = awaitingPeer || r.stateKey == "awaiting"
 		}
 	}
 	healthPct := 100
@@ -1010,6 +1008,9 @@ func (n *Notifier) mainView(actorID int64) View {
 		fmt.Fprintf(&fb, "│ HEALTH   │ %s │ %s │ %3d%%  │\n",
 			pad(fmt.Sprintf("%d/%d", up, len(results)), 3), pad(avgPing, 4), healthPct)
 		fb.WriteString("└──────────┴─────┴──────┴───────┘</pre>\n")
+		if awaitingPeer {
+			fmt.Fprintf(&fb, "WAIT = %s\n", esc(tr(lang, "st.awaiting")))
+		}
 		fb.WriteString(tr(lang, "menu.updated", nowClock))
 	}
 
@@ -1250,6 +1251,8 @@ func (n *Notifier) statusView() View {
 			iconKey = "up"
 			stShort = "UP "
 			btnStyle = "success"
+		case icon == "🟡":
+			iconKey, stShort, btnStyle = "awaiting", "WT ", ""
 		case icon == "⏸":
 			iconKey = "paused"
 			stShort = "OFF"
@@ -1313,6 +1316,8 @@ func (n *Notifier) tunnelView(name string) View {
 		}
 	case icon == "🟢":
 		iconKey = "up"
+	case icon == "🟡":
+		iconKey = "awaiting"
 	case icon == "⏸":
 		iconKey = "paused"
 	}

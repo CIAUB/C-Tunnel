@@ -49,6 +49,7 @@ var iconFallbacks = map[string]string{
 	"logs":         "📜",
 	"up":           "🟢",
 	"down":         "🔴",
+	"awaiting":     "🟡",
 	"paused":       "⏸",
 	"exhausted":    "⛔",
 	"ok":           "✅",

@@ -735,3 +735,27 @@ func TestStatusViewsRequirePeerEvidence(t *testing.T) {
 		}
 	}
 }
+
+func TestPeerUnverifiedWhileLocalTunnelIsUp(t *testing.T) {
+	tc := catalog.TunnelConfig{Method: "xgre", Reverse: true, LocalIP: "2001:db8::1", RemoteIP: "2001:db8::2"}
+	var local, peer bool
+	n := New("", func(catalog.TunnelConfig) bool { return peer }, func(catalog.TunnelConfig) bool { return true })
+	n.LocalUp = func(catalog.TunnelConfig) bool { return local }
+	n.Ping = nil
+	for _, step := range []struct {
+		local, peer bool
+		word, key   string
+	}{
+		{true, true, "up", "up"},
+		{true, false, "Awaiting peer", "awaiting"},
+		{true, true, "up", "up"},
+		{false, false, "down", "down"},
+	} {
+		local, peer = step.local, step.peer
+		_, word := n.state("en", tc)
+		health := n.probeAllHealth([]catalog.TunnelConfig{tc})[0]
+		if word != step.word || health.stateKey != step.key {
+			t.Fatalf("local=%t peer=%t: got word %q and health %q, want %q and %q", local, peer, word, health.stateKey, step.word, step.key)
+		}
+	}
+}

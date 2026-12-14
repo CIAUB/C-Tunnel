@@ -100,13 +100,22 @@ func TestLoadQUICDatagramConfig(t *testing.T) {
 }
 
 func TestReverseEndToEndIranTrafficToKharej(t *testing.T) {
+	for _, binding := range []struct {
+		network string
+		ip      net.IP
+	}{{"udp4", net.IPv4(127, 0, 0, 1)}, {"udp6", net.IPv6loopback}} {
+		t.Run(binding.network, func(t *testing.T) { testReverseUDP(t, binding.network, binding.ip) })
+	}
+}
+
+func testReverseUDP(t *testing.T, network string, ip net.IP) {
 	const sec = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
-	iranConn, err := net.ListenUDP("udp4", &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1), Port: 0})
+	iranConn, err := net.ListenUDP(network, &net.UDPAddr{IP: ip})
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer iranConn.Close()
-	kharejConn, err := net.ListenUDP("udp4", &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1), Port: 0})
+	kharejConn, err := net.ListenUDP(network, &net.UDPAddr{IP: ip})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -132,8 +141,10 @@ func TestReverseEndToEndIranTrafficToKharej(t *testing.T) {
 	kharejRx, _ := crypto.NewFastAEAD(sec, "iran>kharej")
 	kharejFr, _ := dpi.NewFramer(dpi.ProfileDTLS13, sec)
 
-	ka := kharejFr.Wrap(kharejTx.Seal(nil, nil, 16))
-	if _, err := kharejConn.WriteToUDP(ka, iranConn.LocalAddr().(*net.UDPAddr)); err != nil {
+	sender := &udpTunnel{conn: kharejConn, framer: kharejFr, tx: kharejTx, cfg: config{padding: 16}}
+	iranConn.SetReadDeadline(time.Now().Add(3 * time.Second))
+	kharejConn.SetReadDeadline(time.Now().Add(3 * time.Second))
+	if err := sender.sendKeepalive(make([]byte, kharejFr.HeaderLen()+512), iranConn.LocalAddr().(*net.UDPAddr), nil); err != nil {
 		t.Fatal(err)
 	}
 

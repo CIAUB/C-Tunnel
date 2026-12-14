@@ -6,11 +6,15 @@
 
 - The CLI asks `Use IPv6? [y/N]` before selecting a method or detecting or prompting for addresses in manual tunnel setup. Enter and `n` select IPv4. Imported setup links retain their IP family.
 
+- **IPv6 peer connectivity.** Added end-to-end IPv6 support in 47 of the 52 catalog methods across kernel, TUN, FRP, L4 and XGRE+FRP tunnels, including IPv6 client addresses in PROXY v2 and peer status in the CLI, Web Panel and Telegram Bot. PCK, FakeTCP and the ICMP data tunnel use IPv4. Native SIT and 6to4-GRE require outer IPv4. Raw Direct 6to4 also requires outer IPv4. Its reverse TCP and direct TURBO/HYPER TCP carriers support IPv6 peers.
+
 ### Fixed
 
 - **Send Real Client IP.** Editing only this option applies live on v2.2.1 engines and preserves existing TCP connections. With both ends enabled, new public TCP forwards deliver the verified IPv4 or IPv6 source address and port in a PROXY v2 header. Configure the destination to accept PROXY v2 before enabling it. Match both settings when interoperating with v2.2.0.
 - **Web Panel peer status.** The panel waits for the same peer verification used by the CLI and Telegram Bot across the tunnel catalog. XGRE+FRP with multiple lanes now verifies the peer over the selected tunnel route instead of requiring replies on a single interface. The panel shows a connected peer as **Connected**.
 - **Transport reliability.** RUDP-FEC and GAME-FEC use one carrier for their shared FEC and replay state. Pooled carriers release blocked reads on cancellation, and PCK accounts for the Linux loopback link header.
+
+- **Reverse UDP, GAME-FEC and GAME-DUP stability.** The authenticated, multi-message PROXY setup has a bounded 10-second handshake deadline. When a new peer process authenticates, the reverse pool cancels pending negotiations on carriers from the previous peer generation. The pooled UDP dialer derives the KCP key once per run and keeps a separate cipher instance for each connection. Updated kcp-go to v5.7.8 so closing a listener frees sessions still in its accept queue.
 
 ## [2.2.0]
 

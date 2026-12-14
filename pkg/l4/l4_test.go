@@ -34,12 +34,17 @@ func freePort(t *testing.T) int {
 // returns that port.
 func services(t *testing.T) int {
 	t.Helper()
+	return servicesOn(t, "127.0.0.1")
+}
+
+func servicesOn(t *testing.T, host string) int {
+	t.Helper()
 	port := freePort(t)
-	tl, err := net.Listen("tcp", net.JoinHostPort("127.0.0.1", strconv.Itoa(port)))
+	tl, err := net.Listen("tcp", net.JoinHostPort(host, strconv.Itoa(port)))
 	if err != nil {
 		t.Fatal(err)
 	}
-	ul, err := net.ListenUDP("udp", &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1), Port: port})
+	ul, err := net.ListenUDP("udp", &net.UDPAddr{IP: net.ParseIP(host), Port: port})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -72,6 +77,11 @@ func services(t *testing.T) int {
 // tunnel starts both ends of transport and returns the Iran-side forwarded port.
 func tunnel(t *testing.T, transport, kharejToken string, target int) (int, *Stats) {
 	t.Helper()
+	return tunnelWithUDPBackend(t, transport, kharejToken, target, false)
+}
+
+func tunnelWithUDPBackend(t *testing.T, transport, kharejToken string, target int, ipv6 bool) (int, *Stats) {
+	t.Helper()
 	tunPort, fwd := freePort(t), freePort(t)
 	for fwd == tunPort {
 		fwd = freePort(t)
@@ -79,7 +89,7 @@ func tunnel(t *testing.T, transport, kharejToken string, target int) (int, *Stat
 	iran := Config{Role: "iran", Transport: transport, Port: tunPort, Token: testToken,
 		Forwards: []Forward{{Listen: fwd, Target: target}}, Logf: t.Logf}
 	kharej := Config{Role: "kharej", Transport: transport, Port: tunPort, RemoteIP: "127.0.0.1",
-		Token: kharejToken, Pool: 4, Conns: 2, Logf: t.Logf}
+		UDPBackendIPv6: ipv6, Token: kharejToken, Pool: 4, Conns: 2, Logf: t.Logf}
 	ctx, cancel := context.WithCancel(context.Background())
 	ready := make(chan struct{})
 	serverDone := make(chan struct{})
@@ -463,5 +473,51 @@ func TestPeerVerificationNeedsRecentTrafficAndLiveSession(t *testing.T) {
 	c.st.Links.Store(0)
 	if c.recentPeer(now) {
 		t.Fatal("closed session still verified")
+	}
+}
+
+func TestLoopbackIPv6Backend(t *testing.T) {
+	port := servicesOn(t, "::1")
+	forward, _ := tunnelWithUDPBackend(t, "tcpmux", testToken, port, true)
+	roundTrip(t, forward, 1024, false)
+	udpTrip(t, forward)
+
+	// A second application on the same UDP port must not receive the payload.
+	other, err := net.ListenUDP("udp4", &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1), Port: port})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer other.Close()
+	udpTrip(t, forward)
+	other.SetReadDeadline(time.Now().Add(100 * time.Millisecond))
+	if _, _, err := other.ReadFromUDP(make([]byte, 2048)); err == nil {
+		t.Fatal("IPv4 backend received a duplicate datagram")
+	} else if timeout, ok := err.(net.Error); !ok || !timeout.Timeout() {
+		t.Fatal(err)
+	}
+}
+
+func TestPooledUDPKeyMatchesExistingPeers(t *testing.T) {
+	cfg := Config{Transport: "udp", Role: "kharej", RemoteIP: "127.0.0.1", Port: 443, Token: testToken}
+	if err := cfg.check(); err != nil {
+		t.Fatal(err)
+	}
+	if got := fmt.Sprintf("%x", cfg.udpDialKey); got != "0a7903e343540c0011c045c3eb45ea24c81c1bcdebf1a20383174a0d1205e84f" {
+		t.Fatal("pooled UDP key differs from the existing wire key")
+	}
+	sender, err := cfg.dialKCPBlock()
+	if err != nil {
+		t.Fatal(err)
+	}
+	receiver, err := kcpBlock(testToken)
+	if err != nil {
+		t.Fatal(err)
+	}
+	plain := bytes.Repeat([]byte{0x63}, 128)
+	ciphertext, decoded := make([]byte, len(plain)), make([]byte, len(plain))
+	sender.Encrypt(ciphertext, plain)
+	receiver.Decrypt(decoded, ciphertext)
+	if !bytes.Equal(plain, decoded) {
+		t.Fatal("existing peer could not decrypt pooled UDP payload")
 	}
 }

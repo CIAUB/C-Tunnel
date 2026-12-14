@@ -6,6 +6,8 @@ import (
 	"encoding/hex"
 	"errors"
 	"net/url"
+	"os"
+	"path/filepath"
 	"sort"
 	"strconv"
 	"strings"
@@ -138,5 +140,20 @@ func TestConfigMultiAdminManagement(t *testing.T) {
 	}
 	if _, err := VerifyPanelLoginToken(ptok+"0", cfg.Token, []int64{2002}, now.Add(time.Minute)); !errors.Is(err, ErrInvalidInitData) {
 		t.Fatalf("tampered panel token accepted: %v", err)
+	}
+}
+
+func TestResolveIPv6PanelURL(t *testing.T) {
+	dir := t.TempDir()
+	for name, body := range map[string]string{
+		"panel.json": `{"base_path":"/panel"}`,
+		"state.json": `{"panel_port":80,"tunnels":[{"local_ip":"2001:db8::1"}]}`,
+	} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(body), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got, https := ResolvePanelURL(dir, Config{}); got != "http://[2001:db8::1]/panel/" || https {
+		t.Fatalf("ResolvePanelURL = (%q, %t)", got, https)
 	}
 }

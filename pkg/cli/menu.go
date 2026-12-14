@@ -171,32 +171,27 @@ func methodOpt(m catalog.MethodSpec, reverse bool) MenuOpt {
 	return MenuOpt{Title: "rev+" + m.Name, Desc: "Reverse " + desc}
 }
 
-// chooseMethod asks for the IP family, mode, family of methods, group and
-// method. IPv6 underlay methods are available in direct mode only.
-func chooseMethod() (catalog.MethodSpec, bool, bool) {
+// chooseMethod asks for mode, family of methods, group and method.
+func chooseMethod(useIPv6 bool) (catalog.MethodSpec, bool, bool) {
 	none := func() (catalog.MethodSpec, bool, bool) { return catalog.MethodSpec{}, false, false }
-	useIPv6 := Confirm("Use IPv6?", false)
-	reverse := false
-	if !useIPv6 {
-		mode := ChooseOpt("Tunnel Mode", []MenuOpt{
-			{"REVERSE", "Anti-DPI Reverse (Kharej dials into Iran; hides Kharej IP)"},
-			{"DIRECT", "Direct tunnel (Iran connects to Kharej; supports ECO / TURBO / HYPER)"},
-		})
-		if mode == 0 {
-			return none()
-		}
-		reverse = mode == 1
+	mode := ChooseOpt("Tunnel Mode", []MenuOpt{
+		{"REVERSE", "Anti-DPI Reverse (Kharej dials into Iran; hides Kharej IP)"},
+		{"DIRECT", "Direct tunnel (Iran connects to Kharej; supports ECO / TURBO / HYPER)"},
+	})
+	if mode == 0 {
+		return none()
 	}
+	reverse := mode == 1
 	label := "DIRECT"
 	if reverse {
 		label = "REVERSE"
 	}
 	usable := func(name string) (catalog.MethodSpec, bool) {
 		m, ok := catalog.LookupMethod(name)
-		if !ok || m.Legacy || m.IPv6Underlay != useIPv6 {
+		if !ok || m.Legacy || (useIPv6 && !m.SupportsIPv6Endpoint() && !m.SupportsFRP) || (!useIPv6 && m.IPv6Underlay) {
 			return catalog.MethodSpec{}, false
 		}
-		if reverse && !m.L4() && !m.Crypt() && !m.SupportsFRP {
+		if reverse && (m.IPv6Underlay || (!m.L4() && !m.Crypt() && !m.SupportsFRP)) {
 			return catalog.MethodSpec{}, false
 		}
 		return m, true
@@ -208,8 +203,9 @@ func chooseMethod() (catalog.MethodSpec, bool, bool) {
 		desc := f.direct
 		if reverse {
 			desc = f.reverse
-		} else if useIPv6 {
-			desc = "IPv6 underlay (Direct only)"
+		}
+		if useIPv6 && desc != "" {
+			desc = "Methods that support IPv6 endpoints"
 		}
 		if desc == "" {
 			continue
@@ -293,7 +289,8 @@ func setupWizard(role string) {
 		return
 	}
 	Header()
-	m, rev, ok := chooseMethod()
+	useIPv6 := Confirm("Use IPv6?", false)
+	m, rev, ok := chooseMethod(useIPv6)
 	if !ok {
 		return
 	}
@@ -314,34 +311,52 @@ func setupWizard(role string) {
 		NoInterface: m.SupportsNoInterface(),
 		Index:       tunnel.NextIndex(st.Tunnels),
 	}
+	ipv6CarrierRequired := useIPv6 && !rev && m.SupportsFRP && !m.SupportsIPv6Endpoint()
+	if ipv6CarrierRequired {
+		tc.Carrier = true
+		tc.Profile = catalog.ProfileTurbo
+		Subtle("This method needs a TURBO or HYPER TCP carrier for IPv6 endpoints.")
+	}
 	if m.SupportsNoInterface() {
 		Subtle("Zero-interface mode forwards TCP & UDP ports directly without creating a TUN interface in `ip a`.")
 		tc.NoInterface = Confirm("Use zero-interface mode (recommended, keeps interfaces clean)?", true)
 	}
 	noIface := tc.InterfaceLess()
-	if m.IPv6Underlay {
-		tc.LocalIP = Ask("This server IPv6", publicIP(true))
-		remPrompt := "Remote server IPv6"
-		if tc.Reverse && role == "iran" {
-			remPrompt = "Remote server IPv6 (optional in reverse mode, Enter = dynamic)"
-		}
-		tc.RemoteIP = Ask(remPrompt, "")
-	} else {
-		defLocal := bindIP()
+	ipLabel := "IP"
+	var defLocal string
+	if useIPv6 {
+		ipLabel = "IPv6"
 		if noIface || tc.Reverse || m.StreamStealth() {
-			defLocal = publicIP(false)
+			defLocal = publicIP(true)
+		} else {
+			defLocal = hostip.Local6()
 		}
-		tc.LocalIP = Ask("This server IP", defLocal)
-		remPrompt := "Remote server IP"
-		if tc.Reverse && role == "iran" {
-			remPrompt = "Remote server IP (optional in reverse mode, Enter = Kharej dials in)"
-		} else if ((noIface && !tc.Reverse) || (m.StreamStealth() && !tc.Reverse)) && role == "kharej" {
-			remPrompt = "Iran server IP (optional, Enter = Iran dials in)"
-		} else if role == "kharej" {
-			remPrompt = "Iran server IP"
-		}
-		if !(noIface && tc.Reverse && role == "iran") && !(noIface && !tc.Reverse && role == "kharej") {
-			tc.RemoteIP = Ask(remPrompt, "")
+	} else if noIface || tc.Reverse || m.StreamStealth() {
+		defLocal = publicIP(false)
+	} else {
+		defLocal = bindIP()
+	}
+	tc.LocalIP = Ask("This server "+ipLabel, defLocal)
+	remPrompt := "Remote server " + ipLabel
+	if tc.Reverse && role == "iran" {
+		remPrompt += " (optional in reverse mode, Enter = Kharej dials in)"
+	} else if !tc.Reverse && role == "kharej" && (noIface || m.StreamStealth()) {
+		remPrompt = "Iran server " + ipLabel + " (optional, Enter = Iran dials in)"
+	} else if role == "kharej" {
+		remPrompt = "Iran server " + ipLabel
+	}
+	if !(noIface && tc.Reverse && role == "iran") && !(noIface && !tc.Reverse && role == "kharej") {
+		tc.RemoteIP = Ask(remPrompt, "")
+	}
+	for _, address := range []string{tc.LocalIP, tc.RemoteIP} {
+		if ip := net.ParseIP(address); ip != nil && (ip.To4() == nil) != useIPv6 {
+			family := "IPv4"
+			if useIPv6 {
+				family = "IPv6"
+			}
+			Err(fmt.Sprintf("Address %q must use %s.", address, family))
+			Pause()
+			return
 		}
 	}
 	if Confirm("Configure alternate IP paths for failover?", false) {
@@ -353,6 +368,9 @@ func setupWizard(role string) {
 		tc.RemoteAlternates = strings.Fields(strings.ReplaceAll(Ask("Alternate peer IPs", ""), ",", " "))
 	}
 	indexPrompt := "Subnet index 1-250 (10.77.N.0/30 — change if Kharej already uses this index)"
+	if tunnel.IPv6Only(m.Name) {
+		indexPrompt = "Subnet index 1-250 (IPv6 subnet fd77:<hex index>::/64)"
+	}
 	if noIface {
 		indexPrompt = "Tunnel index 1-250 (no TUN interface; change if needed)"
 	}
@@ -393,14 +411,20 @@ func setupWizard(role string) {
 		tc.Token = in
 		break
 	}
-	if !tunnel.IPv6Only(m.Name) && !noIface {
-		defIran := fmt.Sprintf("10.77.%d.1", tc.Index)
-		defKharej := fmt.Sprintf("10.77.%d.2", tc.Index)
-		iranTun := Ask("Iran local tunnel IPv4", defIran)
-		kharejTun := Ask("Kharej local tunnel IPv4", defKharej)
-		if role == "kharej" {
-			tc.TunLocal4, tc.TunRemote4 = kharejTun, iranTun
+	if !noIface {
+		if tunnel.IPv6Only(m.Name) {
+			iranTun := Ask("Iran local tunnel IPv6", fmt.Sprintf("fd77:%x::1", tc.Index))
+			kharejTun := Ask("Kharej local tunnel IPv6", fmt.Sprintf("fd77:%x::2", tc.Index))
+			if role == "kharej" {
+				iranTun, kharejTun = kharejTun, iranTun
+			}
+			tc.CarrierLocal6, tc.CarrierRemote6 = iranTun, kharejTun
 		} else {
+			iranTun := Ask("Iran local tunnel IPv4", fmt.Sprintf("10.77.%d.1", tc.Index))
+			kharejTun := Ask("Kharej local tunnel IPv4", fmt.Sprintf("10.77.%d.2", tc.Index))
+			if role == "kharej" {
+				iranTun, kharejTun = kharejTun, iranTun
+			}
 			tc.TunLocal4, tc.TunRemote4 = iranTun, kharejTun
 		}
 	}
@@ -463,7 +487,19 @@ func setupWizard(role string) {
 	if noIface {
 		askRealClientIP(&tc)
 	}
-	if !askPerformanceProfile(&tc, m) {
+	if ipv6CarrierRequired {
+		switch ChooseOpt("IPv6 TCP Carrier Profile", []MenuOpt{
+			{"TURBO", "8-stream BBR TCP carrier"},
+			{"HYPER", "16-stream BBR TCP carrier"},
+		}) {
+		case 1:
+			tc.Profile = catalog.ProfileTurbo
+		case 2:
+			tc.Profile = catalog.ProfileHyper
+		default:
+			return
+		}
+	} else if !askPerformanceProfile(&tc, m) {
 		return
 	}
 	if !tc.Reverse && m.SupportsFRP && (tc.Profile == catalog.ProfileTurbo || tc.Profile == catalog.ProfileHyper) {
@@ -676,7 +712,8 @@ func setupKharejLink(raw string) {
 		}
 		KV("Send Real Client IP", state)
 	} else {
-		KV("Tunnel IPv4", tc.TunLocal4+" -> "+tc.TunRemote4)
+		local, remote := tc.InnerIPs()
+		KV(innerAddressLabel(tc), local+" -> "+remote)
 	}
 	if old, exists := st.Find(tc.Name); exists && old.RemoteIP != tc.RemoteIP {
 		tc.Name = Ask("Name "+tc.Name+" is taken here, new local name", "")
@@ -745,6 +782,13 @@ func setupKharejLink(raw string) {
 	Pause()
 }
 
+func innerAddressLabel(tc catalog.TunnelConfig) string {
+	if tunnel.IPv6Only(tc.Method) {
+		return "Tunnel IPv6"
+	}
+	return "Tunnel IPv4"
+}
+
 // PrintTunnelConnected prints a modern rounded-box colored status card once a tunnel starts.
 func PrintTunnelConnected(tc catalog.TunnelConfig) {
 	const boxW = 60
@@ -787,10 +831,11 @@ func PrintTunnelConnected(tc catalog.TunnelConfig) {
 	if tc.RemoteIP != "" {
 		row("◆", "Peer Server", fmt.Sprintf("%s%s%s", White, tc.RemoteIP, Reset))
 	}
+	local, remote := tc.InnerIPs()
 	if tc.InterfaceLess() {
 		row("◆", "Tunnel Port", fmt.Sprintf("%s%d%s  %s(0-interface)%s", White, tc.Port, Reset, Gray, Reset))
-	} else if tc.TunLocal4 != "" {
-		row("◆", "Tunnel IPv4", fmt.Sprintf("%s%s%s %s⇄%s %s%s%s", White, tc.TunLocal4, Reset, BGreen, Reset, White, tc.TunRemote4, Reset))
+	} else if local != "" {
+		row("◆", innerAddressLabel(tc), fmt.Sprintf("%s%s%s %s⇄%s %s%s%s", White, local, Reset, BGreen, Reset, White, remote, Reset))
 	}
 	row("◆", "Service", fmt.Sprintf("%s%s%s  %s", White, unit, Reset, status.Service))
 	if len(tc.Ports) > 0 {
@@ -802,7 +847,7 @@ func PrintTunnelConnected(tc catalog.TunnelConfig) {
 			if tc.InterfaceLess() {
 				row("↳", "Forward", fmt.Sprintf("%s:%s%s %s→%s %s127.0.0.1:%s%s", White, src, Reset, BGreen, Reset, White, dst, Reset))
 			} else {
-				row("↳", "Forward", fmt.Sprintf("%s:%s%s %s→%s %s%s:%s%s", White, src, Reset, BGreen, Reset, White, tc.TunRemote4, dst, Reset))
+				row("↳", "Forward", fmt.Sprintf("%s:%s%s %s→%s %s%s%s", White, src, Reset, BGreen, Reset, White, net.JoinHostPort(remote, dst), Reset))
 			}
 		}
 	}

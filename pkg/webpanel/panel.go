@@ -601,11 +601,19 @@ func (s *Server) handleOverview(w http.ResponseWriter, r *http.Request) {
 		decimal := recorded.String()
 		recordedBytes = &decimal
 	}
+	type methodView struct {
+		catalog.MethodSpec
+		SupportsIPv6Endpoint bool
+	}
+	methods := make([]methodView, 0, len(catalog.Methods))
+	for _, method := range catalog.Methods {
+		methods = append(methods, methodView{method, method.SupportsIPv6Endpoint()})
+	}
 	writeJSON(w, http.StatusOK, map[string]any{
 		"version":     version.Version,
 		"system":      s.sampler.Sample(),
 		"csrf_token":  s.csrfToken,
-		"methods":     catalog.Methods,
+		"methods":     methods,
 		"new_methods": conntest.NewMethods,
 		"tunnels":     views,
 		"total_traffic": map[string]any{
@@ -622,13 +630,18 @@ func (s *Server) handleOverview(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleCreate(w http.ResponseWriter, r *http.Request) {
-	var tc catalog.TunnelConfig
-	if err := decodeJSON(r, &tc); err != nil {
+	var req struct {
+		catalog.TunnelConfig
+		AddressFamily string `json:"address_family"`
+	}
+	if err := decodeJSON(r, &req); err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid tunnel payload"})
 		return
 	}
-	if strings.TrimSpace(tc.LocalIP) == "" {
-		tc.LocalIP = defaultLocalIP(tc)
+	tc := req.TunnelConfig
+	if err := setFormLocalIP(&tc, req.AddressFamily); err != nil {
+		writeError(w, http.StatusBadRequest, err)
+		return
 	}
 	if tc.MTU == 0 && !tc.InterfaceLess() {
 		if m, ok := catalog.LookupMethod(tc.Method); ok && !m.L4() {
@@ -659,6 +672,7 @@ func (s *Server) handleUpdate(w http.ResponseWriter, r *http.Request) {
 	name := r.PathValue("name")
 	var req struct {
 		catalog.TunnelConfig
+		AddressFamily    string  `json:"address_family"`
 		SendRealClientIP *bool   `json:"send_real_client_ip"`
 		StreamTLS        *bool   `json:"stream_tls"`
 		QUICObfuscate    *bool   `json:"quic_obfuscate"`
@@ -672,6 +686,12 @@ func (s *Server) handleUpdate(w http.ResponseWriter, r *http.Request) {
 	}
 	tc := req.TunnelConfig
 	tc.Name = name
+	if req.AddressFamily != "" {
+		if err := setFormLocalIP(&tc, req.AddressFamily); err != nil {
+			writeError(w, http.StatusBadRequest, err)
+			return
+		}
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	st, err := s.store()

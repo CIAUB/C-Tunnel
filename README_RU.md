@@ -5,7 +5,7 @@
 <p align="center">
   <a href="https://github.com/CIAUB/C-Tunnel/releases/latest"><img src="https://img.shields.io/github/v/release/CIAUB/C-Tunnel?color=b91c1c&label=release" alt="Release"></a>
   <a href="https://github.com/CIAUB/C-Tunnel/actions/workflows/ci.yml"><img src="https://github.com/CIAUB/C-Tunnel/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
-  <img src="https://img.shields.io/badge/Go-1.26-00ADD8?logo=go&logoColor=white" alt="Go 1.26">
+  <img src="https://img.shields.io/badge/Go-1.26.2%2B-00ADD8?logo=go&logoColor=white" alt="Go 1.26.2+">
   <img src="https://img.shields.io/badge/Linux-amd64%20%7C%20arm64%20%7C%20armv7-333?logo=linux&logoColor=white" alt="Linux amd64 | arm64 | armv7">
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-AGPL--3.0-525252" alt="AGPL-3.0"></a>
   <a href="https://t.me/CiAUB_CH"><img src="https://img.shields.io/badge/Telegram-@CiAUB__CH-26A5E4?logo=telegram&logoColor=white" alt="Telegram"></a>
@@ -42,6 +42,10 @@ curl -fsSLo install.sh https://raw.githubusercontent.com/CIAUB/C-Tunnel/main/ins
 ## Что изменилось в 2.2.1
 
 При ручном создании туннеля ответьте `y` на вопрос `Use IPv6? [y/N]` до выбора метода и определения IP. Enter или `n` выбирает IPv4. Импорт ссылки настройки сохраняет указанное в ней семейство IP.
+
+Адреса узлов IPv6 поддерживаются в 47 из 52 методов каталога, включая туннели ядра, TUN, FRP, L4 и XGRE+FRP. CLI, веб-панель и бот Telegram используют общую проверку узлов. Туннели передачи данных PCK, FakeTCP и ICMP используют IPv4. Нативным SIT и 6to4-GRE нужен внешний IPv4. Прямому 6to4 без TCP тоже нужен внешний IPv4. Для 6to4 между узлами IPv6 используйте обратный TCP-транспорт или прямой TCP с профилем TURBO/HYPER.
+
+Если UDP-сервис за туннелем без сетевого интерфейса слушает только на `[::1]`, задайте `Environment=L4_UDP_BACKEND_IPV6=true` в секции `[Service]` файла переопределения systemd для экземпляра `ctunnel-engine@NAME.service` на стороне Kharej. Перечитайте конфигурацию systemd и перезапустите этот экземпляр. По умолчанию UDP направляется на IPv4-адрес обратной петли.
 
 Сначала настройте приём PROXY protocol v2 на целевой службе. Для публичной переадресации TCP в туннеле без интерфейса включите **Send Real Client IP** на обоих узлах. Служба получит адрес IPv4 или IPv6 и порт клиента. Если оба узла работают на v2.2.1, изменение только этой настройки применяется на ходу. Открытые TCP-соединения сохраняют прежнее поведение. Если настройка включена только на Kharej, служба получит заголовок LOCAL без адреса клиента. Если на Kharej настройка выключена, служба получит поток приложения напрямую. При использовании узла v2.2.0 настройки обоих узлов должны совпадать.
 
@@ -397,6 +401,8 @@ journalctl -u ctunnel@t1 -u ctunnel-engine@t1 -n 50
 
 <details>
 <summary>Сборка из исходников</summary>
+
+Для сборки C-Tunnel v2.2.1 из исходников требуется Go 1.26.2 или новее.
 
 ```bash
 git clone https://github.com/CIAUB/C-Tunnel.git

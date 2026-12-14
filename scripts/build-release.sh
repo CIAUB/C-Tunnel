@@ -89,8 +89,8 @@ EOF
 
 # Lightweight per-architecture offline bundles.
 make_offline_bundle "linux/amd64" "ctunnel-offline-amd64.zip" "ctunnel-offline-amd64.tar.gz" amd64
-make_offline_bundle "linux/arm64" "ctunnel-offline-arm64.zip" "" arm64
-make_offline_bundle "linux/armv7" "ctunnel-offline-armv7.zip" "" armv7
+make_offline_bundle "linux/arm64" "ctunnel-offline-arm64.zip" "ctunnel-offline-arm64.tar.gz" arm64
+make_offline_bundle "linux/armv7" "ctunnel-offline-armv7.zip" "ctunnel-offline-armv7.tar.gz" armv7
 # Universal all-architecture bundle for mixed/unknown CPUs.
 make_offline_bundle "linux/amd64, linux/arm64, linux/armv7" "ctunnel-offline.zip" "ctunnel-offline.tar.gz" amd64 arm64 armv7
 
