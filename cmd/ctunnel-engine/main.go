@@ -258,13 +258,22 @@ func loadConfigWithOverrides(path string, overrides map[string]string) (config, 
 		*setting.value = value
 	}
 	streamTLSSetting := env["STREAM_TLS"]
-	if cfg.kind == catalog.MethodQUICDatagram {
+	if m.Name == catalog.MethodAtlas {
+		if !rev || directL4 || car || env["QUIC_CONGESTION"] != "" || env["QUIC_OBFUSCATE"] != "" || env["FEC_MODE"] != "" {
+			return config{}, fmt.Errorf("%s: Atlas requires Reverse mode without QUIC or FEC options", path)
+		}
+		// NormalizeFECMode defaults to fixed for KCP. Atlas has no FEC layer.
+		cfg.fecMode = ""
+	}
+	if m.RequiresPinnedTLS() {
 		if streamTLSSetting == "0" || streamTLSSetting == "false" {
 			return config{}, fmt.Errorf("%s: %s requires pinned TLS 1.3", path, cfg.kind)
 		}
 		if streamTLSSetting == "" {
 			streamTLSSetting = "1"
 		}
+	}
+	if cfg.kind == catalog.MethodQUICDatagram {
 		var ok bool
 		cfg.quicCongestion, ok = catalog.NormalizeQUICCongestion(env["QUIC_CONGESTION"])
 		if !ok {
@@ -312,7 +321,7 @@ func loadConfigWithOverrides(path string, overrides map[string]string) (config, 
 		if cfg.streamEdge != "" && ((cfg.kind != "wss" && cfg.kind != "wssmux") || !l4.ValidStreamEdge(cfg.streamEdge)) {
 			return config{}, fmt.Errorf("%s: invalid STREAM_EDGE for %s", path, cfg.kind)
 		}
-		if cfg.kind == catalog.MethodQUICDatagram && (cfg.streamPadding != 0 || cfg.streamJitter != 0) {
+		if m.RequiresPinnedTLS() && (cfg.streamPadding != 0 || cfg.streamJitter != 0) {
 			return config{}, fmt.Errorf("%s: %s does not support STREAM_PADDING or STREAM_JITTER_MS", path, cfg.kind)
 		}
 	default:

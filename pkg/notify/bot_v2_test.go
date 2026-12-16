@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"sync"
 	"testing"
@@ -441,7 +442,7 @@ func TestPremiumEmojiFullCoverageMessagesAndButtons(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	t1 := catalog.TunnelConfig{Name: "ir-game", Role: "kharej", Method: "game-udp", BackupMethod: "game-dtls", LocalIP: "203.0.113.1", RemoteIP: "198.51.100.1", Port: 24001, QuotaGB: 100}
+	t1 := catalog.TunnelConfig{Name: "ir-game", Role: "kharej", Method: "game-udp", BackupMethod: "game-fec", LocalIP: "203.0.113.1", RemoteIP: "198.51.100.1", Port: 24001, QuotaGB: 100}
 	if err := tunnel.Save(st, &t1); err != nil {
 		t.Fatal(err)
 	}
@@ -584,7 +585,7 @@ func TestPremiumEmojiFullCoverageMessagesAndButtons(t *testing.T) {
 			"downAlert":   plainView(tr(lang, "down", "ir-game", "1m", "game-udp", "kh-1"), nil),
 			"backAlert":   plainView(tr(lang, "back", "ir-game", "1m", "game-udp"), nil),
 			"upAlert":     plainView(tr(lang, "up", "kh-1", tr(lang, "why.boot"), "2.0.1"), nil),
-			"switchAlert": plainView(tr(lang, "switched", "🔀", "ir-game", "game-dtls", "timeout"), nil),
+			"switchAlert": plainView(tr(lang, "switched", "🔀", "ir-game", "game-fec", "timeout"), nil),
 			"backupCap":   plainView(formatBackupCaption(lang, "kh-1", 1, 1024, 2048, true), nil),
 		}
 		for name, rawView := range views {
@@ -757,5 +758,49 @@ func TestPeerUnverifiedWhileLocalTunnelIsUp(t *testing.T) {
 		if word != step.word || health.stateKey != step.key {
 			t.Fatalf("local=%t peer=%t: got word %q and health %q, want %q and %q", local, peer, word, health.stateKey, step.word, step.key)
 		}
+	}
+}
+
+func TestAtlasMethodShowsActiveTransport(t *testing.T) {
+	oldDir := tunnel.L4Dir
+	tunnel.L4Dir = t.TempDir()
+	t.Cleanup(func() { tunnel.L4Dir = oldDir })
+	tc := catalog.TunnelConfig{Name: "atlas-example", Method: catalog.MethodAtlas}
+	dir := filepath.Join(tunnel.L4Dir, tunnel.Dev(tc.Name))
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "atlas"), []byte("tcp 2 2097152 67108864 3145728 4 536870912 524288\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	n := &Notifier{}
+	if got := n.method(tc); got != "atlas · TCP (2 switches)" {
+		t.Errorf("Atlas status label: %q", got)
+	}
+	want := []atlasStatusField{
+		{"Atlas TCP buffer", "2.0 MiB / 64.0 MiB"},
+		{"TCP peak", "3.0 MiB"},
+		{"Backpressure", "4"},
+		{"UDP queued", "512.0 KiB"},
+		{"Go memory target", "512.0 MiB"},
+	}
+	if got := atlasStatusFields("en", tc, nil); !reflect.DeepEqual(got, want) {
+		t.Errorf("Atlas resources: got %v, want %v", got, want)
+	}
+}
+
+func TestLegacyDirectL4MethodLabel(t *testing.T) {
+	n := &Notifier{}
+	for _, tc := range []catalog.TunnelConfig{
+		{Method: "tcp", DirectL4: true},
+		{Method: "stealth-ws", NoInterface: true},
+	} {
+		if got := n.method(tc); got != tc.Method+" (Legacy Direct L4)" {
+			t.Errorf("method label: %q", got)
+		}
+	}
+	tc := catalog.TunnelConfig{Method: "tcp", Reverse: true}
+	if got := n.method(tc); got != "tcp" {
+		t.Errorf("Reverse method label: %q", got)
 	}
 }

@@ -195,7 +195,7 @@ func TestReturnLinkPreservesLocalForwardRules(t *testing.T) {
 		t.Fatal(err)
 	}
 	iran := iranTunnel("tcp", "203.0.113.20")
-	iran.Name, iran.DirectL4, iran.Ports = "ir-local", true, []string{"9000=8443"}
+	iran.Name, iran.Reverse, iran.Ports = "ir-local", true, []string{"9000=8443"}
 	if err := Save(st, &iran); err != nil {
 		t.Fatal(err)
 	}
@@ -213,6 +213,7 @@ func TestReturnLinkPreservesLocalForwardRules(t *testing.T) {
 	}
 	other := returned
 	other.RemoteIP, other.Ports = "203.0.113.21", nil
+	other.Port++ // Reverse listeners on the same host need distinct ports.
 	if err := Import(st, &other); err != nil {
 		t.Fatal(err)
 	}

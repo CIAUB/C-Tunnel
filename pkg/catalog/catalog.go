@@ -133,7 +133,10 @@ type MethodSpec struct {
 	Legacy        bool // deprecated for new tunnels; existing tunnels remain manageable
 }
 
-const MethodQUICDatagram = "quic-datagram"
+const (
+	MethodQUICDatagram = "quic-datagram"
+	MethodAtlas        = "atlas"
+)
 
 const (
 	FECFixed    = "fixed"
@@ -141,22 +144,22 @@ const (
 )
 
 var Methods = []MethodSpec{
-	{ID: 1, Name: "6to4", Title: "6to4 (SIT carrier + IPIP6 inside)", Summary: "IPv6-in-IPv4 carrier with IPv4 inside. Supports raw Direct (MikroTik-ready), TURBO/HYPER BBR TCP carrier, and Reverse frp+.", Family: FamilyKernelL3, Overhead: 60, SupportsFOU: true, SupportsFRP: true, MikroTik: true},
+	{ID: 1, Name: "6to4", Title: "6to4 (SIT carrier + IPIP6 inside)", Summary: "IPv6-in-IPv4 carrier with IPv4 inside. Supports raw Direct (MikroTik-ready), TURBO/HYPER BBR TCP carrier, and Reverse frp+.", Family: FamilyKernelL3, Overhead: 60, SupportsFOU: true, SupportsFRP: true, MikroTik: true, Legacy: true},
 	{ID: 2, Name: "6to4-gre", Title: "6to4-GRE (SIT carrier + IP6GRE inside)", Family: FamilyKernelL3, Overhead: 64, SupportsFOU: true, Legacy: true},
 	{ID: 3, Name: "sit", Title: "SIT (IPv6-in-IPv4, proto 41, IPv6 inside only)", Family: FamilyKernelL3, Overhead: 20, SupportsFOU: true, Legacy: true},
 	{ID: 4, Name: "ipip", Title: "IPIP (IPv4-in-IPv4, proto 4)", Summary: "Minimal 20B overhead kernel IPv4 tunnel. Supports raw Direct (MikroTik-ready), TURBO/HYPER BBR TCP carrier, and Reverse frp+.", Family: FamilyKernelL3, Overhead: 20, SupportsFOU: true, SupportsFRP: true, MikroTik: true},
 	{ID: 5, Name: "gre", Title: "GRE (proto 47)", Summary: "Classic kernel GRE with optional FOU and ECMP lanes. Supports raw Direct (MikroTik-ready), TURBO/HYPER BBR TCP carrier, and Reverse frp+.", Family: FamilyKernelL3, Overhead: 24, SupportsFOU: true, SupportsFRP: true, SupportsLanes: true, MikroTik: true},
-	{ID: 6, Name: "ip6gre", Title: "IP6GRE (GRE over IPv6)", Summary: "Native GRE over IPv6 underlay when IPv4 paths are congested or throttled. Direct mode only.", Family: FamilyKernelL3, Overhead: 44, SupportsLanes: true, IPv6Underlay: true},
+	{ID: 6, Name: "ip6gre", Title: "IP6GRE (GRE over IPv6)", Summary: "Native GRE over IPv6 underlay when IPv4 paths are congested or throttled. Direct mode only.", Family: FamilyKernelL3, Overhead: 44, SupportsLanes: true, IPv6Underlay: true, Legacy: true},
 	{ID: 7, Name: "ipip6", Title: "IPIP6 (IPv4 over IPv6)", Family: FamilyKernelL3, Overhead: 40, IPv6Underlay: true, Legacy: true},
 	{ID: 8, Name: "ip6ip6", Title: "IP6IP6 (IPv6 over IPv6, IPv6 inside only)", Family: FamilyKernelL3, Overhead: 40, IPv6Underlay: true, Legacy: true},
-	{ID: 9, Name: "wireguard", Title: "WireGuard (kernel, ChaCha20-Poly1305)", Family: FamilyKernelL3, Overhead: 60, NeedsPort: true, MikroTik: true, Legacy: true},
+	{ID: 9, Name: "wireguard", Title: "WireGuard (kernel, ChaCha20-Poly1305)", Family: FamilyKernelL3, Overhead: 60, NeedsPort: true, MikroTik: true},
 	{ID: 10, Name: "xfrm-ipsec", Title: "GRE + kernel IPsec ESP (AES-GCM-256)", Family: FamilyKernelL3, Overhead: 62, Legacy: true},
 	{ID: 11, Name: "fou-gre", Title: "FOU-GRE (GRE inside UDP)", Family: FamilyKernelL3, Overhead: 32, NeedsPort: true, Legacy: true},
 	{ID: 12, Name: "gue-ipip", Title: "GUE-IPIP (IPIP inside GUE/UDP)", Family: FamilyKernelL3, Overhead: 32, NeedsPort: true, Legacy: true},
 	{ID: 13, Name: "ecmp-lanes", Title: "ECMP-Lanes (2-8 parallel keyed GRE)", Family: FamilyKernelL3, Overhead: 28, SupportsLanes: true, Legacy: true},
 	{ID: 41, Name: "bareudp", Title: "BareUDP (IPv4 straight inside UDP, kernel 5.7+)", Family: FamilyKernelL3, Overhead: 28, NeedsPort: true, Legacy: true},
 	{ID: 44, Name: "xgre", Title: "xGRE (eXtended multi-lane keyed GRE, ignore-df, FOU-ready)", Summary: "High-throughput multi-lane keyed GRE with ignore-df. Supports raw Direct (MikroTik-ready), TURBO/HYPER BBR TCP carrier, and Reverse frp+.", Family: FamilyKernelL3, Overhead: 28, SupportsFOU: true, SupportsFRP: true, SupportsLanes: true, MikroTik: true},
-	{ID: 45, Name: "xgre-ip", Title: "xGRE-IP (IPIP inside multi-lane keyed xGRE carrier)", Summary: "Double-encapsulated IPIP over multi-lane xGRE carrier. Supports raw Direct, TURBO/HYPER BBR TCP carrier, and Reverse frp+.", Family: FamilyKernelL3, Overhead: 48, SupportsFOU: true, SupportsFRP: true, SupportsLanes: true},
+	{ID: 45, Name: "xgre-ip", Title: "xGRE-IP (IPIP inside multi-lane keyed xGRE carrier)", Summary: "Double-encapsulated IPIP over multi-lane xGRE carrier. Supports raw Direct, TURBO/HYPER BBR TCP carrier, and Reverse frp+.", Family: FamilyKernelL3, Overhead: 48, SupportsFOU: true, SupportsFRP: true, SupportsLanes: true, Legacy: true},
 
 	{ID: 14, Name: "eoip", Title: "EoIP (MikroTik-compatible, raw GRE)", Summary: "MikroTik RouterOS Layer-2 bridge over raw GRE (Direct mode).", Family: FamilyKernelL2, Overhead: 42, Userspace: true, MikroTik: true},
 	{ID: 15, Name: "gretap", Title: "GRETAP (Ethernet over GRE)", Family: FamilyKernelL2, Overhead: 38, SupportsFOU: true, Legacy: true},
@@ -168,8 +171,8 @@ var Methods = []MethodSpec{
 
 	{ID: 22, Name: "quic-v1", Title: "QUIC short-header framing + AES-256-GCM", Family: FamilyUDPCrypt, Overhead: 64, NeedsPort: true, Userspace: true, Legacy: true},
 	{ID: 23, Name: "srtp-direct", Title: "RTP media framing + AES-256-GCM", Family: FamilyUDPCrypt, Overhead: 65, NeedsPort: true, Userspace: true, Legacy: true},
-	{ID: 24, Name: "wg-stealth", Title: "Random-magic header + junk burst + AES-256-GCM", Summary: "DPI-evasive encrypted UDP with per-key rotating header mask and startup junk burst.", Family: FamilyUDPCrypt, Overhead: 61, NeedsPort: true, Userspace: true},
-	{ID: 25, Name: "rudp-fec", Title: "XOR-FEC 2+1 parity + AES-256-GCM (lossy links)", Summary: "Encrypted UDP with 0-RTT 2+1 XOR parity recovery for heavy packet-loss paths.", Family: FamilyUDPCrypt, Overhead: 65, NeedsPort: true, Userspace: true},
+	{ID: 24, Name: "wg-stealth", Title: "Random-magic header + junk burst + AES-256-GCM", Summary: "DPI-evasive encrypted UDP with per-key rotating header mask and startup junk burst.", Family: FamilyUDPCrypt, Overhead: 61, NeedsPort: true, Userspace: true, Legacy: true},
+	{ID: 25, Name: "rudp-fec", Title: "XOR-FEC 2+1 parity + AES-256-GCM (lossy links)", Summary: "Encrypted UDP with 0-RTT 2+1 XOR parity recovery for heavy packet-loss paths.", Family: FamilyUDPCrypt, Overhead: 65, NeedsPort: true, Userspace: true, Legacy: true},
 	{ID: 26, Name: "dnscrypt-udp", Title: "DNS response framing + AES-256-GCM", Family: FamilyUDPCrypt, Overhead: 65, NeedsPort: true, Userspace: true, Legacy: true},
 	{ID: 27, Name: "ntp-direct", Title: "NTPv4 framing + AES-256-GCM", Family: FamilyUDPCrypt, Overhead: 61, NeedsPort: true, Userspace: true, Legacy: true},
 	{ID: 28, Name: "openvpn-dco", Title: "OpenVPN P_DATA_V2 framing + AES-256-GCM", Family: FamilyUDPCrypt, Overhead: 61, NeedsPort: true, Userspace: true, Legacy: true},
@@ -177,32 +180,38 @@ var Methods = []MethodSpec{
 	{ID: 39, Name: "gtp-u", Title: "GTP-U G-PDU framing (mobile core) + AES-256-GCM", Family: FamilyUDPCrypt, Overhead: 61, NeedsPort: true, Userspace: true, Legacy: true},
 	{ID: 40, Name: "esp-udp", Title: "IPsec ESP-in-UDP framing (NAT-T) + AES-256-GCM", Family: FamilyUDPCrypt, Overhead: 61, NeedsPort: true, Userspace: true, Legacy: true},
 
-	{ID: 37, Name: "faketcp", Title: "Hand-built TCP segments with TLS records + AES-256-GCM", Summary: "Bypasses UDP blocks using stateless hand-built TCP segments carrying TLS records.", Family: FamilyStealth, Overhead: 82, NeedsPort: true, Userspace: true},
-	{ID: 38, Name: "icmp", Title: "ICMP echo (ping) + AES-256-GCM", Summary: "Emergency stealth tunnel inside ICMP ping packets when TCP and UDP are blocked.", Family: FamilyStealth, Overhead: 53, Userspace: true},
+	{ID: 37, Name: "faketcp", Title: "Hand-built TCP segments with TLS records + AES-256-GCM", Summary: "Bypasses UDP blocks using stateless hand-built TCP segments carrying TLS records.", Family: FamilyStealth, Overhead: 82, NeedsPort: true, Userspace: true, Legacy: true},
+	{ID: 38, Name: "icmp", Title: "ICMP echo (ping) + AES-256-GCM", Summary: "Emergency stealth tunnel inside ICMP ping packets when TCP and UDP are blocked.", Family: FamilyStealth, Overhead: 53, Userspace: true, Legacy: true},
 	{ID: 50, Name: "stealth-tcp", Title: "Stealth TCP (TLS 1.3 record framing + AES-256-GCM · Multi-Stream L3)", Summary: "Encrypted multi-stream L3 TUN tunnel shaped like TLS 1.3 ApplicationData over BBR TCP. Works in Direct and Reverse modes.", Family: FamilyStealth, Overhead: 61, NeedsPort: true, Userspace: true},
 	{ID: 51, Name: "stealth-ws", Title: "Stealth WebSocket (Encrypted WS + AES-256-GCM · Multi-Stream L3)", Summary: "Encrypted multi-stream L3 TUN tunnel over WebSocket with secret path and optional Host/SNI. Works in Direct and Reverse modes.", Family: FamilyStealth, Overhead: 72, NeedsPort: true, Userspace: true},
 
 	{ID: 29, Name: "tcp", Title: "TCP (a pooled connection per user connection)", Family: FamilyReverseL4, NeedsPort: true, Userspace: true},
 	{ID: 30, Name: "tcpmux", Title: "TCP + MUX (streams over a few connections)", Family: FamilyReverseL4, NeedsPort: true, Userspace: true},
-	{ID: 31, Name: "pck", Title: "TCP + PCK (KCP in hand-built TCP segments, raw socket)", Family: FamilyReverseL4, NeedsPort: true, Userspace: true},
-	{ID: 32, Name: "ws", Title: "WebSocket", Family: FamilyReverseL4, NeedsPort: true, Userspace: true},
-	{ID: 33, Name: "wsmux", Title: "WebSocket + MUX", Family: FamilyReverseL4, NeedsPort: true, Userspace: true},
+	{ID: 31, Name: "pck", Title: "TCP + PCK (KCP in hand-built TCP segments, raw socket)", Family: FamilyReverseL4, NeedsPort: true, Userspace: true, Legacy: true},
+	{ID: 32, Name: "ws", Title: "WebSocket", Family: FamilyReverseL4, NeedsPort: true, Userspace: true, Legacy: true},
+	{ID: 33, Name: "wsmux", Title: "WebSocket + MUX", Family: FamilyReverseL4, NeedsPort: true, Userspace: true, Legacy: true},
 	{ID: 34, Name: "wss", Title: "WebSocket in TLS", Family: FamilyReverseL4, NeedsPort: true, Userspace: true},
 	{ID: 35, Name: "wssmux", Title: "WebSocket in TLS + MUX", Family: FamilyReverseL4, NeedsPort: true, Userspace: true},
 	{ID: 42, Name: "udp", Title: "UDP (a KCP session per user connection, AES)", Family: FamilyReverseL4, NeedsPort: true, Userspace: true},
-	{ID: 43, Name: "udpmux", Title: "UDP + MUX (streams over a few KCP sessions, AES)", Family: FamilyReverseL4, NeedsPort: true, Userspace: true},
+	{ID: 43, Name: "udpmux", Title: "UDP + MUX (streams over a few KCP sessions, AES)", Family: FamilyReverseL4, NeedsPort: true, Userspace: true, Legacy: true},
 	{ID: 52, Name: MethodQUICDatagram, Title: "QUIC DATAGRAM (UDP over QUIC)", Summary: "TCP streams and unreliable UDP datagrams share a QUIC connection secured by pinned TLS 1.3.", Family: FamilyReverseL4, NeedsPort: true, Userspace: true},
+	{ID: 53, Name: MethodAtlas, Title: "Atlas (TCP and UDP on one port)", Summary: "Reverse port forwarding with a pinned TLS 1.3 listener and one tunnel port for TCP and UDP.", Family: FamilyReverseL4, NeedsPort: true, Userspace: true},
 
 	{ID: 46, Name: "game-udp", Title: "Gaming UDP (Ultra-Low Ping · 4B header, DSCP EF, zero-batch)", Summary: "Best for lowest possible ping & jitter on clean links (FPS / competitive). Immediate UDP flush, DSCP EF QoS, no head-of-line blocking.", Family: FamilyGaming, Overhead: 57, NeedsPort: true, Userspace: true},
 	{ID: 47, Name: "game-fec", Title: "Gaming FEC (Packet-Loss Shield · 2+1 XOR-FEC + DSCP EF)", Summary: "Best for unstable or lossy links (2-15% packet loss). Recovers dropped packets in 0-RTT without retransmission ping spikes.", Family: FamilyGaming, Overhead: 65, NeedsPort: true, Userspace: true},
 	{ID: 48, Name: "game-dup", Title: "Gaming Dual-Send (Zero-Spike Redundant UDP + Dedup)", Summary: "Best for severe bursty packet loss. Duplicates small game packets (<=300B) and delivers the first arriving copy with zero FEC grouping wait.", Family: FamilyGaming, Overhead: 59, NeedsPort: true, Userspace: true},
-	{ID: 49, Name: "game-kcp", Title: "Gaming Fast-KCP L4 (NoDelay Port-Forward · No TUN)", Summary: "Best for Direct/Reverse game port forwarding without TUN interfaces on lossy paths. Tuned NoDelay KCP + fast UDP forwarding + DSCP EF.", Family: FamilyGaming, NeedsPort: true, Userspace: true},
-	{ID: 21, Name: "game-dtls", Title: "Gaming DTLS 1.3 (Encrypted Stealth UDP · Anti-DPI Low-Jitter)", Summary: "Best when plain game UDP is throttled by DPI. Real DTLS 1.3 ciphertext framing + AES-256-GCM + DSCP EF QoS with zero batching.", Family: FamilyGaming, Overhead: 66, NeedsPort: true, Userspace: true},
+	{ID: 49, Name: "game-kcp", Title: "Gaming Fast-KCP L4 (NoDelay Port-Forward · No TUN)", Summary: "Best for Direct/Reverse game port forwarding without TUN interfaces on lossy paths. Tuned NoDelay KCP + fast UDP forwarding + DSCP EF.", Family: FamilyGaming, NeedsPort: true, Userspace: true, Legacy: true},
+	{ID: 21, Name: "game-dtls", Title: "Gaming DTLS 1.3 (Encrypted Stealth UDP · Anti-DPI Low-Jitter)", Summary: "Best when plain game UDP is throttled by DPI. Real DTLS 1.3 ciphertext framing + AES-256-GCM + DSCP EF QoS with zero batching.", Family: FamilyGaming, Overhead: 66, NeedsPort: true, Userspace: true, Legacy: true},
 }
 
 // L4 reports whether m is a layer-4 port-forwarding transport (no tunnel
 // interface or tunnel IP; forwarded ports served by the engine itself).
 func (m MethodSpec) L4() bool { return m.Family == FamilyReverseL4 || m.Name == "game-kcp" }
+
+// RequiresPinnedTLS reports whether the transport always uses a pinned listener.
+func (m MethodSpec) RequiresPinnedTLS() bool {
+	return m.Name == MethodQUICDatagram || m.Name == MethodAtlas
+}
 
 // SupportsIPv6Endpoint reports whether this method can use IPv6 between peers.
 func (m MethodSpec) SupportsIPv6Endpoint() bool {
@@ -382,8 +391,11 @@ func (tc TunnelConfig) SupportsStreamTLS() bool {
 	if !ok {
 		return false
 	}
+	if m.RequiresPinnedTLS() {
+		return true
+	}
 	switch m.Name {
-	case "tcp", "tcpmux", "ws", "wsmux", "wss", "wssmux", "stealth-tcp", "stealth-ws", MethodQUICDatagram:
+	case "tcp", "tcpmux", "ws", "wsmux", "wss", "wssmux", "stealth-tcp", "stealth-ws":
 		return true
 	}
 	return m.SupportsFRP && (tc.Reverse || tc.Carrier)
@@ -475,8 +487,13 @@ func (tc TunnelConfig) requiresTransportSetupV1() bool {
 // EncodeSetupLink creates the ctunnel:// link that configures the other server.
 func EncodeSetupLink(tc TunnelConfig) (string, error) {
 	peer := PeerConfig(tc)
-	if m, ok := LookupMethod(peer.Method); ok && m.Name == MethodQUICDatagram {
-		peer.StreamTLS = true
+	if m, ok := LookupMethod(peer.Method); ok {
+		if m.Name == MethodAtlas && (!peer.Reverse || peer.DirectL4) {
+			return "", errors.New("Atlas setup link requires Reverse mode")
+		}
+		if m.RequiresPinnedTLS() {
+			peer.StreamTLS = true
+		}
 	}
 	var data any = peer
 	if peer.PathCount() > 1 {
@@ -553,12 +570,17 @@ func DecodeSetupLink(link string) (TunnelConfig, error) {
 		tc = *payload.StreamV1
 	default:
 		m, _ := LookupMethod(tc.Method)
-		if tc.StreamTLS || m.Name == MethodQUICDatagram {
+		if tc.StreamTLS || m.RequiresPinnedTLS() {
 			return TunnelConfig{}, errors.New("protected stream setup link is missing its version envelope")
 		}
 	}
-	if m, _ := LookupMethod(tc.Method); m.Name == MethodQUICDatagram && !tc.StreamTLS {
-		return TunnelConfig{}, errors.New("QUIC DATAGRAM setup link requires pinned TLS")
+	if m, _ := LookupMethod(tc.Method); m.RequiresPinnedTLS() {
+		if !tc.StreamTLS {
+			return TunnelConfig{}, fmt.Errorf("setup link for %s requires pinned TLS", m.Name)
+		}
+		if m.Name == MethodAtlas && (!tc.Reverse || tc.DirectL4) {
+			return TunnelConfig{}, errors.New("Atlas setup link requires Reverse mode")
+		}
 	}
 	if tc.PathCount() > 1 && payload.MultiPathV1 == nil {
 		return TunnelConfig{}, errors.New("multipath setup link is missing its version envelope")

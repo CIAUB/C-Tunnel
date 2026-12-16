@@ -15,6 +15,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"ctunnel/pkg/atlas"
 	"ctunnel/pkg/hostip"
 )
 
@@ -429,7 +430,7 @@ func (c *client) muxWorker(ctx context.Context) {
 		if !ok {
 			continue
 		}
-		sess, err := newCarrierMux(conn, true, c.cfg.Profile)
+		sess, err := c.cfg.authenticatedMux(conn, true, c.st)
 		if err != nil {
 			conn.Close()
 			c.fail(ctx, "session", err)
@@ -577,31 +578,36 @@ func (c *client) serve(ctx context.Context, st net.Conn, target streamTarget) {
 		carrier := st
 		stop := context.AfterFunc(ctx, func() { abortCarrier(carrier); _ = local.Close() })
 		defer stop()
-		datagrams, err := quicDatagramFlow(st, false)
+		datagrams, err := datagramFlow(st, false)
 		if err != nil {
 			_ = local.Close()
 			_ = st.Close()
 			return
 		}
 		st = datagrams
-		q := newDatagramBatch(c.cfg.tuning().udpQueue)
-		go func() {
-			var out []byte
-			for {
-				var payload int
-				var ok bool
-				out, payload, ok = q.take(out, udpBatchLimit)
-				if !ok {
-					return
+		// Atlas already owns its bounded, expiring send queue.
+		direct, managed := st.(*atlas.Stream)
+		var q *datagramBatch
+		if !managed {
+			q = newDatagramBatch(c.cfg.tuning().udpQueue)
+			go func() {
+				var out []byte
+				for {
+					var payload int
+					var ok bool
+					out, payload, ok = q.take(out, udpBatchLimit)
+					if !ok {
+						return
+					}
+					if _, err := st.Write(out); err != nil {
+						local.Close()
+						st.Close()
+						return
+					}
+					c.st.Up.Add(int64(payload))
 				}
-				if _, err := st.Write(out); err != nil {
-					local.Close()
-					st.Close()
-					return
-				}
-				c.st.Up.Add(int64(payload))
-			}
-		}()
+			}()
+		}
 		go func() {
 			bp := dgramBufs.Get().(*[]byte)
 			defer dgramBufs.Put(bp)
@@ -623,11 +629,18 @@ func (c *client) serve(ctx context.Context, st net.Conn, target streamTarget) {
 			if err != nil {
 				break
 			}
-			if !q.push(buf[:n]) {
+			if managed {
+				if direct.WriteDatagram(buf[:n]) != nil {
+					break
+				}
+				c.st.Up.Add(int64(n))
+			} else if !q.push(buf[:n]) {
 				break
 			}
 		}
-		q.close()
+		if q != nil {
+			q.close()
+		}
 		local.Close()
 		st.Close()
 	default:

@@ -40,6 +40,9 @@ func modeTag(r Result) string {
 	if r.Mode != "" {
 		return r.Mode
 	}
+	if strings.HasPrefix(r.Method, "frp+") || strings.HasPrefix(r.Method, "rev+") || catalog.IsL4(r.Method) {
+		return "REVERSE"
+	}
 	return "DIRECT"
 }
 
@@ -264,6 +267,9 @@ func BestSettings(rows []Result, pathMTU int) Best {
 	b := Best{PathMTU: pathMTU, Mode: "DIRECT"}
 	var direct []Result
 	for _, r := range rows {
+		if !validResult(r) || UnpairedReason(r.Method) != "" {
+			continue
+		}
 		if modeTag(r) == "DIRECT" {
 			direct = append(direct, r)
 		} else if r.Method != CarrierMethod && r.Status() == "ok" && r.Total() > b.RevDown+b.RevUp {
@@ -306,8 +312,8 @@ func (b Best) String() string {
 	} else {
 		s.WriteString("   ↓ = iran → kharej, ↑ = kharej → iran\n")
 	}
-	if b.LossPct > 0 && b.Method != "rudp-fec" {
-		s.WriteString("   the path loses packets: try rudp-fec\n")
+	if b.LossPct > 0 && b.Method != "game-fec" {
+		s.WriteString("   the path loses packets: try game-fec\n")
 	}
 	return s.String()
 }

@@ -62,6 +62,12 @@ func Save(st *catalog.Store, tc *catalog.TunnelConfig) error {
 
 func save(st *catalog.Store, tc *catalog.TunnelConfig, restoring bool) error {
 	name := SanitizeName(tc.Name)
+	if !restoring {
+		old, _ := st.Find(name)
+		if err := validateSelection(*tc, old); err != nil {
+			return err
+		}
+	}
 	var others []catalog.TunnelConfig
 	for _, t := range st.Tunnels {
 		if t.Name != name {
@@ -117,17 +123,6 @@ func Create(st *catalog.Store, tc *catalog.TunnelConfig) error {
 	tc.Name = SanitizeName(tc.Name)
 	if _, exists := st.Find(tc.Name); exists && tc.Name != "" {
 		return fmt.Errorf("a tunnel named %q already exists", tc.Name)
-	}
-	if m, ok := catalog.LookupMethod(tc.Method); ok {
-		if m.Legacy {
-			return fmt.Errorf("method %q is deprecated and cannot be created anymore (existing tunnels remain manageable)", m.Name)
-		}
-		if tc.Reverse && !m.L4() && !m.Crypt() && !m.SupportsFRP {
-			return fmt.Errorf("reverse frp+ mode is only available for core L3 methods (xgre, xgre-ip, 6to4, ipip, gre), not %s", m.Name)
-		}
-	}
-	if bm, ok := catalog.LookupMethod(tc.BackupMethod); tc.BackupMethod != "" && ok && bm.Legacy {
-		return fmt.Errorf("backup method %q is deprecated; choose an active protocol", bm.Name)
 	}
 	return Save(st, tc)
 }
@@ -340,7 +335,15 @@ func kernelDown(name string) error {
 }
 
 type Status struct {
-	Service string `json:"service"` // systemd ActiveState: active, failed, inactive...
+	AtlasUDPQueuedBytes uint64 `json:"atlas_udp_queued_bytes,omitempty"`
+	AtlasBufferBytes    uint64 `json:"atlas_buffer_bytes,omitempty"`
+	AtlasBufferLimit    uint64 `json:"atlas_buffer_limit,omitempty"`
+	AtlasBufferPeak     uint64 `json:"atlas_buffer_peak,omitempty"`
+	AtlasBackpressure   uint64 `json:"atlas_backpressure,omitempty"`
+	AtlasMemoryLimit    uint64 `json:"atlas_memory_limit,omitempty"`
+	AtlasPath           string `json:"atlas_path,omitempty"`
+	AtlasSwitches       uint64 `json:"atlas_switches,omitempty"`
+	Service             string `json:"service"` // systemd ActiveState: active, failed, inactive...
 	// Method is the method running now: the backup one while failed over.
 	Method         string `json:"active_method"`
 	ActiveLocalIP  string `json:"active_local_ip,omitempty"`
@@ -399,6 +402,9 @@ func statusFor(tc catalog.TunnelConfig, state string) Status {
 	if eff.InterfaceLess() {
 		// No interface: the link is up while the servers hold a connection.
 		s.LinkUp = s.Service == "active" && L4Links(tc.Name) > 0
+		if s.LinkUp && eff.Method == catalog.MethodAtlas {
+			s.readAtlasStatus(tc.Name)
+		}
 	} else if ifc, err := net.InterfaceByName(Dev(tc.Name)); err == nil {
 		s.LinkUp = ifc.Flags&net.FlagUp != 0
 	}

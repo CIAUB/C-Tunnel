@@ -102,11 +102,15 @@ func BuildTunnelEntries(tunnels []catalog.TunnelConfig, statuses []tunnel.Status
 		if i < len(statuses) {
 			st = statuses[i]
 		}
+		method := methodLabel(t)
+		if st.AtlasPath != "" {
+			method += fmt.Sprintf(" · %s (%d switches)", strings.ToUpper(st.AtlasPath), st.AtlasSwitches)
+		}
 		out[i] = TunnelEntry{
 			Tunnel:   t,
 			Status:   st,
 			Category: CategorizeTunnel(t),
-			Method:   methodLabel(t),
+			Method:   method,
 			State:    stateLabel(st),
 		}
 	}

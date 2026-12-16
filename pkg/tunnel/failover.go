@@ -98,16 +98,35 @@ func BackupConfig(tc catalog.TunnelConfig) (catalog.TunnelConfig, error) {
 	b := tc
 	b.Method, b.Port, b.MTU = tc.BackupMethod, tc.BackupPort, 0
 	b.BackupMethod, b.BackupPort = "", 0
-	if bm, ok := catalog.LookupMethod(b.Method); ok && bm.Name == catalog.MethodQUICDatagram {
+	bm, ok := catalog.LookupMethod(b.Method)
+	if !ok {
+		return tc, fmt.Errorf("unknown backup method %q", b.Method)
+	}
+	// A zero-interface tunnel forwards ports directly and a TUN tunnel carries
+	// packets between tunnel IPs; failover swaps the transport within the same mode.
+	noIface := tc.InterfaceLess()
+	bmCanNoIface := bm.L4() || bm.SupportsNoInterface()
+	if noIface && !bmCanNoIface {
+		return tc, fmt.Errorf("a zero-interface tunnel needs a layer-4 or zero-interface backup method")
+	}
+	if !noIface && bm.L4() {
+		return tc, fmt.Errorf("%s forwards ports without a tunnel IP; the backup of a %s tunnel must carry packets too", bm.Name, tc.Method)
+	}
+	if bm.RequiresPinnedTLS() {
+		if bm.Name == catalog.MethodAtlas {
+			b.QUICCongestion, b.QUICObfuscate, b.FECMode = "", false, ""
+		}
 		if !tc.StreamTLS {
-			return tc, fmt.Errorf("QUIC DATAGRAM backup requires a primary method with a pinned TLS identity")
+			return tc, fmt.Errorf("%s backup requires a primary method with a pinned TLS identity", bm.Name)
 		}
 		b.StreamPadding, b.StreamJitterMS, b.StreamEdge = 0, 0, ""
 	}
-	if tc.InterfaceLess() {
-		if bm, ok := catalog.LookupMethod(b.Method); ok && bm.SupportsNoInterface() {
-			b.NoInterface = true
-		}
+	// Native L4 encodes Direct explicitly. Optional zero-interface methods
+	// encode it with Reverse=false. Preserve the listener across that boundary.
+	if noIface {
+		b.Reverse = !tc.LegacyDirectL4()
+		b.DirectL4 = bm.L4() && !b.Reverse
+		b.NoInterface = bm.SupportsNoInterface()
 	}
 	if !b.SupportsAdaptiveFEC() {
 		b.FECMode = ""

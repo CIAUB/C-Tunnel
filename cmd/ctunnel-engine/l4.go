@@ -6,9 +6,11 @@ import (
 	"encoding/hex"
 	"fmt"
 	"log"
+	"math"
 	"os"
 	"os/signal"
 	"path/filepath"
+	"runtime/debug"
 	"strconv"
 	"strings"
 	"sync/atomic"
@@ -16,14 +18,27 @@ import (
 	"time"
 
 	"ctunnel/pkg/atomicfile"
+	"ctunnel/pkg/catalog"
 	"ctunnel/pkg/l4"
 	"ctunnel/pkg/tunnel"
 )
+
+// Each service runs one tunnel. Respect an operator override or a tighter
+// runtime setting, and leave all other transports unchanged.
+func applyAtlasMemoryLimit(kind string) func() {
+	if kind == catalog.MethodAtlas && os.Getenv("GOMEMLIMIT") == "" && debug.SetMemoryLimit(-1) > 512<<20 {
+		previous := debug.SetMemoryLimit(512 << 20)
+		return func() { debug.SetMemoryLimit(previous) }
+	}
+	return func() {}
+}
 
 // runL4 serves a layer-4 tunnel (pkg/l4) in either Reverse or Direct mode.
 // With no interface to count on, it publishes its byte counters and local
 // control/probe sockets under tunnel.L4Dir/<dev>.
 func runL4(cfg config) error {
+	restore := applyAtlasMemoryLimit(cfg.kind)
+	defer restore()
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT)
 	defer stop()
 	return runL4Context(ctx, cfg)
@@ -139,6 +154,14 @@ func writeL4Counters(cfg config, st *l4.Stats, key string) {
 		"links":               strconv.FormatInt(st.Links.Load(), 10),
 		"statistics/rx_bytes": strconv.FormatInt(rx, 10),
 		"statistics/tx_bytes": strconv.FormatInt(tx, 10),
+	}
+	if cfg.kind == catalog.MethodAtlas {
+		path, snap := st.AtlasStatus()
+		limit := debug.SetMemoryLimit(-1)
+		if limit == math.MaxInt64 {
+			limit = 0
+		}
+		files["atlas"] = fmt.Sprintf("%s %d %d %d %d %d %d %d", path, snap.Switches, snap.BufferBytes, snap.BufferLimit, snap.BufferPeak, snap.Backpressure, limit, snap.UDPQueuedBytes)
 	}
 	if peer := st.GetPeerIP(); peer != "" {
 		files["peer_ip"] = peer

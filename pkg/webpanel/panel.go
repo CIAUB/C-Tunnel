@@ -535,6 +535,7 @@ func (s *Server) handleLogout(w http.ResponseWriter, r *http.Request) {
 }
 
 type tunnelView struct {
+	LegacyDirect bool `json:"legacy_direct_l4,omitempty"`
 	catalog.TunnelConfig
 	Family              string           `json:"family"`
 	Legacy              bool             `json:"legacy,omitempty"`
@@ -574,7 +575,7 @@ func (s *Server) handleOverview(w http.ResponseWriter, r *http.Request) {
 		m, _ := catalog.LookupMethod(t.Method)
 		status := statuses[i]
 		views = append(views, tunnelView{
-			TunnelConfig: t, Family: string(m.Family), Legacy: m.Legacy, LiveProfile: tunnel.LiveProfile(t), Status: status, Quota: tunnel.QuotaStatus(t), State: state(status),
+			TunnelConfig: t, Family: string(m.Family), Legacy: m.Legacy, LegacyDirect: t.LegacyDirectL4(), LiveProfile: tunnel.LiveProfile(t), Status: status, Quota: tunnel.QuotaStatus(t), State: state(status),
 			PendingPeerIdentity: !status.Up() && t.SupportsStreamTLS() && t.StreamTLS && !tunnel.IsPassivePeer(t) && t.StreamPin == "",
 			SetupLink:           link, SetupCmd: catalog.OneLineInstallCommand(link), MikroTik: tunnel.MikroTik(t),
 		})
@@ -603,19 +604,28 @@ func (s *Server) handleOverview(w http.ResponseWriter, r *http.Request) {
 	}
 	type methodView struct {
 		catalog.MethodSpec
-		SupportsIPv6Endpoint bool
+		SupportsIPv6Endpoint              bool
+		DirectAvailable, ReverseAvailable bool
+		PinnedTLSRequired                 bool
+		StandaloneTestAvailable           bool
 	}
 	methods := make([]methodView, 0, len(catalog.Methods))
 	for _, method := range catalog.Methods {
-		methods = append(methods, methodView{method, method.SupportsIPv6Endpoint()})
+		methods = append(methods, methodView{
+			MethodSpec:              method,
+			SupportsIPv6Endpoint:    method.SupportsIPv6Endpoint(),
+			DirectAvailable:         method.Available(false),
+			ReverseAvailable:        method.Available(true),
+			PinnedTLSRequired:       method.RequiresPinnedTLS(),
+			StandaloneTestAvailable: !method.Legacy && !method.IPv6Underlay && conntest.UnpairedReason(method.Name) == "",
+		})
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
-		"version":     version.Version,
-		"system":      s.sampler.Sample(),
-		"csrf_token":  s.csrfToken,
-		"methods":     methods,
-		"new_methods": conntest.NewMethods,
-		"tunnels":     views,
+		"version":    version.Version,
+		"system":     s.sampler.Sample(),
+		"csrf_token": s.csrfToken,
+		"methods":    methods,
+		"tunnels":    views,
 		"total_traffic": map[string]any{
 			"recorded_bytes": recordedBytes,
 			"partial":        !known,
@@ -632,6 +642,7 @@ func (s *Server) handleOverview(w http.ResponseWriter, r *http.Request) {
 func (s *Server) handleCreate(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		catalog.TunnelConfig
+		Reverse       *bool  `json:"reverse"`
 		AddressFamily string `json:"address_family"`
 	}
 	if err := decodeJSON(r, &req); err != nil {
@@ -639,6 +650,13 @@ func (s *Server) handleCreate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	tc := req.TunnelConfig
+	if req.Reverse != nil {
+		tc.Reverse = *req.Reverse
+		if !tc.Reverse && catalog.IsL4(tc.Method) && !tc.DirectL4 {
+			writeError(w, 400, errors.New("Layer 4 requires Reverse mode"))
+			return
+		}
+	}
 	if err := setFormLocalIP(&tc, req.AddressFamily); err != nil {
 		writeError(w, http.StatusBadRequest, err)
 		return
@@ -672,6 +690,7 @@ func (s *Server) handleUpdate(w http.ResponseWriter, r *http.Request) {
 	name := r.PathValue("name")
 	var req struct {
 		catalog.TunnelConfig
+		Reverse          *bool   `json:"reverse"`
 		AddressFamily    string  `json:"address_family"`
 		SendRealClientIP *bool   `json:"send_real_client_ip"`
 		StreamTLS        *bool   `json:"stream_tls"`
@@ -685,6 +704,13 @@ func (s *Server) handleUpdate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	tc := req.TunnelConfig
+	if req.Reverse != nil {
+		tc.Reverse = *req.Reverse
+		if !tc.Reverse && catalog.IsL4(tc.Method) && !tc.DirectL4 {
+			writeError(w, 400, errors.New("Layer 4 requires Reverse mode"))
+			return
+		}
+	}
 	tc.Name = name
 	if req.AddressFamily != "" {
 		if err := setFormLocalIP(&tc, req.AddressFamily); err != nil {
@@ -732,7 +758,7 @@ func (s *Server) handleUpdate(w http.ResponseWriter, r *http.Request) {
 	if req.StreamTLS == nil {
 		// Older panels omit the opt-in and its settings when replacing a tunnel.
 		tc.StreamTLS = old.StreamTLS
-		if m.Name != catalog.MethodQUICDatagram {
+		if !m.RequiresPinnedTLS() {
 			tc.StreamPadding, tc.StreamJitterMS, tc.StreamEdge = old.StreamPadding, old.StreamJitterMS, old.StreamEdge
 		}
 	} else {
@@ -742,8 +768,10 @@ func (s *Server) handleUpdate(w http.ResponseWriter, r *http.Request) {
 	// setup link to pair again, or let Save prepare a local listener identity.
 	tc.StreamPin = ""
 	if knownMethod {
-		if m.Name == catalog.MethodQUICDatagram {
+		if m.RequiresPinnedTLS() {
 			tc.StreamTLS = true
+		}
+		if m.Name == catalog.MethodQUICDatagram {
 			if req.QUICObfuscate != nil {
 				tc.QUICObfuscate = *req.QUICObfuscate
 			} else if old.Method == m.Name {
@@ -767,20 +795,6 @@ func (s *Server) handleUpdate(w http.ResponseWriter, r *http.Request) {
 			if reverse != (tc.Role == "iran") {
 				tc.StreamPin = old.StreamPin
 			}
-		}
-		if m.Legacy && m.Name != old.Method {
-			writeError(w, http.StatusBadRequest, fmt.Errorf("method %q is deprecated and cannot be selected for new tunnels", m.Name))
-			return
-		}
-		if tc.Reverse && !old.Reverse && !m.L4() && !m.Crypt() && !m.SupportsFRP {
-			writeError(w, http.StatusBadRequest, fmt.Errorf("reverse frp+ mode is only supported for core L3 methods (xgre, xgre-ip, 6to4, ipip, gre)"))
-			return
-		}
-	}
-	if tc.BackupMethod != "" && tc.BackupMethod != old.BackupMethod {
-		if bm, ok := catalog.LookupMethod(tc.BackupMethod); ok && bm.Legacy {
-			writeError(w, http.StatusBadRequest, fmt.Errorf("backup method %q is deprecated; choose an active protocol", bm.Name))
-			return
 		}
 	}
 	if handled, err := tunnel.TryUpdateRealClientIP(st, &tc); handled {

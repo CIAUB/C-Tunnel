@@ -26,7 +26,8 @@ func TestProtectedStreamSetupFromDialer(t *testing.T) {
 		t.Fatal(err)
 	}
 	dialer := iranTunnel("wssmux", "203.0.113.2")
-	dialer.Name, dialer.DirectL4 = "ir-stream", true
+	dialer.Name, dialer.Role, dialer.Reverse = "kh-stream", "kharej", true
+	dialer.Token = catalog.GenerateToken()
 	dialer.StreamTLS, dialer.StreamPadding, dialer.StreamJitterMS = true, 64, 5
 	dialer.StreamEdge = "edge.example:8443"
 	if err := Create(dialStore, &dialer); err != nil {
@@ -128,7 +129,17 @@ func TestQUICDatagramSetup(t *testing.T) {
 			dialer.Role, dialer.DirectL4 = mode.role, mode.direct
 			dialer.Token = catalog.GenerateToken()
 			dialer.QUICObfuscate, dialer.QUICCongestion = true, " BBR "
-			if err := Create(store, &dialer); err != nil {
+			if mode.direct {
+				if err := Create(store, &dialer); err == nil {
+					t.Fatal("new Direct QUIC was accepted")
+				}
+				if err := store.Upsert(dialer); err != nil {
+					t.Fatal(err)
+				}
+				if err := Save(store, &dialer); err != nil {
+					t.Fatal(err)
+				}
+			} else if err := Create(store, &dialer); err != nil {
 				t.Fatal(err)
 			}
 			if !dialer.InterfaceLess() || dialer.Reverse == mode.direct || IsPassivePeer(dialer) || !dialer.StreamTLS {
@@ -138,6 +149,12 @@ func TestQUICDatagramSetup(t *testing.T) {
 				t.Fatalf("start without listener fingerprint: %v", err)
 			}
 			listener := streamSetupPeer(t, dialer)
+			if mode.direct {
+				listener.Name = MirrorName(listener.Name, listener.Role)
+				if err := listenerStore.Upsert(listener); err != nil {
+					t.Fatal(err)
+				}
+			}
 			if err := Import(listenerStore, &listener); err != nil {
 				t.Fatal(err)
 			}

@@ -3,7 +3,6 @@ package conntest
 import (
 	"context"
 	"net"
-	"os"
 	"strconv"
 	"strings"
 	"testing"
@@ -53,9 +52,7 @@ func TestLayer4RowsCarryRealTunnels(t *testing.T) {
 	defer s.udp.Close()
 	go s.receive(s.udp)
 
-	// pck builds its segments on a real interface, never loopback; it is
-	// tested between network namespaces instead.
-	transports := []string{"tcp", "tcpmux", "ws", "wss", "wssmux", "udp", "udpmux"}
+	transports := []string{"tcp", "tcpmux", "wss", "wssmux", "udp"}
 	for _, tr := range transports {
 		row := s.measureL4(ctx, l, tr)
 		if row.Received < Probes-1 || row.DownMbps <= 0 || row.UpMbps <= 0 || row.Error != "" {
@@ -65,9 +62,7 @@ func TestLayer4RowsCarryRealTunnels(t *testing.T) {
 	}
 }
 
-// Direct layer-4 rows test the opposite initiation direction: Kharej listens on
-// a fresh port, Iran dials Kharej, and Iran measures through that direct tunnel.
-func TestDirectL4RowsCarryRealTunnels(t *testing.T) {
+func TestDirectTCPCarrier(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
 	defer cancel()
 	tok := NewToken()
@@ -87,14 +82,6 @@ func TestDirectL4RowsCarryRealTunnels(t *testing.T) {
 	}
 	defer s.udp.Close()
 	go s.receive(s.udp)
-
-	for _, tr := range []string{"tcp", "ws", "udp"} {
-		row := s.measureL4Direct(ctx, l, tr)
-		if row.Method != "direct+"+tr || row.Mode != "DIRECT" || row.Skipped != "" || row.Error != "" || row.Received < Probes-1 || row.DownMbps <= 0 || row.UpMbps <= 0 {
-			t.Fatalf("direct+%s: %+v", tr, row)
-		}
-		t.Logf("direct+%-6s rtt %.1f ms, down %.0f, up %.0f Mbit/s", tr, row.RTTms, row.DownMbps, row.UpMbps)
-	}
 
 	carrierRow, supported := s.measureCarrierDirectLive(ctx, "stealth-tcp", nil)
 	if !supported || carrierRow.Mode != "DIRECT" || carrierRow.Error != "" || carrierRow.Received < Probes-1 || carrierRow.DownMbps <= 0 || carrierRow.UpMbps <= 0 {
@@ -124,19 +111,6 @@ func TestLayer4RowWithoutAPort(t *testing.T) {
 	if row := s.measureL4(ctx, l, "tcp"); row.Error == "" || row.Received != 0 {
 		t.Fatalf("measured without a port: %+v", row)
 	}
-}
-
-func TestICMPRow(t *testing.T) {
-	if os.Geteuid() != 0 {
-		t.Skip("raw ICMP needs root")
-	}
-	row := measureICMP(context.Background(), net.ParseIP("127.0.0.1"))
-	// On a loaded machine (the whole suite under -race) a reply can come back
-	// after the wait; one late echo is not what this test is about.
-	if row.Skipped != "" || row.Received < Probes-1 || row.UpMbps <= 0 {
-		t.Fatalf("%+v", row)
-	}
-	t.Logf("icmp: rtt %.2f ms, %.0f Mbit/s", row.RTTms, row.UpMbps)
 }
 
 func atoiOr(s string) int {

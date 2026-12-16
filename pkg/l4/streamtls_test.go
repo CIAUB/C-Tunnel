@@ -91,18 +91,22 @@ func TestStreamTLSForwardsDatagrams(t *testing.T) {
 }
 
 func TestStreamTLSWrongPinCarriesNothing(t *testing.T) {
-	fwd := startSecureTunnel(t, "wss", false, true, services(t))
-	conn, err := net.DialTimeout("tcp", loopbackAddress(fwd), 5*time.Second)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer conn.Close()
-	_ = conn.SetDeadline(time.Now().Add(8 * time.Second))
-	_, _ = conn.Write([]byte("request"))
-	_ = conn.(*net.TCPConn).CloseWrite()
-	reply, _ := io.ReadAll(conn)
-	if len(reply) != 0 {
-		t.Fatalf("wrong certificate pin carried data: %q", reply)
+	for _, transport := range []string{"wss", "atlas"} {
+		t.Run(transport, func(t *testing.T) {
+			fwd := startSecureTunnel(t, transport, false, true, services(t))
+			conn, err := net.DialTimeout("tcp", loopbackAddress(fwd), 5*time.Second)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer conn.Close()
+			_ = conn.SetDeadline(time.Now().Add(8 * time.Second))
+			_, _ = conn.Write([]byte("request"))
+			_ = conn.(*net.TCPConn).CloseWrite()
+			reply, _ := io.ReadAll(conn)
+			if len(reply) != 0 {
+				t.Fatalf("wrong certificate pin carried data: %q", reply)
+			}
+		})
 	}
 }
 
@@ -396,6 +400,9 @@ func startSecureTunnel(t *testing.T, transport string, direct, wrongPin bool, ta
 	base := Config{
 		Transport: transport, Direct: direct, Port: port, Token: testToken, Pool: 1, Conns: 1,
 		StreamTLS: true, StreamPadding: 32, StreamJitter: time.Millisecond,
+	}
+	if transport == "atlas" {
+		base.StreamPadding, base.StreamJitter = 0, 0
 	}
 	iran, kharej := base, base
 	iran.Role, kharej.Role = "iran", "kharej"

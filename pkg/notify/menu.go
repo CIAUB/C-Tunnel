@@ -491,6 +491,9 @@ func (n *Notifier) handleRestoreUpload(ctx context.Context, bot *Bot, chat strin
 	if len(res.Failed) > 0 {
 		fb.WriteString("\n" + n.em("warn") + " " + esc(strings.Join(res.Failed, "; ")))
 	}
+	if len(res.Warnings) > 0 {
+		fb.WriteString("\n" + n.em("warn") + " " + esc(strings.Join(res.Warnings, "\n")))
+	}
 	var rh strings.Builder
 	fmt.Fprintf(&rh, `<p>%s <b>%s</b></p><table border="1"><thead><tr><th>Metric</th><th>Value</th></tr></thead><tbody>`, n.em("ok"), title)
 	fmt.Fprintf(&rh, "<tr><td>Created</td><td>%d</td></tr>", len(res.Created))
@@ -501,6 +504,9 @@ func (n *Notifier) handleRestoreUpload(ctx context.Context, bot *Bot, chat strin
 	fmt.Fprintf(&rh, "<tr><td><b>Server Σ</b></td><td><b><code>%s</code></b></td></tr></tbody></table>", esc(bytesStr(res.TotalCumRx+res.TotalCumTx)))
 	if len(res.Failed) > 0 {
 		fmt.Fprintf(&rh, "<p>%s %s</p>", n.em("warn"), esc(strings.Join(res.Failed, "; ")))
+	}
+	for _, warning := range res.Warnings {
+		fmt.Fprintf(&rh, "<p>%s %s</p>", n.em("warn"), esc(warning))
 	}
 	rows := [][]Button{{
 		n.btn("tunnels", tr(lang, "l.status"), "success", "st:"),
@@ -1258,9 +1264,17 @@ func (n *Notifier) statusView() View {
 			stShort = "OFF"
 			btnStyle = ""
 		}
-		meth := tc.Method
-		if tc.BackupMethod != "" && n.OnBackup(tc.Name) {
-			meth = tc.BackupMethod + "*"
+		active := tc.Method
+		onBackup := tc.BackupMethod != "" && n.OnBackup(tc.Name)
+		if onBackup {
+			active = tc.BackupMethod
+		}
+		meth := activeMethodLabel(tc.Name, active)
+		suffix := strings.TrimPrefix(meth, active)
+		shortMethod := active
+		if onBackup {
+			meth += "*"
+			shortMethod += "*"
 		}
 		rx, tx := n.Traffic(tc.Name)
 		qStr := shortBytes(rx + tx)
@@ -1275,9 +1289,13 @@ func (n *Notifier) statusView() View {
 		if catalog.EffectiveProfile(tc) == catalog.ProfileAuto {
 			profShort = "A:" + catalog.ProfileLabel(tunnel.LiveProfile(tc))
 		}
+		legacyMode := ""
+		if tc.LegacyDirectL4() {
+			legacyMode = " (Legacy Direct L4)"
+		}
 		fmt.Fprintf(&rh, "<tr><td><code>%s</code></td><td><code>%s</code></td><td><code>%s</code></td><td>%s %s</td><td>%s</td></tr>",
-			esc(tc.Name), esc(meth), esc(profRich), n.em(iconKey), esc(word), esc(qStr))
-		fb.WriteString(esc(pad(tc.Name, 9)) + esc(pad(meth, 8)) + esc(pad(profShort, 9)) + stShort + " " + esc(qStr) + "\n")
+			esc(tc.Name), esc(meth+legacyMode), esc(profRich), n.em(iconKey), esc(word), esc(qStr))
+		fb.WriteString(esc(pad(tc.Name, 9)) + esc(pad(shortMethod, 8)) + esc(pad(profShort, 9)) + stShort + " " + esc(qStr+legacyMode+suffix) + "\n")
 
 		pair = append(pair, n.btn(iconKey, tc.Name, btnStyle, "tn:"+tc.Name))
 		if len(pair) == 2 {
@@ -1369,8 +1387,10 @@ func (n *Notifier) tunnelView(name string) View {
 	}
 	rh.WriteString("</tr></thead><tbody>")
 	profDisp := tunnel.DisplayProfile(tc)
+	method := esc(n.method(tc))
+	atlas := atlasStatusFields(lang, tc, n.OnBackup)
 	if lang == "fa" {
-		fmt.Fprintf(&rh, "<tr><td>نقش / پروتکل</td><td>%s · <code>%s</code></td></tr>", roleW, esc(n.method(tc)))
+		fmt.Fprintf(&rh, "<tr><td>نقش / پروتکل</td><td>%s · <code>%s</code></td></tr>", roleW, method)
 		fmt.Fprintf(&rh, "<tr><td>پروفایل سرعت</td><td><code>%s</code></td></tr>", ltr(esc(profDisp)))
 		if tc.Port > 0 {
 			fmt.Fprintf(&rh, "<tr><td>پورت</td><td><code>%d</code></td></tr>", tc.Port)
@@ -1380,7 +1400,7 @@ func (n *Notifier) tunnelView(name string) View {
 		fmt.Fprintf(&rh, "<tr><td>محدودیت سرعت</td><td>%s</td></tr>", ltr(esc(rateTxt)))
 		fmt.Fprintf(&rh, "<tr><td>روشن از</td><td>%s</td></tr>", esc(since))
 	} else {
-		fmt.Fprintf(&rh, "<tr><td>Role / Method</td><td>%s · <code>%s</code></td></tr>", roleW, esc(n.method(tc)))
+		fmt.Fprintf(&rh, "<tr><td>Role / Method</td><td>%s · <code>%s</code></td></tr>", roleW, method)
 		fmt.Fprintf(&rh, "<tr><td>Performance</td><td><code>%s</code></td></tr>", esc(profDisp))
 		if tc.Port > 0 {
 			fmt.Fprintf(&rh, "<tr><td>Port</td><td><code>%d</code></td></tr>", tc.Port)
@@ -1390,17 +1410,23 @@ func (n *Notifier) tunnelView(name string) View {
 		fmt.Fprintf(&rh, "<tr><td>Rate Limit</td><td>%s</td></tr>", esc(rateTxt))
 		fmt.Fprintf(&rh, "<tr><td>Running Since</td><td>%s</td></tr>", esc(since))
 	}
+	for _, field := range atlas {
+		fmt.Fprintf(&rh, "<tr><td>%s</td><td><code>%s</code></td></tr>", esc(field.label), esc(field.value))
+	}
 	rh.WriteString("</tbody></table>")
 
 	var fb strings.Builder
 	fb.WriteString(tr(lang, "tunnel.title", icon, esc(tc.Name), esc(word)) + "\n")
 	fb.WriteString(tr(lang, "rule") + "\n")
-	fb.WriteString(tr(lang, "tunnel.body", roleW, esc(n.method(tc)), extra.String(), esc(since)) + "\n")
+	fb.WriteString(tr(lang, "tunnel.body", roleW, method, extra.String(), esc(since)) + "\n")
 	fb.WriteString("<pre>")
 	fmt.Fprintf(&fb, "PROF  %s\n", profDisp)
 	fmt.Fprintf(&fb, "RX    %-11s TX   %s\n", bytesStr(rx), bytesStr(tx))
 	fmt.Fprintf(&fb, "TOTAL %-11s RATE %s\n", bytesStr(used), rateTxt)
 	fmt.Fprintf(&fb, "QUOTA %s</pre>\n", quotaPre)
+	for _, field := range atlas {
+		fmt.Fprintf(&fb, "%s <code>%s</code>\n", esc(field.label), esc(field.value))
+	}
 	fb.WriteString(tr(lang, "traffic.lgd"))
 
 	// Color-coded tunnel control buttons + SINGLE interactive "Add Quota" button!
@@ -1419,6 +1445,39 @@ func (n *Notifier) tunnelView(name string) View {
 		{n.btn("back", tr(lang, "l.back"), "", "st:"), n.btn("home", tr(lang, "l.home"), "", "m:")},
 	}
 	return View{RichHTML: rh.String(), Text: fb.String(), Rows: rows}
+}
+
+type atlasStatusField struct {
+	label string
+	value string
+}
+
+func atlasStatusFields(lang string, tc catalog.TunnelConfig, onBackup func(string) bool) []atlasStatusField {
+	active := tc.Method
+	if tc.BackupMethod != "" && onBackup != nil && onBackup(tc.Name) {
+		active = tc.BackupMethod
+	}
+	if active != catalog.MethodAtlas {
+		return nil
+	}
+	status := tunnel.ReadAtlasStatus(tc.Name)
+	var fields []atlasStatusField
+	buffer, peak, pressure, queued, memory := "Atlas TCP buffer", "TCP peak", "Backpressure", "UDP queued", "Go memory target"
+	if lang == "fa" {
+		buffer, peak, pressure, queued, memory = "بافر TCP در Atlas", "اوج TCP", "پس‌فشار", "صف UDP", "هدف حافظهٔ Go"
+	}
+	if status.AtlasBufferLimit > 0 {
+		fields = append(fields,
+			atlasStatusField{buffer, bytesStr(status.AtlasBufferBytes) + " / " + bytesStr(status.AtlasBufferLimit)},
+			atlasStatusField{peak, bytesStr(status.AtlasBufferPeak)},
+			atlasStatusField{pressure, strconv.FormatUint(status.AtlasBackpressure, 10)},
+			atlasStatusField{queued, bytesStr(status.AtlasUDPQueuedBytes)},
+		)
+	}
+	if status.AtlasMemoryLimit > 0 {
+		fields = append(fields, atlasStatusField{memory, bytesStr(status.AtlasMemoryLimit)})
+	}
+	return fields
 }
 
 func (n *Notifier) backupView() View {

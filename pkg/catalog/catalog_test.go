@@ -68,9 +68,48 @@ func TestQUICSetupLinkRequiresProtectedEnvelope(t *testing.T) {
 	}
 }
 
+func TestAtlasUsesPinnedReverseSetup(t *testing.T) {
+	m, ok := LookupMethod("53")
+	if !ok || m.Name != MethodAtlas || m.Family != FamilyReverseL4 || !m.Available(true) || m.Available(false) ||
+		!m.SupportsIPv6Endpoint() || !m.RequiresPinnedTLS() || !m.NeedsPort {
+		t.Fatalf("Atlas catalog entry: %+v", m)
+	}
+	tc := TunnelConfig{Name: "ir-atlas", Role: "iran", Method: MethodAtlas, Reverse: true, Token: GenerateToken(), StreamPin: strings.Repeat("a", 64), SendRealClientIP: true}
+	link, err := EncodeSetupLink(tc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	peer, err := DecodeSetupLink(link)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if peer.Role != "kharej" || !peer.Reverse || !peer.StreamTLS || peer.StreamPin != tc.StreamPin || peer.Token != tc.Token ||
+		!peer.SendRealClientIP || peer.SupportsAdaptiveFEC() || peer.QUICObfuscate || peer.QUICCongestion != "" {
+		t.Fatalf("Atlas peer config did not retain the protected Reverse settings")
+	}
+	raw, err := json.Marshal(tc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := DecodeSetupLink("ctunnel://" + base64.RawURLEncoding.EncodeToString(raw)); err == nil {
+		t.Fatal("accepted a flat Atlas setup link without protected settings")
+	}
+	tc.Reverse, tc.DirectL4, tc.StreamTLS = false, true, true
+	if _, err := EncodeSetupLink(tc); err == nil {
+		t.Fatal("encoded an Atlas setup link in Direct mode")
+	}
+	raw, err = json.Marshal(map[string]TunnelConfig{"transport_v2": tc})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := DecodeSetupLink("ctunnel://" + base64.RawURLEncoding.EncodeToString(raw)); err == nil {
+		t.Fatal("accepted a protected Atlas setup link in Direct mode")
+	}
+}
+
 func TestLookupAllMethods(t *testing.T) {
-	if len(Methods) != 52 {
-		t.Fatalf("expected 52 methods, got %d", len(Methods))
+	if len(Methods) != 53 {
+		t.Fatalf("expected 53 methods, got %d", len(Methods))
 	}
 	ids := map[int]string{}
 	active, legacy, frp := 0, 0, 0
@@ -88,8 +127,8 @@ func TestLookupAllMethods(t *testing.T) {
 			frp++
 		}
 	}
-	if active != 29 || legacy != 23 {
-		t.Fatalf("active=%d legacy=%d, want 29 active and 23 legacy", active, legacy)
+	if active != 18 || legacy != 35 {
+		t.Fatalf("active=%d legacy=%d, want 18 active and 35 legacy", active, legacy)
 	}
 	if frp != 5 {
 		t.Fatalf("SupportsFRP count = %d, want 5 (xgre, xgre-ip, 6to4, ipip, gre)", frp)
@@ -103,23 +142,29 @@ func TestLookupAllMethods(t *testing.T) {
 			t.Fatalf("LookupMethod(%s) failed", m.Name)
 		}
 	}
-	for _, wantFRP := range []string{"xgre", "xgre-ip", "6to4", "ipip", "gre"} {
-		m, ok := LookupMethod(wantFRP)
-		if !ok || !m.SupportsFRP || m.Legacy {
-			t.Fatalf("%s must be active and SupportsFRP", wantFRP)
-		}
+	direct := map[string]bool{
+		"ipip": true, "gre": true, "xgre": true, "wireguard": true, "eoip": true, "vxlan": true,
+		"stealth-tcp": true, "stealth-ws": true, "game-udp": true, "game-fec": true, "game-dup": true,
 	}
-	for _, noFRP := range []string{"eoip", "vxlan", "ip6gre"} {
-		m, ok := LookupMethod(noFRP)
-		if !ok || m.SupportsFRP || m.Legacy {
-			t.Fatalf("%s must be active and NOT SupportsFRP", noFRP)
+	reverse := map[string]bool{
+		"ipip": true, "gre": true, "xgre": true, "stealth-tcp": true, "stealth-ws": true,
+		"game-udp": true, "game-fec": true, "game-dup": true,
+		"tcp": true, "tcpmux": true, "wss": true, "wssmux": true, "udp": true, MethodQUICDatagram: true, MethodAtlas: true,
+	}
+	for _, m := range Methods {
+		if m.Available(false) != direct[m.Name] || m.Available(true) != reverse[m.Name] {
+			t.Errorf("%s availability: Direct=%t Reverse=%t, want Direct=%t Reverse=%t",
+				m.Name, m.Available(false), m.Available(true), direct[m.Name], reverse[m.Name])
+		}
+		if m.Legacy == (direct[m.Name] || reverse[m.Name]) {
+			t.Errorf("%s legacy=%t, want %t", m.Name, m.Legacy, !direct[m.Name] && !reverse[m.Name])
 		}
 	}
 }
 
 func TestDTLS13SeamlessMigrationToGameDTLS(t *testing.T) {
 	m, ok := LookupMethod("dtls-1.3")
-	if !ok || m.Name != "game-dtls" || m.Family != FamilyGaming || m.ID != 21 || m.Legacy {
+	if !ok || m.Name != "game-dtls" || m.Family != FamilyGaming || m.ID != 21 || !m.Legacy {
 		t.Fatalf("LookupMethod(dtls-1.3) = %+v, ok=%v", m, ok)
 	}
 

@@ -1,10 +1,7 @@
 // Package conntest checks which tunnel methods actually pass between two servers.
 //
-// The iran server runs a responder. The kharej server sends, for every method, packets
-// that look like that method on the wire: raw GRE, IPIP, SIT, EtherIP, L2TPv3 and ESP
-// packets, and UDP datagrams with the WireGuard, VXLAN, GENEVE, FOU, GUE and UDP-Crypt
-// headers. Echoes tell whether a method passes; then each working method is streamed
-// at full rate in both directions to measure its speed.
+// Packet probes reproduce encapsulation headers. Stream carriers and reverse
+// port forwards are measured independently, with both throughput directions.
 package conntest
 
 import (
@@ -48,7 +45,7 @@ const (
 )
 
 // RawProtocols are the IP protocols the responder listens on.
-var RawProtocols = []int{4, 41, 47, 50, 97, 115}
+var RawProtocols = []int{4, 47}
 
 // Link is what the iran server prints for the kharej server.
 type Link struct {
@@ -113,6 +110,10 @@ const PingPort = 7713
 // "CTCTL1" cmd idx duration(ms, 2B) nonce(4B) token(16B); replies add a byte count.
 const ctlMagic = "CTCTL1"
 
+// Older responders acknowledge ctlPing with zero. They cannot probe WireGuard
+// or measure an independent stealth-ws carrier. Older clients ignore this value.
+const independentProbes = 1
+
 const (
 	ctlCountStart = 'U' // reset the upload counter for a method
 	ctlCountRead  = 'R' // read the upload counter
@@ -172,7 +173,7 @@ func (r *Responder) SetCallbacks(onUpdate Progress, onReport func(Report)) {
 func (r *Responder) resetRowsLocked() {
 	r.seenEcho, r.pingSeen, r.pingRTT = map[[2]int]bool{}, map[[2]int]bool{}, map[int][]float64{}
 	allRows, allDir, allRev := newRows(r.ps, r.usable)
-	if len(r.only) == 0 {
+	if r.only == nil {
 		r.rows, r.probeRow, r.revRow = allRows, allDir, allRev
 		return
 	}
@@ -206,8 +207,11 @@ func (r *Responder) resetRowsLocked() {
 
 func parseOnlyPayload(body []byte) map[string]bool {
 	s := strings.TrimSpace(string(body))
-	if s == "" || len(s) > 1024 {
+	if s == "" {
 		return nil
+	}
+	if len(s) > 1024 {
+		return map[string]bool{}
 	}
 	out := map[string]bool{}
 	for _, part := range strings.Split(s, ",") {
@@ -215,18 +219,9 @@ func parseOnlyPayload(body []byte) map[string]bool {
 		if part == "" {
 			continue
 		}
-		if m, ok := catalog.LookupMethod(stripMethodPrefix(part)); ok && !m.Legacy {
+		if m, ok := catalog.LookupMethod(part); ok && !m.Legacy {
 			out[m.Name] = true
 		}
-	}
-	if len(out) == 0 {
-		return nil
-	}
-	if out["faketcp"] {
-		out["pck"] = true
-	}
-	if out["stealth-ws"] {
-		out["ws"] = true
 	}
 	return out
 }
@@ -250,7 +245,7 @@ func newRows(ps []probe, usable func(i int) bool) (rows []Result, dir, rev []int
 		row := Result{Method: name, Family: string(m.Family), Mode: mode, Sent: Probes}
 		i, ok := byName[m.Name]
 		switch {
-		case !ok && measuredApart(m):
+		case !ok && m.StreamStealth():
 			row.Phase, row.Sent = "wait", 0 // measured after the probes, on its own
 		case !ok:
 			row.Skipped = "needs IPv6 on both servers"
@@ -270,8 +265,7 @@ func newRows(ps []probe, usable func(i int) bool) (rows []Result, dir, rev []int
 			dir[i] = len(rows) - 1
 		}
 	}
-	// Layer-4 rows: a real layer-4 tunnel per transport, in both REVERSE (Kharej dials Iran)
-	// and DIRECT (Iran dials Kharej with zero-copy splice).
+	// Layer-4 port forwards only have a reverse test.
 	for _, m := range catalog.Methods {
 		if m.Legacy {
 			continue
@@ -281,16 +275,14 @@ func newRows(ps []probe, usable func(i int) bool) (rows []Result, dir, rev []int
 			if reason := UnpairedReason(m.Name); reason != "" {
 				reverse.Skipped, reverse.Phase = reason, ""
 			}
-			direct := reverse
-			direct.Method, direct.Mode = "direct+"+m.Name, "DIRECT"
-			rows = append(rows, reverse, direct)
+			rows = append(rows, reverse)
 		}
 	}
 	for _, m := range catalog.Methods {
 		if m.Legacy {
 			continue
 		}
-		if m.Crypt() && !untested(m) {
+		if m.Crypt() && !m.StreamStealth() {
 			if i, ok := add(m, "rev+"+m.Name, "REVERSE"); ok {
 				rev[i] = len(rows) - 1
 			}
@@ -309,18 +301,6 @@ func newRows(ps []probe, usable func(i int) bool) (rows []Result, dir, rev []int
 func frpMethod(m catalog.MethodSpec) bool {
 	return !m.Legacy && m.SupportsFRP
 }
-
-// untested methods have no packet probe: faketcp needs a raw TCP flow, icmp
-// the kernel's own echo, and stealth-tcp/stealth-ws use stream carriers.
-// They are measured apart, after the probes (measuredApart).
-func untested(m catalog.MethodSpec) bool {
-	return m.Name == "faketcp" || m.Name == "icmp" || m.StreamStealth()
-}
-
-// measuredApart are the rows without a packet probe that are still measured:
-// icmp by pinging the Iran server, faketcp on the pck carrier, whose
-// hand-built TCP segments it shares.
-func measuredApart(m catalog.MethodSpec) bool { return untested(m) }
 
 func (r *Responder) notifyLocked() {
 	if r.onUpdate == nil || len(r.rows) == 0 {
@@ -416,13 +396,16 @@ func (r *Responder) serve(c net.PacketConn) {
 			r.control(pkt, ua)
 			continue
 		}
+		idx := probeIndex(r.ps, pkt[n-trailerLen+1])
+		if idx < 0 {
+			continue
+		}
 		switch pkt[n-trailerLen] {
 		case kindEcho: // kharej started it: the REVERSE direction
 			_, _ = c.WriteTo(pkt, src)
-			idx := int(pkt[n-trailerLen+1])
 			seq := int(binary.BigEndian.Uint16(pkt[n-trailerLen+2 : n-trailerLen+4]))
 			r.mu.Lock()
-			if idx < len(r.ps) && seq < Probes && r.revRow[idx] >= 0 && !r.seenEcho[[2]int{idx, seq}] {
+			if seq < Probes && r.revRow[idx] >= 0 && !r.seenEcho[[2]int{idx, seq}] {
 				r.seenEcho[[2]int{idx, seq}] = true
 				row := &r.rows[r.revRow[idx]]
 				row.Phase = "echo"
@@ -433,10 +416,10 @@ func (r *Responder) serve(c net.PacketConn) {
 			r.mu.Unlock()
 		case kindPong: // answer to a probe iran started: the DIRECT direction
 			t := pkt[n-trailerLen:]
-			idx, seq := int(t[1]), int(binary.BigEndian.Uint16(t[2:4]))
+			seq := int(binary.BigEndian.Uint16(t[2:4]))
 			rtt := float64(time.Now().UnixNano()-int64(binary.BigEndian.Uint64(t[4:12]))) / 1e6
 			r.mu.Lock()
-			if idx < len(r.ps) && seq < Probes && r.probeRow[idx] >= 0 && rtt >= 0 && rtt <= 10000 && !r.pingSeen[[2]int{idx, seq}] {
+			if seq < Probes && r.probeRow[idx] >= 0 && rtt >= 0 && rtt <= 10000 && !r.pingSeen[[2]int{idx, seq}] {
 				r.pingSeen[[2]int{idx, seq}] = true
 				r.pingRTT[idx] = append(r.pingRTT[idx], rtt)
 				r.rows[r.probeRow[idx]].Received = len(r.pingRTT[idx])
@@ -445,7 +428,7 @@ func (r *Responder) serve(c net.PacketConn) {
 			r.mu.Unlock()
 		case kindUpload:
 			r.mu.Lock()
-			r.counts[int(pkt[n-trailerLen+1])] += int64(n)
+			r.counts[idx] += int64(n)
 			r.mu.Unlock()
 		}
 	}
@@ -465,16 +448,23 @@ func (r *Responder) control(pkt []byte, from *net.UDPAddr) {
 	if full {
 		return
 	}
-	ack := func() {
+	ack := func(value uint64) {
 		reply := make([]byte, 0, len(ctlMagic)+16+tokenLen)
 		reply = append(reply, pkt[:o+8]...)
-		reply = binary.BigEndian.AppendUint64(reply, 0)
+		reply = binary.BigEndian.AppendUint64(reply, value)
 		reply = append(reply, r.token...)
 		_, _ = r.udp.WriteTo(reply, from)
 	}
 	body := pkt[o+8 : len(pkt)-tokenLen]
 	switch cmd {
-	case ctlL4Start, ctlL4StartDirect, ctlCarrierDirect, ctlL4Measure, ctlL4Read, ctlL4ReadV2, ctlL4Stop:
+	case ctlPingRead, ctlCountStart, ctlCountRead, ctlSend:
+		idx = probeIndex(r.ps, byte(idx))
+		if idx < 0 {
+			return
+		}
+	}
+	switch cmd {
+	case ctlL4Start, ctlStealthWS, ctlCarrierDirect, ctlL4Measure, ctlL4Read, ctlL4ReadV2, ctlL4Stop:
 		v := r.controlL4(cmd, binary.BigEndian.Uint16(pkt[o+2:o+4]), nonce, body, from.IP.String())
 		reply := make([]byte, 0, len(ctlMagic)+16+tokenLen)
 		reply = append(reply, pkt[:o+8]...)
@@ -494,7 +484,7 @@ func (r *Responder) control(pkt []byte, from *net.UDPAddr) {
 			r.notifyLocked()
 		}
 		r.mu.Unlock()
-		ack()
+		ack(independentProbes)
 		if fresh {
 			select {
 			case r.busy <- struct{}{}:
@@ -531,7 +521,7 @@ func (r *Responder) control(pkt []byte, from *net.UDPAddr) {
 			}
 			r.mu.Unlock()
 		}
-		ack()
+		ack(0)
 		return
 	case ctlReport:
 		// The report is split into chunks small enough to never fragment; idx is the
@@ -567,7 +557,7 @@ func (r *Responder) control(pkt []byte, from *net.UDPAddr) {
 		}
 		cb := r.onReport
 		r.mu.Unlock()
-		ack()
+		ack(0)
 		if done != nil {
 			var rep Report
 			if zr, err := zlib.NewReader(bytes.NewReader(done)); err == nil {
@@ -587,7 +577,7 @@ func (r *Responder) control(pkt []byte, from *net.UDPAddr) {
 		}
 		return
 	}
-	if idx >= len(r.ps) || dur > 5*time.Second {
+	if (cmd != ctlCountStart && cmd != ctlCountRead && cmd != ctlSend) || dur > 5*time.Second {
 		return
 	}
 	r.mu.Lock()
@@ -621,7 +611,7 @@ func (r *Responder) control(pkt []byte, from *net.UDPAddr) {
 				// bytes sent here say nothing about what got through.
 				select {
 				case r.busy <- struct{}{}:
-					go func() { defer func() { <-r.busy }(); stream(conn, dst, p, idx, kindDownload, r.token, dur) }()
+					go func() { defer func() { <-r.busy }(); stream(conn, dst, p, kindDownload, r.token, dur) }()
 				default:
 				}
 			}
@@ -654,7 +644,7 @@ func (r *Responder) ping(host net.IP, port int) {
 		for _, i := range active {
 			p := r.ps[i]
 			_, _ = rand.Read(body)
-			pkt := buildProbe(p, kindPing, i, uint16(seq), body, r.token)
+			pkt := buildProbe(p, kindPing, uint16(seq), body, r.token)
 			if p.proto == 0 {
 				_, _ = r.udp.WriteTo(pkt, &net.UDPAddr{IP: host, Port: port})
 			} else {
@@ -673,10 +663,10 @@ func (r *Responder) ping(host net.IP, port int) {
 	}
 }
 
-func buildProbe(p probe, kind byte, idx int, seq uint16, body, token []byte) []byte {
+func buildProbe(p probe, kind byte, seq uint16, body, token []byte) []byte {
 	pkt := append(p.header(), body...)
 	var t [trailerLen]byte
-	t[0], t[1] = kind, byte(idx)
+	t[0], t[1] = kind, p.wireID
 	binary.BigEndian.PutUint16(t[2:4], seq)
 	binary.BigEndian.PutUint64(t[4:12], uint64(time.Now().UnixNano()))
 	copy(t[12:], token)
@@ -685,7 +675,7 @@ func buildProbe(p probe, kind byte, idx int, seq uint16, body, token []byte) []b
 
 // stream sends full-size packets shaped like method p from several goroutines, as fast
 // as the socket accepts them, for dur. It returns the number of bytes sent.
-func stream(c net.PacketConn, dst net.Addr, p probe, idx int, kind byte, token []byte, dur time.Duration) int64 {
+func stream(c net.PacketConn, dst net.Addr, p probe, kind byte, token []byte, dur time.Duration) int64 {
 	workers := min(4, runtime.NumCPU())
 	end := time.Now().Add(dur)
 	var total atomic.Int64
@@ -699,7 +689,7 @@ func stream(c net.PacketConn, dst net.Addr, p probe, idx int, kind byte, token [
 			copy(pkt, hdr)
 			_, _ = rand.Read(pkt[len(hdr) : len(pkt)-trailerLen])
 			t := pkt[len(pkt)-trailerLen:]
-			t[0], t[1] = kind, byte(idx)
+			t[0], t[1] = kind, p.wireID
 			copy(t[12:], token)
 			seq := uint16(w << 12)
 			var sent int64
@@ -775,21 +765,43 @@ type Result struct {
 }
 
 func stripMethodPrefix(method string) string {
-	for _, p := range []string{"frp+", "rev+", "turbo+", "direct+"} {
+	for _, p := range []string{"frp+", "rev+"} {
 		method = strings.TrimPrefix(method, p)
 	}
 	return method
 }
 
+// Valid reports whether the method, direction and measurements are supported.
+// In-progress and skipped results may be valid. Check Status before ranking.
+func (r Result) Valid() bool { return validResult(r) }
+
 // Only catalog-backed, bounded, printable results may reach terminal output.
 func validResult(r Result) bool {
 	base := stripMethodPrefix(r.Method)
 	m, ok := catalog.LookupMethod(base)
-	if !ok || m.Legacy || base != m.Name ||
-		(strings.HasPrefix(r.Method, "frp+") && !frpMethod(m)) ||
-		strings.HasPrefix(r.Method, "turbo+") ||
-		(strings.HasPrefix(r.Method, "direct+") && !m.L4()) ||
-		(strings.HasPrefix(r.Method, "rev+") && !m.Crypt()) {
+	if !ok || m.Legacy || base != m.Name {
+		return false
+	}
+	mode := "DIRECT"
+	switch {
+	case r.Method == m.Name:
+		if m.L4() {
+			mode = "REVERSE"
+		}
+	case r.Method == "frp+"+base && frpMethod(m), r.Method == "rev+"+base && m.Crypt():
+		mode = "REVERSE"
+	default:
+		return false
+	}
+	if (r.Mode != "" && r.Mode != mode) || (r.Family != "" && r.Family != string(m.Family)) {
+		return false
+	}
+	if UnpairedReason(base) != "" && r.Skipped == "" {
+		return false
+	}
+	switch r.Phase {
+	case "", "wait", "echo", "speed-queued", "download", "upload", "speed":
+	default:
 		return false
 	}
 	if r.Sent < 0 || r.Sent > Probes || r.Received < 0 || r.Received > r.Sent {
@@ -817,7 +829,7 @@ func validResult(r Result) bool {
 			}
 		}
 	}
-	return r.Mode == "" || r.Mode == "DIRECT" || r.Mode == "REVERSE"
+	return true
 }
 
 func validReport(rep Report) bool {
@@ -826,7 +838,7 @@ func validReport(rep Report) bool {
 	}
 	seen := map[string]bool{}
 	for _, r := range rep.Rows {
-		if !validResult(r) || seen[r.Method] {
+		if !validResult(r) || r.Phase != "" || seen[r.Method] {
 			return false
 		}
 		seen[r.Method] = true
@@ -907,7 +919,24 @@ func (r Result) Status() string {
 	}
 }
 
+// CTCTL1 and packet trailers use the original v2.2.1 indexes. Leave retired
+// IDs unused. WireGuard had no probe then and takes the first free ID, 13.
+var probeIDs = map[string]byte{
+	"ipip": 1, "gre": 2, "xgre": 3, "eoip": 5, "vxlan": 6,
+	"game-udp": 9, "game-fec": 10, "game-dup": 11, "wireguard": 13,
+}
+
+func probeIndex(ps []probe, id byte) int {
+	for i := range ps {
+		if ps[i].wireID == id {
+			return i
+		}
+	}
+	return -1
+}
+
 type probe struct {
+	wireID byte
 	method string
 	proto  int // 0 = UDP
 	header func() []byte
@@ -919,15 +948,6 @@ func ipv4Inner(total int) []byte {
 	binary.BigEndian.PutUint16(h[2:4], uint16(total))
 	copy(h[12:16], []byte{10, 77, 0, 1})
 	copy(h[16:20], []byte{10, 77, 0, 2})
-	return h
-}
-
-func ipv6Inner(payload int) []byte {
-	h := make([]byte, 40)
-	h[0], h[6], h[7] = 0x60, 17, 64
-	binary.BigEndian.PutUint16(h[4:6], uint16(payload))
-	h[8], h[9], h[23] = 0xfd, 0x77, 1
-	h[24], h[25], h[39] = 0xfd, 0x77, 2
 	return h
 }
 
@@ -953,21 +973,16 @@ func probes() []probe {
 		if m.Legacy || m.L4() {
 			continue
 		}
-		var p probe
-		p.method = m.Name
+		id, ok := probeIDs[m.Name]
+		if !ok {
+			continue
+		}
+		p := probe{method: m.Name, wireID: id}
 		switch m.Name {
-		case "gre", "ecmp-lanes":
+		case "gre":
 			p.proto, p.header = 47, func() []byte { return append(greHeader(0x0800), ipv4Inner(bodyLen)...) }
 		case "xgre":
 			p.proto, p.header = 47, func() []byte { return append(greKeyHeader(0x0800, 0x7700), ipv4Inner(bodyLen)...) }
-		case "xgre-ip":
-			p.proto, p.header = 47, func() []byte {
-				outer := ipv4Inner(20 + bodyLen)
-				outer[9] = 4 // IPIP inside xGRE
-				return append(append(greKeyHeader(0x0800, 0x7701), outer...), ipv4Inner(bodyLen)...)
-			}
-		case "gretap":
-			p.proto, p.header = 47, func() []byte { return append(greHeader(0x6558), make([]byte, 14)...) }
 		case "eoip":
 			p.proto, p.header = 47, func() []byte {
 				h := make([]byte, eoip.HeaderLen+14)
@@ -976,34 +991,11 @@ func probes() []probe {
 			}
 		case "ipip":
 			p.proto, p.header = 4, func() []byte { return ipv4Inner(bodyLen) }
-		case "sit", "6to4", "6to4-gre":
-			p.proto, p.header = 41, func() []byte { return ipv6Inner(bodyLen) }
-		case "etherip":
-			p.proto, p.header = 97, func() []byte {
-				h := make([]byte, eoip.EtherIPHeaderLen+14)
-				eoip.PutEtherIPHeader(h)
-				return h
-			}
-		case "l2tpv3":
-			p.proto, p.header = 115, func() []byte { return []byte{0, 0, 0, 100} }
-		case "xfrm-ipsec":
-			p.proto, p.header = 50, func() []byte { return []byte{0, 0, 0x10, 0, 0, 0, 0, 1} }
 		case "wireguard":
 			p.header = func() []byte { return []byte{1, 0, 0, 0} }
 		case "vxlan":
 			p.header = func() []byte { return []byte{0x08, 0, 0, 0, 0, 0, 100, 0} }
-		case "bareudp":
-			p.header = func() []byte { return ipv4Inner(bodyLen) }
-		case "geneve":
-			p.header = func() []byte { return []byte{0, 0, 0x65, 0x58, 0, 0, 100, 0} }
-		case "fou-gre":
-			p.header = func() []byte { return append(greHeader(0x0800), ipv4Inner(bodyLen)...) }
-		case "gue-ipip":
-			p.header = func() []byte { return append([]byte{0, 4, 0, 0}, ipv4Inner(bodyLen)...) }
 		default:
-			if !m.Crypt() || untested(m) {
-				continue // reported as skipped: IPv6-underlay methods, faketcp, icmp
-			}
 			f, _ := dpi.NewFramer(dpi.Profile(m.Name), frameSecret)
 			p.header = func() []byte {
 				w := f.Wrap(make([]byte, bodyLen+trailerLen))
@@ -1074,8 +1066,8 @@ func (s *session) receive(c net.PacketConn) {
 			continue
 		}
 		t := pkt[n-trailerLen:]
-		idx := int(t[1])
-		if idx >= len(s.ps) {
+		idx := probeIndex(s.ps, t[1])
+		if idx < 0 {
 			continue
 		}
 		if t[0] == kindPing { // iran started this one: answer on the same socket
@@ -1095,7 +1087,7 @@ func (s *session) receive(c net.PacketConn) {
 // send builds one probe for method idx with bodySize random bytes.
 func (s *session) send(idx int, seq uint16, body []byte) int {
 	p := s.ps[idx]
-	pkt := buildProbe(p, kindEcho, idx, seq, body, s.token)
+	pkt := buildProbe(p, kindEcho, seq, body, s.token)
 	if p.proto == 0 {
 		_, _ = s.udp.WriteTo(pkt, s.udpDst)
 	} else if c, ok := s.raw[p.proto]; ok {
@@ -1113,18 +1105,10 @@ func Run(ctx context.Context, l Link, progress Progress) ([]Result, error) {
 	return RunOnly(ctx, l, progress, nil)
 }
 
-// NewMethods are the flagship 2.0+ methods for quick focused testing.
-var NewMethods = []string{
-	"tcp", "tcpmux", "pck", "ws", "wsmux", "wss", "wssmux", "udp", "udpmux",
-	"faketcp", "icmp", "stealth-tcp", "stealth-ws",
-	"xgre", "xgre-ip",
-	"game-udp", "game-fec", "game-dup", "game-kcp", "game-dtls",
-}
-
 // UnpairedReason is shared by the standalone test, method selectors, and responder.
 func UnpairedReason(method string) string {
-	if stripMethodPrefix(method) == catalog.MethodQUICDatagram {
-		return catalog.MethodQUICDatagram + " requires a paired tunnel with a pinned listener identity"
+	if m, ok := catalog.LookupMethod(stripMethodPrefix(method)); ok && m.RequiresPinnedTLS() {
+		return m.Name + " requires a paired tunnel with a pinned listener identity"
 	}
 	return ""
 }
@@ -1161,12 +1145,6 @@ func RunOnly(ctx context.Context, l Link, progress Progress, only []string) ([]R
 		} else {
 			want[n] = true
 		}
-	}
-	if want["faketcp"] {
-		want["pck"] = true // faketcp takes the pck carrier's result
-	}
-	if want["stealth-ws"] {
-		want["ws"] = true // stealth-ws rides WebSocket over TCP, measured by the ws carrier
 	}
 	wanted := func(method string) bool {
 		if len(want) == 0 {
@@ -1352,7 +1330,8 @@ func RunOnly(ctx context.Context, l Link, progress Progress, only []string) ([]R
 	}
 	var nonce [4]byte
 	_, _ = rand.Read(nonce[:])
-	if _, ok := s.controlMsg(ctx, ctlPing, 0, uint16(s.ping.LocalAddr().(*net.UDPAddr).Port), nonce, pingPayload); !ok {
+	features, ok := s.controlMsg(ctx, ctlPing, 0, uint16(s.ping.LocalAddr().(*net.UDPAddr).Port), nonce, pingPayload)
+	if !ok {
 		if ctx.Err() != nil {
 			return nil, ctx.Err()
 		}
@@ -1366,11 +1345,19 @@ func RunOnly(ctx context.Context, l Link, progress Progress, only []string) ([]R
 			}
 		}
 		notify()
+	} else if features&independentProbes == 0 {
+		for i, row := range rows {
+			switch stripMethodPrefix(row.Method) {
+			case "wireguard", "stealth-ws":
+				set(i, func(r *Result) { r.Skipped, r.Phase = "update the Iran server for this probe", "" })
+			}
+		}
+		notify()
 	}
 	for step := 1; udpOpen && anyProbeWanted && step <= Probes; step++ {
 		focus := -1
 		for i := range s.ps {
-			if usable(i) && wanted(s.ps[i].method) {
+			if dirRow[i] >= 0 && rows[dirRow[i]].Skipped == "" && wanted(s.ps[i].method) {
 				set(dirRow[i], func(r *Result) { r.Phase, r.Sent = "echo", step })
 				if focus < 0 {
 					focus = dirRow[i]
@@ -1389,7 +1376,7 @@ func RunOnly(ctx context.Context, l Link, progress Progress, only []string) ([]R
 		if !udpOpen || !anyProbeWanted {
 			break
 		}
-		if !usable(i) || !wanted(s.ps[i].method) {
+		if dirRow[i] < 0 || rows[dirRow[i]].Skipped != "" || !wanted(s.ps[i].method) {
 			continue
 		}
 		v := s.directPingResult(ctx, i, pingDeadline)
@@ -1594,31 +1581,17 @@ func RunOnly(ctx context.Context, l Link, progress Progress, only []string) ([]R
 		push(ci)
 	}
 
-	// Phase 5: a real layer-4 tunnel per transport AND per direction (REVERSE: Kharej
-	// dials Iran; DIRECT: Iran dials Kharej). Reverse pck goes first because it binds
-	// Iran's L4Port without SO_REUSEADDR, which a TIME_WAIT from an earlier TCP
-	// reverse test would refuse.
-	var l4Rows []int
+	// Phase 5: real reverse port forwards and dedicated stealth-ws carriers.
 	for ci := range rows {
-		if rows[ci].Skipped != "" || !catalog.IsL4(stripMethodPrefix(rows[ci].Method)) || !wanted(rows[ci].Method) {
+		mName := rows[ci].Method
+		if rows[ci].Skipped != "" || !wanted(mName) || (!catalog.IsL4(mName) && stripMethodPrefix(mName) != "stealth-ws") {
 			continue
 		}
-		if rows[ci].Method == "pck" {
-			l4Rows = append([]int{ci}, l4Rows...)
-		} else {
-			l4Rows = append(l4Rows, ci)
-		}
-	}
-	var pckRow, wsRow, directWsRow *Result
-	for _, ci := range l4Rows {
 		if ctx.Err() != nil {
 			return nil, ctx.Err()
 		}
-		mName := rows[ci].Method
-		isDirect := strings.HasPrefix(mName, "direct+")
-		base := strings.TrimPrefix(mName, "direct+")
 		switch {
-		case l.L4Port == 0:
+		case l.L4Port == 0 && mName != "stealth-ws":
 			set(ci, func(r *Result) {
 				r.Skipped, r.Phase = "the Iran server runs an older C-Tunnel; update it to test layer 4", ""
 			})
@@ -1628,7 +1601,7 @@ func RunOnly(ctx context.Context, l Link, progress Progress, only []string) ([]R
 			set(ci, func(r *Result) { r.Phase = "echo" })
 			emitLive(ci, "echo", 0, 0)
 			var l4UpPeak, l4DownPeak float64
-			measured := s.measureL4Live(ctx, l, base, isDirect, func(phase string, r *Result) {
+			measured := s.measureL4Live(ctx, l, mName, func(phase string, r *Result) {
 				if r.UpMbps > l4UpPeak {
 					l4UpPeak = r.UpMbps
 				}
@@ -1654,88 +1627,6 @@ func RunOnly(ctx context.Context, l Link, progress Progress, only []string) ([]R
 			measured.UpPeakMbps = max(measured.UpMbps, l4UpPeak)
 			measured.DownPeakMbps = max(measured.DownMbps, l4DownPeak)
 			set(ci, func(r *Result) { *r = measured })
-		}
-		notify()
-		push(ci)
-		switch rows[ci].Method {
-		case "pck":
-			pr := rows[ci]
-			pckRow = &pr
-		case "ws":
-			wr := rows[ci]
-			wsRow = &wr
-		case "direct+ws":
-			dwr := rows[ci]
-			directWsRow = &dwr
-		}
-	}
-
-	// Phase 6: icmp, faketcp, and stealth-ws (DIRECT from direct+ws, REVERSE from ws).
-	for ci := range rows {
-		if ctx.Err() != nil {
-			return nil, ctx.Err()
-		}
-		if !wanted(rows[ci].Method) {
-			continue
-		}
-		switch rows[ci].Method {
-		case "icmp":
-			set(ci, func(r *Result) { r.Phase = "echo" })
-			emitLive(ci, "echo", 0, 0)
-			measured := measureICMPLive(ctx, s.host, func(phase string, r *Result) {
-				set(ci, func(dst *Result) {
-					*dst = *r
-					dst.Phase = phase
-				})
-				emitLive(ci, phase, r.DownMbps, r.UpMbps)
-			})
-			set(ci, func(r *Result) { *r = measured })
-		case "faketcp":
-			set(ci, func(r *Result) {
-				r.Phase = ""
-				switch {
-				case pckRow == nil || pckRow.Skipped != "":
-					r.Skipped = "measured on the pck carrier, which was not tested"
-				default:
-					r.Sent, r.Received, r.RTTms, r.JitterMs = pckRow.Sent, pckRow.Received, pckRow.RTTms, pckRow.JitterMs
-					r.UploadStatus, r.DownloadStatus = pckRow.UploadStatus, pckRow.DownloadStatus
-					r.UpMbps, r.DownMbps, r.UpPeakMbps, r.DownPeakMbps, r.Error = pckRow.UpMbps, pckRow.DownMbps, pckRow.UpPeakMbps, pckRow.DownPeakMbps, pckRow.Error
-				}
-			})
-		case "stealth-ws":
-			set(ci, func(r *Result) {
-				r.Phase = ""
-				switch {
-				case directWsRow == nil || directWsRow.Skipped != "":
-					if directWsRow != nil && directWsRow.Skipped != "" {
-						r.Skipped = directWsRow.Skipped
-					} else {
-						r.Skipped = "measured on the direct+ws carrier, which was not tested"
-					}
-				default:
-					r.Sent, r.Received, r.RTTms, r.JitterMs = directWsRow.Sent, directWsRow.Received, directWsRow.RTTms, directWsRow.JitterMs
-					r.UploadStatus, r.DownloadStatus = directWsRow.UploadStatus, directWsRow.DownloadStatus
-					r.UpMbps, r.DownMbps, r.UpPeakMbps, r.DownPeakMbps, r.Error = directWsRow.UpMbps, directWsRow.DownMbps, directWsRow.UpPeakMbps, directWsRow.DownPeakMbps, directWsRow.Error
-				}
-			})
-		case "rev+stealth-ws":
-			set(ci, func(r *Result) {
-				r.Phase = ""
-				switch {
-				case wsRow == nil || wsRow.Skipped != "":
-					if wsRow != nil && wsRow.Skipped != "" {
-						r.Skipped = wsRow.Skipped
-					} else {
-						r.Skipped = "measured on the ws carrier, which was not tested"
-					}
-				default:
-					r.Sent, r.Received, r.RTTms, r.JitterMs = wsRow.Sent, wsRow.Received, wsRow.RTTms, wsRow.JitterMs
-					r.UploadStatus, r.DownloadStatus = wsRow.UploadStatus, wsRow.DownloadStatus
-					r.UpMbps, r.DownMbps, r.UpPeakMbps, r.DownPeakMbps, r.Error = wsRow.UpMbps, wsRow.DownMbps, wsRow.UpPeakMbps, wsRow.DownPeakMbps, wsRow.Error
-				}
-			})
-		default:
-			continue
 		}
 		notify()
 		push(ci)
@@ -1856,6 +1747,10 @@ func (s *session) directPingResult(ctx context.Context, idx int, until time.Time
 // controlMsg sends one control message with an optional payload and waits for the
 // reply that echoes its nonce and index, retrying on loss.
 func (s *session) controlMsg(ctx context.Context, cmd byte, idx int, arg uint16, nonce [4]byte, payload []byte) (int64, bool) {
+	switch cmd {
+	case ctlPingRead, ctlCountStart, ctlCountRead, ctlSend:
+		idx = int(s.ps[idx].wireID)
+	}
 	msg := []byte(ctlMagic)
 	msg = append(msg, cmd, byte(idx))
 	msg = binary.BigEndian.AppendUint16(msg, arg)
@@ -1941,7 +1836,7 @@ func (s *session) throughputLiveDir(ctx context.Context, idx int, direct bool, o
 		txDone := make(chan struct{})
 		go func() {
 			defer close(txDone)
-			stream(conn, dst, p, idx, kindUpload, s.token, speedDuration)
+			stream(conn, dst, p, kindUpload, s.token, speedDuration)
 		}()
 		win := newRateWindow()
 		tick := time.NewTicker(200 * time.Millisecond)
@@ -2076,14 +1971,14 @@ func (s *session) syncRow(ctx context.Context, r Result) {
 }
 
 // Recommend picks the method that answered every probe with the highest total speed.
-// If none answered every probe it falls back to rudp-fec or to the least lossy method.
+// If none answered every probe it falls back to game-fec or to the least lossy method.
 func Recommend(results []Result) (method, reason string) {
 	var best Result
 	var hasBest bool
 	var fecRow, least Result
 	var hadEcho bool
 	for _, r := range results {
-		if r.Family == string(catalog.FamilyReverseL4) {
+		if !validResult(r) || catalog.IsL4(r.Method) {
 			continue // port forwarding: it needs ports chosen, not a recommendation
 		}
 		hadEcho = hadEcho || r.Received > 0
@@ -2093,7 +1988,7 @@ func Recommend(results []Result) (method, reason string) {
 		if r.Received > least.Received {
 			least = r
 		}
-		if r.Method == "rudp-fec" && r.Received > fecRow.Received {
+		if r.Method == "game-fec" && r.Received > fecRow.Received {
 			fecRow = r
 		}
 		if r.Status() == "ok" && (!hasBest || r.Total() > best.Total()) {
@@ -2105,7 +2000,7 @@ func Recommend(results []Result) (method, reason string) {
 		return best.Method, "the fastest method that passed every probe"
 	}
 	if fecRow.Received > 0 {
-		return "rudp-fec", "every method loses packets on this path; rudp-fec rebuilds lost packets"
+		return "game-fec", "every method loses packets on this path; game-fec can recover a lost packet with parity"
 	}
 	if least.Received > 0 {
 		return least.Method, "the least lossy method on this path"

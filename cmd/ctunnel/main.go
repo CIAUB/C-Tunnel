@@ -18,7 +18,6 @@ import (
 	"ctunnel/pkg/agent"
 	"ctunnel/pkg/catalog"
 	"ctunnel/pkg/cli"
-	"ctunnel/pkg/conntest"
 	"ctunnel/pkg/localproxy"
 	"ctunnel/pkg/speedtest"
 	"ctunnel/pkg/tunnel"
@@ -59,17 +58,12 @@ func main() {
 
 	case "conntest":
 		fs := flag.NewFlagSet("conntest", flag.ExitOnError)
-		only := fs.String("only", "", "test only these methods, comma separated (e.g. udp,udpmux,icmp)")
-		newOnly := fs.Bool("new", false, "test only the methods new in 2.0")
+		only := fs.String("only", "", "test only these methods, comma separated (e.g. tcp,wss,udp)")
 		_ = fs.Parse(args)
 		if fs.NArg() != 1 {
-			log.Fatal("usage: ctunnel conntest [-new | -only m1,m2] 'ctunnel-test://...'   (get the link with: ctunnel conntest-server on the iran server)")
+			log.Fatal("usage: ctunnel conntest [-only m1,m2] 'ctunnel-test://...'   (get the link with: ctunnel conntest-server on the iran server)")
 		}
-		var methods []string
-		if *newOnly {
-			methods = conntest.NewMethods
-		}
-		methods = append(methods, cli.SplitMethods(*only)...)
+		methods := cli.SplitMethods(*only)
 		if err := cli.RunConnTest(fs.Arg(0), methods); err != nil {
 			log.Fatal(err)
 		}
@@ -95,8 +89,12 @@ func main() {
 	case "speedtest-server":
 		fs := flag.NewFlagSet("speedtest-server", flag.ExitOnError)
 		port := fs.Int("port", speedtest.DefaultSpeedPort, "TCP port to listen on")
+		listen := fs.String("listen", "", "listen IP address (default: all interfaces)")
 		_ = fs.Parse(args)
-		addr, _, err := speedtest.StartServer(fmt.Sprintf(":%d", *port))
+		if fs.NArg() != 0 || (*listen != "" && net.ParseIP(*listen) == nil) || *port < 1 || *port > 65535 {
+			log.Fatal("usage: ctunnel speedtest-server [-listen IP] [-port N]")
+		}
+		addr, _, err := speedtest.StartServer(net.JoinHostPort(*listen, strconv.Itoa(*port)))
 		if err != nil {
 			log.Fatal(err)
 		}
@@ -174,9 +172,9 @@ func main() {
   link <name>                  print the setup link for the other server
   apply-link 'ctunnel://...'   create and start the tunnel from a link
   conntest-server [ip]         iran side of the connection test: prints a link
-  conntest [-new|-only a,b] 'ctunnel-test://…'  kharej side: which methods pass, speed, recommendation
+  conntest [-only a,b] 'ctunnel-test://…'  kharej side: which methods pass, speed, recommendation
   linktest [-port N] <host>    latency, loss and speed to <host>
-  speedtest-server [-port N]   responder for linktest (default 7711/tcp)
+  speedtest-server [-listen IP] [-port N]   responder for linktest (default 7711/tcp)
   panel [-port N]              run the web panel in the foreground
   restart-all                  restart every tunnel (Auto Refresh runs this)
   agent                        benchmark responder and failover (its service runs this)

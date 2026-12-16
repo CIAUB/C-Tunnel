@@ -69,7 +69,7 @@ func TestSwitchMethodRunsTheBackupAndBack(t *testing.T) {
 	t.Cleanup(func() { Run = orig })
 
 	tc := iranTunnel("gre", "203.0.113.1")
-	tc.Name, tc.BackupMethod = "t1", "dtls-1.3"
+	tc.Name, tc.BackupMethod = "t1", "game-udp"
 	if err := Create(st, &tc); err != nil {
 		t.Fatal(err)
 	}
@@ -78,13 +78,13 @@ func TestSwitchMethodRunsTheBackupAndBack(t *testing.T) {
 		t.Fatal(err)
 	}
 	env, _ := ParseEnv(EnvPath(dir, "t1"))
-	if !OnBackup("t1") || env["KIND"] != "game-dtls" || Unit(tc) != "ctunnel-engine@t1.service" {
+	if !OnBackup("t1") || env["KIND"] != "game-udp" || Unit(tc) != "ctunnel-engine@t1.service" {
 		t.Fatalf("on backup: state=%v env=%v unit=%s", OnBackup("t1"), env["KIND"], Unit(tc))
 	}
 	if !contains(calls, "systemctl disable --now ctunnel@t1.service") || !contains(calls, "systemctl restart ctunnel-engine@t1.service") {
 		t.Fatalf("switch to backup: %v", calls)
 	}
-	if s := statusFor(tc, "active"); s.Method != "game-dtls" || !s.OnBackup {
+	if s := statusFor(tc, "active"); s.Method != "game-udp" || !s.OnBackup {
 		t.Fatalf("status on backup: %+v", s)
 	}
 	calls = nil

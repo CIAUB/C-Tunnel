@@ -1,10 +1,12 @@
 package cli
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net"
 	"net/http"
 	"os"
@@ -16,6 +18,7 @@ import (
 
 	"ctunnel/pkg/catalog"
 	"ctunnel/pkg/conntest"
+	"ctunnel/pkg/health"
 	"ctunnel/pkg/hostip"
 	"ctunnel/pkg/localproxy"
 	"ctunnel/pkg/schedule"
@@ -99,48 +102,41 @@ type methodFamily struct {
 
 var methodMenu = []methodFamily{
 	{catalog.FamilyReverseL4, "Layer 4",
-		"Direct TCP and UDP port forwarding (Iran dials Kharej)",
+		"",
 		"Reverse TCP and UDP port forwarding (Kharej dials Iran)",
 		[]methodGroup{
-			{"TCP", "tcp, tcpmux, pck", []string{"tcp", "tcpmux", "pck"}},
-			{"WS / WSS", "ws, wsmux, wss, wssmux: WebSocket, with TLS in wss", []string{"ws", "wsmux", "wss", "wssmux"}},
-			{"UDP (KCP)", "udp, udpmux: KCP over UDP, AES; good on lossy links", []string{"udp", "udpmux"}},
+			{"TCP", "tcp, tcpmux", []string{"tcp", "tcpmux"}},
+			{"WSS", "WebSocket over TLS", []string{"wss", "wssmux"}},
+			{"UDP (KCP)", "KCP over UDP with AES", []string{"udp"}},
 			{"QUIC", "TCP streams and UDP datagrams with pinned TLS 1.3", []string{catalog.MethodQUICDatagram}},
+			{"Atlas", "TCP and UDP port forwarding with a pinned TLS 1.3 listener", []string{catalog.MethodAtlas}},
 		}},
 	{catalog.FamilyGaming, "Gaming",
-		"dedicated low-ping Direct gaming tunnels: game-udp, game-fec, game-dup, game-dtls (anti-DPI DTLS 1.3), game-kcp (L4)",
-		"dedicated low-ping Reverse gaming tunnels (Kharej dials Iran): game-udp, game-fec, game-dup, game-dtls, game-kcp",
+		"Dedicated low-ping Direct gaming tunnels",
+		"Dedicated low-ping Reverse gaming tunnels",
 		[]methodGroup{
-			{"Ultra-Low Ping", "game-udp: lowest ping & jitter · game-dtls: encrypted DTLS 1.3 anti-DPI gaming UDP", []string{"game-udp", "game-dtls"}},
-			{"Loss-Resilient", "game-fec (0-RTT 2+1 XOR-FEC) · game-dup (dual-send small game packets + dedup)", []string{"game-fec", "game-dup"}},
-			{"Gaming L4 Port-Forward", "game-kcp: NoDelay KCP + fast UDP forwarding without TUN", []string{"game-kcp"}},
+			{"Ultra-Low Ping", "game-udp: lowest ping and jitter", []string{"game-udp"}},
+			{"Loss-Resilient", "game-fec (0-RTT 2+1 XOR-FEC) and game-dup (dual-send small game packets)", []string{"game-fec", "game-dup"}},
 		}},
 	{catalog.FamilyStealth, "Stealth",
-		"encrypted anti-DPI L3 tunnels: stealth-tcp (multi-stream TCP), stealth-ws (WebSocket), faketcp, icmp",
-		"Reverse anti-DPI L3 tunnels (Kharej dials Iran): stealth-tcp, stealth-ws, faketcp, icmp",
+		"Encrypted Direct L3 tunnels over TCP and WebSocket",
+		"Encrypted Reverse L3 tunnels over TCP and WebSocket",
 		[]methodGroup{
-			{"Stealth Stream (TCP / WS)", "stealth-tcp (TLS 1.3 records, multi-stream BBR) · stealth-ws (encrypted WebSocket)", []string{"stealth-tcp", "stealth-ws"}},
-			{"Stealth Raw (FakeTCP / ICMP)", "faketcp (hand-built TCP segments) · icmp (emergency ping tunnel)", []string{"faketcp", "icmp"}},
+			{"Stealth Stream (TCP / WS)", "stealth-tcp (multi-stream TCP) and stealth-ws (encrypted WebSocket)", []string{"stealth-tcp", "stealth-ws"}},
 		}},
 	{catalog.FamilyKernelL3, "L3 kernel",
-		"xgre, xgre-ip, 6to4, ipip, gre (ECO raw kernel or TURBO/HYPER BBR carrier)",
-		"frp+ multi-stream TCP carrier: xgre, xgre-ip, 6to4, ipip, gre",
+		"IPIP, GRE, xGRE and WireGuard",
+		"IPIP, GRE and xGRE over a multi-stream TCP carrier",
 		[]methodGroup{
-			{"GRE / xGRE", "xgre, xgre-ip, gre", []string{"xgre", "xgre-ip", "gre"}},
-			{"IPIP / 6to4", "ipip, 6to4", []string{"ipip", "6to4"}},
-			{"IPv6 underlay", "ip6gre: both servers need IPv6 (Direct only)", []string{"ip6gre"}},
+			{"GRE / xGRE", "xgre, gre", []string{"xgre", "gre"}},
+			{"IPIP", "IPv4-in-IPv4", []string{"ipip"}},
+			{"WireGuard", "Kernel WireGuard", []string{"wireguard"}},
 		}},
 	{catalog.FamilyKernelL2, "L2 kernel (MikroTik)",
-		"eoip (MikroTik raw GRE), vxlan (MikroTik Ethernet over UDP)",
+		"EoIP (raw GRE) and VXLAN (Ethernet over UDP)",
 		"", // Direct only (no frp+ on L2)
 		[]methodGroup{
 			{"MikroTik L2", "eoip, vxlan", []string{"eoip", "vxlan"}},
-		}},
-	{catalog.FamilyUDPCrypt, "UDP-Crypt",
-		"encrypted anti-DPI UDP: wg-stealth (rotating magic + junk), rudp-fec (2+1 XOR parity)",
-		"kharej dials UDP to iran: wg-stealth, rudp-fec (no TCP-in-TCP)",
-		[]methodGroup{
-			{"UDP-Crypt", "wg-stealth (obfuscated UDP) · rudp-fec (loss-proof XOR-FEC)", []string{"wg-stealth", "rudp-fec"}},
 		}},
 }
 
@@ -149,18 +145,6 @@ func methodOpt(m catalog.MethodSpec, reverse bool) MenuOpt {
 	desc := m.Summary
 	if desc == "" {
 		desc = m.Title
-	}
-	if m.Gaming() {
-		prefix := ""
-		if m.L4() && !reverse {
-			prefix = "direct+"
-		} else if !m.L4() && reverse {
-			prefix = "rev+"
-		}
-		return MenuOpt{Title: prefix + m.Name, Desc: desc}
-	}
-	if m.L4() && !reverse {
-		return MenuOpt{Title: "direct+" + m.Name, Desc: "Fast Direct L4 " + m.Title + " (Iran dials Kharej)"}
 	}
 	if !reverse || m.L4() {
 		return MenuOpt{Title: m.Name, Desc: desc}
@@ -188,10 +172,7 @@ func chooseMethod(useIPv6 bool) (catalog.MethodSpec, bool, bool) {
 	}
 	usable := func(name string) (catalog.MethodSpec, bool) {
 		m, ok := catalog.LookupMethod(name)
-		if !ok || m.Legacy || (useIPv6 && !m.SupportsIPv6Endpoint() && !m.SupportsFRP) || (!useIPv6 && m.IPv6Underlay) {
-			return catalog.MethodSpec{}, false
-		}
-		if reverse && (m.IPv6Underlay || (!m.L4() && !m.Crypt() && !m.SupportsFRP)) {
+		if !ok || !m.Available(reverse) || (useIPv6 && !m.SupportsIPv6Endpoint() && !m.SupportsFRP) || (!useIPv6 && m.IPv6Underlay) {
 			return catalog.MethodSpec{}, false
 		}
 		return m, true
@@ -298,18 +279,14 @@ func setupWizard(role string) {
 	modeLabel := m.Name
 	if rev {
 		modeLabel += " (Reverse)"
-	} else if m.L4() {
-		modeLabel = "direct+" + m.Name + " (Direct L4)"
 	}
 	Title("Setup " + role + " — " + modeLabel)
 
 	tc := catalog.TunnelConfig{
-		Role:        role,
-		Method:      m.Name,
-		Reverse:     rev,
-		DirectL4:    m.L4() && !rev,
-		NoInterface: m.SupportsNoInterface(),
-		Index:       tunnel.NextIndex(st.Tunnels),
+		Role:    role,
+		Method:  m.Name,
+		Reverse: rev,
+		Index:   tunnel.NextIndex(st.Tunnels),
 	}
 	ipv6CarrierRequired := useIPv6 && !rev && m.SupportsFRP && !m.SupportsIPv6Endpoint()
 	if ipv6CarrierRequired {
@@ -317,7 +294,7 @@ func setupWizard(role string) {
 		tc.Profile = catalog.ProfileTurbo
 		Subtle("This method needs a TURBO or HYPER TCP carrier for IPv6 endpoints.")
 	}
-	if m.SupportsNoInterface() {
+	if rev && m.SupportsNoInterface() {
 		Subtle("Zero-interface mode forwards TCP & UDP ports directly without creating a TUN interface in `ip a`.")
 		tc.NoInterface = Confirm("Use zero-interface mode (recommended, keeps interfaces clean)?", true)
 	}
@@ -443,14 +420,13 @@ func setupWizard(role string) {
 		tc.Port = askInt("Tunnel port (the same as on the Iran server)", probe.Port)
 	case m.L4():
 		proto := "TCP"
-		if m.Name == "udp" || m.Name == "udpmux" || m.Name == "game-kcp" || m.Name == catalog.MethodQUICDatagram {
+		switch m.Name {
+		case "udp", catalog.MethodQUICDatagram:
 			proto = "UDP"
+		case catalog.MethodAtlas:
+			proto = "TCP and UDP"
 		}
-		if tc.DirectL4 {
-			tc.Port = askInt("Tunnel port ("+proto+"; Iran dials Kharej)", probe.Port)
-		} else {
-			tc.Port = askInt("Tunnel port ("+proto+"; Kharej dials it)", probe.Port)
-		}
+		tc.Port = askInt("Tunnel port ("+proto+"; Kharej dials it)", probe.Port)
 	case tc.Reverse && !m.NeedsPort:
 		tc.Port = askInt("Carrier TCP port (multi-stream BBR TCP)", probe.Port)
 	case m.StreamStealth():
@@ -550,6 +526,11 @@ func askRealClientIP(tc *catalog.TunnelConfig) {
 }
 
 func askStreamTLS(tc *catalog.TunnelConfig) {
+	if tc.Method == catalog.MethodAtlas {
+		tc.StreamTLS = true
+		Subtle("Atlas uses pinned TLS 1.3. Allow both TCP and UDP on the tunnel port.")
+		return
+	}
 	if tc.Method == catalog.MethodQUICDatagram {
 		tc.StreamTLS = true
 		Subtle("QUIC uses TLS 1.3 with the listener fingerprint from its setup link.")
@@ -827,6 +808,12 @@ func PrintTunnelConnected(tc catalog.TunnelConfig) {
 
 	row("◆", "Tunnel", fmt.Sprintf("%s%s%s%s  %s[%s · %s]%s", Bold, White, tc.Name, Reset, BYellow, strings.ToUpper(tc.Role), mode, Reset))
 	row("◆", "Protocol", fmt.Sprintf("%s%s%s%s", Bold, BCyan, methodLabel(tc), Reset))
+	if status.AtlasPath != "" {
+		row("◆", "Atlas transport", fmt.Sprintf("%s · %d switches", strings.ToUpper(status.AtlasPath), status.AtlasSwitches))
+	}
+	if resources := atlasResources(status); resources != "" {
+		row("◆", "Atlas resources", resources)
+	}
 	row("◆", "Profile", fmt.Sprintf("%s%s%s%s", Bold, profColor, prof, Reset))
 	if tc.RemoteIP != "" {
 		row("◆", "Peer Server", fmt.Sprintf("%s%s%s", White, tc.RemoteIP, Reset))
@@ -940,28 +927,28 @@ func printStatusTable(st *catalog.Store) {
 			fmt.Printf(" %-12s %-15s %-13s %-6s %-18s %s  %s / %s\n",
 				t.Name, e.Method, gear, t.Role, tunnelEndpointHint(t), statusBadge(s),
 				humanBytes(s.RxBytes), humanBytes(s.TxBytes))
+			if resources := atlasResources(s); resources != "" {
+				fmt.Printf("   %s%s%s\n", Gray, resources, Reset)
+			}
 		}
 	}
+}
+
+func atlasResources(status tunnel.Status) string {
+	var parts []string
+	if status.AtlasBufferLimit > 0 {
+		parts = append(parts, fmt.Sprintf("Atlas TCP buffer %s / %s (peak %s) · Backpressure %d · UDP queued %s",
+			humanBytes(status.AtlasBufferBytes), humanBytes(status.AtlasBufferLimit), humanBytes(status.AtlasBufferPeak),
+			status.AtlasBackpressure, humanBytes(status.AtlasUDPQueuedBytes)))
+	}
+	if status.AtlasMemoryLimit > 0 {
+		parts = append(parts, "Go memory target "+humanBytes(status.AtlasMemoryLimit))
+	}
+	return strings.Join(parts, " · ")
 }
 
 func methodLabel(t catalog.TunnelConfig) string {
-	return healthMethodLabel(t)
-}
-
-func healthMethodLabel(t catalog.TunnelConfig) string {
-	if catalog.IsL4(t.Method) {
-		if t.DirectL4 {
-			return "direct+" + t.Method
-		}
-		return t.Method
-	}
-	if !t.Reverse {
-		return t.Method
-	}
-	if m, ok := catalog.LookupMethod(t.Method); ok && !m.Crypt() && m.Name != "wireguard" {
-		return "frp+" + t.Method
-	}
-	return "rev+" + t.Method
+	return health.MethodLabel(t)
 }
 
 // ConnectionTestScreen finds out which methods pass between two servers and how fast.
@@ -1066,15 +1053,12 @@ func connTestKharej(raw string) {
 	Header()
 	var only []string
 	switch ChooseOpt("Test which methods", []MenuOpt{
-		{"All", "every method, about 5-8 minutes"},
-		{"New in 2.0", strings.Join(conntest.NewMethods, ", ")},
-		{"Select", "choose methods interactively or by group"},
+		{"All Methods", "test every supported connection test method"},
+		{"Select Methods", "choose methods interactively or by group"},
 	}) {
 	case 0:
 		return
 	case 2:
-		only = conntest.NewMethods
-	case 3:
 		var ok bool
 		only, ok = selectTestMethods()
 		if !ok || len(only) == 0 {
@@ -1094,14 +1078,14 @@ func selectTestMethods() ([]string, bool) {
 	selected := map[string]bool{}
 	var all []catalog.MethodSpec
 	for _, m := range catalog.Methods {
-		if !m.Legacy && !m.IPv6Underlay && m.Name != catalog.MethodQUICDatagram {
+		if !m.Legacy && !m.IPv6Underlay && conntest.UnpairedReason(m.Name) == "" {
 			all = append(all, m)
 		}
 	}
 	for {
 		Header()
 		Title("Select Methods To Test")
-		Subtle("Enter numbers to toggle (e.g. 1,3,5), F1-F6 for a whole family, A=all, N=none, or type method names.")
+		Subtle("Enter numbers to toggle (e.g. 1,3,5), F1-F5 for a whole family, A=all, N=none, or type method names.")
 		Subtle("Press Enter when ready to start the test (0 = cancel).\n")
 
 		families := []struct {
@@ -1109,12 +1093,11 @@ func selectTestMethods() ([]string, bool) {
 			fam  catalog.Family
 			name string
 		}{
-			{"F1", catalog.FamilyReverseL4, "Layer-4 (tcp, tcpmux, pck, ws, wsmux, wss, wssmux, udp, udpmux)"},
-			{"F2", catalog.FamilyGaming, "Gaming (game-udp, game-fec, game-dup, game-kcp, game-dtls)"},
-			{"F3", catalog.FamilyStealth, "Stealth (faketcp, icmp, stealth-tcp, stealth-ws)"},
-			{"F4", catalog.FamilyKernelL3, "L3 Kernel (xgre, xgre-ip, 6to4, ipip, gre)"},
-			{"F5", catalog.FamilyKernelL2, "L2 Kernel (eoip, vxlan)"},
-			{"F6", catalog.FamilyUDPCrypt, "UDP-Crypt (wg-stealth, rudp-fec)"},
+			{"F1", catalog.FamilyReverseL4, "Layer 4"},
+			{"F2", catalog.FamilyGaming, "Gaming"},
+			{"F3", catalog.FamilyStealth, "Stealth"},
+			{"F4", catalog.FamilyKernelL3, "L3 Kernel"},
+			{"F5", catalog.FamilyKernelL2, "L2 Kernel"},
 		}
 		for _, fg := range families {
 			var members []int
@@ -1158,7 +1141,7 @@ func selectTestMethods() ([]string, bool) {
 		} else {
 			Subtle("No methods selected yet.")
 		}
-		in := strings.TrimSpace(Ask("Toggle [1-"+strconv.Itoa(len(all))+", F1-F6, A, N] or Enter to run", ""))
+		in := strings.TrimSpace(Ask("Toggle [1-"+strconv.Itoa(len(all))+", F1-F5, A, N] or Enter to run", ""))
 		if in == "0" {
 			return nil, false
 		}
@@ -1208,7 +1191,7 @@ func selectTestMethods() ([]string, bool) {
 				selected[name] = !selected[name]
 				continue
 			}
-			if m, ok := catalog.LookupMethod(tok); ok && !m.Legacy && !m.IPv6Underlay {
+			if m, ok := catalog.LookupMethod(tok); ok && !m.Legacy && !m.IPv6Underlay && conntest.UnpairedReason(m.Name) == "" {
 				selected[m.Name] = !selected[m.Name]
 			}
 		}
@@ -1362,49 +1345,89 @@ func backupRestoreMenu() {
 			Err(err.Error())
 			break
 		}
-		if _, err := tunnel.ParseBackup(b); err == nil {
-			overwrite := Confirm("Overwrite existing tunnels with the same name", false)
-			res, err := tunnel.RestoreBackup(StoreDir, b, overwrite)
-			if err != nil {
-				Err("Restore failed: " + err.Error())
-				break
-			}
-			Ok(fmt.Sprintf("Created: %d · Overwritten: %d · Skipped: %d · Failed: %d",
-				len(res.Created), len(res.Overwritten), len(res.Skipped), len(res.Failed)))
-			Info(fmt.Sprintf("Restored Traffic: %s · Server Cumulative Total: %s",
-				humanBytes(res.RestoredRx+res.RestoredTx), humanBytes(res.TotalCumRx+res.TotalCumTx)))
-			for _, f := range res.Failed {
-				Err("  " + f)
-			}
+		raw, legacy, err := restoreArchive(b)
+		if err != nil {
+			Err(err.Error())
 			break
 		}
-		// Legacy fallback for old raw state.json backups.
-		var saved catalog.Store
-		if err := json.Unmarshal(b, &saved); err != nil {
-			Err("Not a C-Tunnel backup: " + err.Error())
+		overwrite := Confirm("Overwrite existing tunnels with the same name", false)
+		res, err := tunnel.RestoreBackup(StoreDir, raw, overwrite)
+		if err != nil {
+			Err("Restore failed: " + err.Error())
 			break
 		}
-		st, ok := loadStore()
-		if !ok {
-			return
+		Ok(fmt.Sprintf("Created: %d · Overwritten: %d · Skipped: %d · Failed: %d",
+			len(res.Created), len(res.Overwritten), len(res.Skipped), len(res.Failed)))
+		Info(fmt.Sprintf("Restored Traffic: %s · Server Cumulative Total: %s",
+			humanBytes(res.RestoredRx+res.RestoredTx), humanBytes(res.TotalCumRx+res.TotalCumTx)))
+		for _, warning := range res.Warnings {
+			Warn(warning)
 		}
-		if saved.PanelCode != "" {
-			st.PanelCode, st.PanelPort, st.GitHubRepo = saved.PanelCode, saved.PanelPort, saved.GitHubRepo
+		for _, f := range res.Failed {
+			Err("  " + f)
 		}
-		for _, name := range tunnelNames(st) {
-			_ = tunnel.Remove(st, name)
-		}
-		for _, tc := range saved.Tunnels {
-			if err := tunnel.Save(st, &tc); err != nil {
-				Err(tc.Name + ": " + err.Error())
-				continue
+		if legacy != nil && legacy.PanelCode != "" && len(res.Failed) == 0 &&
+			Confirm("Restore the former panel login, port, and update source", false) {
+			st, ok := loadStore()
+			if !ok {
+				return
 			}
-			applyAndReport(tc)
+			st.PanelCode = legacy.PanelCode
+			if legacy.PanelPort != 0 {
+				st.PanelPort = legacy.PanelPort
+			}
+			if legacy.GitHubRepo != "" {
+				st.GitHubRepo = legacy.GitHubRepo
+			}
+			if err := st.Save(); err != nil {
+				Err("Could not save former panel settings: " + err.Error())
+			}
 		}
 	default:
 		return
 	}
 	Pause()
+}
+
+// restoreArchive converts an old state.json backup to the portable format.
+func restoreArchive(raw []byte) ([]byte, *catalog.Store, error) {
+	if _, err := tunnel.ParseBackup(raw); err == nil {
+		return raw, nil, nil
+	} else if len(raw) > tunnel.MaxBackupBytes {
+		return nil, nil, err
+	}
+	var saved catalog.Store
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&saved); err != nil {
+		return nil, nil, fmt.Errorf("not a C-Tunnel backup: %w", err)
+	}
+	if err := dec.Decode(new(any)); err != io.EOF || saved.Tunnels == nil {
+		return nil, nil, errors.New("not a C-Tunnel backup: expected a state.json object with a tunnel list")
+	}
+	if saved.PanelPort < 0 || saved.PanelPort > 65535 {
+		return nil, nil, errors.New("invalid panel port in state.json backup")
+	}
+	names := make(map[string]bool, len(saved.Tunnels))
+	for _, tc := range saved.Tunnels {
+		name := tunnel.SanitizeName(tc.Name)
+		if name == "" {
+			return nil, nil, errors.New("state.json backup contains a tunnel without a name")
+		}
+		if names[name] {
+			return nil, nil, fmt.Errorf("duplicate tunnel name %q in state.json backup", name)
+		}
+		names[name] = true
+		if err := tunnel.Normalize(&tc, nil); err != nil {
+			return nil, nil, fmt.Errorf("invalid tunnel %q in state.json backup: %w", tc.Name, err)
+		}
+	}
+	converted, err := json.Marshal(tunnel.BackupFile{
+		Format:   tunnel.BackupFormatV1,
+		Tunnels:  saved.Tunnels,
+		Archived: tunnel.TrafficEntry{RxBytes: saved.ArchivedRx, TxBytes: saved.ArchivedTx},
+	})
+	return converted, &saved, err
 }
 
 func tunnelNames(st *catalog.Store) []string {

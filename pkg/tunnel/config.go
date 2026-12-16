@@ -192,8 +192,18 @@ func Normalize(tc *catalog.TunnelConfig, others []catalog.TunnelConfig) error {
 		return fmt.Errorf("unknown method %q", tc.Method)
 	}
 	tc.Method = m.Name
-	if m.Name == catalog.MethodQUICDatagram {
+	if m.Name == catalog.MethodAtlas {
+		if tc.DirectL4 || !tc.Reverse {
+			return fmt.Errorf("Atlas requires Reverse mode")
+		}
+		if tc.QUICObfuscate || tc.QUICCongestion != "" || tc.FECMode != "" || tc.StreamPadding != 0 || tc.StreamJitterMS != 0 || tc.StreamEdge != "" {
+			return fmt.Errorf("Atlas does not support QUIC, FEC or stream customization")
+		}
+	}
+	if m.RequiresPinnedTLS() {
 		tc.StreamTLS = true
+	}
+	if m.Name == catalog.MethodQUICDatagram {
 		congestion, ok := catalog.NormalizeQUICCongestion(tc.QUICCongestion)
 		if !ok {
 			return fmt.Errorf("unknown QUIC congestion control %q (use reno or bbr)", tc.QUICCongestion)
@@ -447,15 +457,6 @@ func Normalize(tc *catalog.TunnelConfig, others []catalog.TunnelConfig) error {
 		bm, ok := catalog.LookupMethod(tc.BackupMethod)
 		if !ok {
 			return fmt.Errorf("unknown backup method %q", tc.BackupMethod)
-		}
-		// A zero-interface tunnel forwards ports directly and a TUN tunnel carries
-		// packets between tunnel IPs; failover swaps the transport within the same mode.
-		bmCanNoIface := bm.L4() || bm.SupportsNoInterface()
-		if noIface && !bmCanNoIface {
-			return fmt.Errorf("a zero-interface tunnel needs a layer-4 or zero-interface backup method")
-		}
-		if !noIface && bm.L4() {
-			return fmt.Errorf("%s forwards ports without a tunnel IP; the backup of a %s tunnel must carry packets too", bm.Name, m.Name)
 		}
 		tc.BackupMethod = bm.Name
 		if bm.Name == m.Name {

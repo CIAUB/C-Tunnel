@@ -33,14 +33,14 @@ import (
 )
 
 // Transports lists the transport names in the order the panel offers them.
-var Transports = []string{"tcp", "tcpmux", "pck", "ws", "wsmux", "wss", "wssmux", "udp", "udpmux", "game-kcp", catalog.MethodQUICDatagram}
+var Transports = []string{"tcp", "tcpmux", "pck", "ws", "wsmux", "wss", "wssmux", "udp", "udpmux", "game-kcp", catalog.MethodQUICDatagram, catalog.MethodAtlas}
 
 // Mux reports whether transport multiplexes streams over a few connections.
 func Mux(transport string) bool {
 	if m, ok := catalog.LookupMethod(transport); ok && m.SupportsNoInterface() {
 		return true
 	}
-	return transport == "tcpmux" || transport == "wsmux" || transport == "wssmux" || transport == "pck" || transport == "udpmux" || transport == "game-kcp" || transport == catalog.MethodQUICDatagram
+	return transport == "tcpmux" || transport == "wsmux" || transport == "wssmux" || transport == "pck" || transport == "udpmux" || transport == "game-kcp" || transport == catalog.MethodQUICDatagram || transport == catalog.MethodAtlas
 }
 
 func validTransport(t string) bool {
@@ -232,7 +232,7 @@ func (c *Config) check() error {
 	// The FEC packet listener has one shard group for the remote peer.
 	// Multiplex all user streams on one KCP carrier so the group cannot
 	// combine shards from independent UDP sockets.
-	if c.isDialer() && hasDPIKCPFEC(c.Transport) {
+	if c.isDialer() && (hasDPIKCPFEC(c.Transport) || c.Transport == catalog.MethodAtlas) {
 		c.Conns = 1
 	}
 	// Legacy stream sockets share a directional key, so they must allocate

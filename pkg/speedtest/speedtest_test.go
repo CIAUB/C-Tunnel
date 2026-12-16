@@ -134,10 +134,13 @@ func TestUnreachableTarget(t *testing.T) {
 }
 
 func TestRecommend(t *testing.T) {
-	if m, _ := Recommend(0, 1); !strings.Contains(m, "gre") {
+	if m, _ := Recommend(0, 1); m != "gre / ipip" {
 		t.Fatalf("clean link -> %s", m)
 	}
-	if m, _ := Recommend(6, 1); m != "rudp-fec" {
+	if m, _ := Recommend(1, 1); m != "game-udp" {
+		t.Fatalf("light loss -> %s", m)
+	}
+	if m, _ := Recommend(6, 1); m != "game-fec" {
 		t.Fatalf("lossy link -> %s", m)
 	}
 }

@@ -52,8 +52,6 @@ func resolveTestMethods(req methodTestRequest) ([]string, error) {
 			return nil, err
 		}
 		return req.Methods, nil
-	case "v2", "new", "2":
-		return append([]string(nil), conntest.NewMethods...), nil
 	case "custom", "select", "3":
 		if len(req.Methods) == 0 {
 			return nil, errors.New("select at least one method to test")
@@ -73,11 +71,16 @@ func chooseBest(rows []conntest.Result) (conntest.Result, bool) {
 	return chooseBestMode(rows, "")
 }
 
-func stripTestMethodPrefix(method string) string {
-	for _, p := range []string{"frp+", "rev+", "turbo+", "direct+"} {
-		method = strings.TrimPrefix(method, p)
+func (req methodTestRequest) deployment(result conntest.Result, localIP, remoteIP string) catalog.TunnelConfig {
+	tc := catalog.TunnelConfig{
+		Role: req.Role, Method: strings.TrimPrefix(strings.TrimPrefix(result.Method, "frp+"), "rev+"),
+		Reverse: result.Mode == "REVERSE", Profile: catalog.ProfileEco,
+		LocalIP: localIP, RemoteIP: remoteIP, Token: req.Token,
 	}
-	return method
+	if tc.Role == "iran" {
+		tc.Ports = req.Ports
+	}
+	return tc
 }
 
 func chooseBestMode(rows []conntest.Result, mode string) (conntest.Result, bool) {
@@ -90,9 +93,7 @@ func chooseBestMode(rows []conntest.Result, mode string) (conntest.Result, bool)
 		if r.Status() != "ok" || r.Sent < conntest.Probes || r.Received != r.Sent || r.DownMbps <= 0 || r.UpMbps <= 0 {
 			continue
 		}
-		base := stripTestMethodPrefix(r.Method)
-		m, ok := catalog.LookupMethod(base)
-		if !ok || m.Legacy || (m.Name != base && base != "dtls-1.3") {
+		if !r.Valid() || r.Phase != "" || (r.Mode != "REVERSE" && r.Mode != "DIRECT") {
 			continue
 		}
 		score := r.Total() / (1 + (r.RTTms+r.JitterMs)/20)
@@ -180,23 +181,7 @@ func (s *Server) handleLinkTest(w http.ResponseWriter, r *http.Request) {
 			writeError(w, 500, e)
 			return
 		}
-		base := stripTestMethodPrefix(best.Method)
-		m, _ := catalog.LookupMethod(base)
-		prof := catalog.ProfileEco
-		if best.Mode == "DIRECT" && strings.HasPrefix(best.Method, "turbo+") {
-			prof = catalog.ProfileTurbo
-		}
-		tc := catalog.TunnelConfig{
-			Role: req.Role, Method: base,
-			Reverse:  best.Mode == "REVERSE",
-			Carrier:  best.Mode == "DIRECT" && strings.HasPrefix(best.Method, "turbo+"),
-			DirectL4: best.Mode == "DIRECT" && m.L4(),
-			Profile:  prof,
-			LocalIP:  req.LocalIP, RemoteIP: link.Host, Token: req.Token, Ports: req.Ports,
-		}
-		if tc.Role != "iran" {
-			tc.Ports = nil
-		}
+		tc := req.deployment(best, req.LocalIP, link.Host)
 		s.mu.Lock()
 		for key, t := range s.tests {
 			if time.Now().After(t.Expires) {

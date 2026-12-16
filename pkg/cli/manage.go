@@ -634,7 +634,7 @@ func editMenu(st *catalog.Store, t catalog.TunnelConfig) {
 			opts = append(opts, MenuOpt{"Forward error correction", fec})
 		} else if t.Method == "faketcp" {
 			opts = append(opts, MenuOpt{"FakeTCP settings", "Handshake and RST guard"})
-		} else if t.SupportsStreamTLS() {
+		} else if t.SupportsStreamTLS() && t.Method != catalog.MethodAtlas {
 			state := "Off"
 			if t.StreamTLS {
 				state = "TLS 1.3"

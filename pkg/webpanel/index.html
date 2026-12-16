@@ -465,7 +465,7 @@ button.copy-block{display:block;width:100%;direction:ltr;text-align:left}
 .port-card:hover{border-color:var(--ac);background:var(--s3)}
 .port-card small{font:500 10px var(--sans);color:var(--mu)}
 .method-scope{display:grid;gap:12px;padding:14px;border:1px solid var(--ln);border-radius:var(--r);background:var(--s2)}
-.scope-tabs{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.scope-tabs{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
 .scope-btn{display:flex;flex-direction:column;align-items:flex-start;gap:2px;padding:10px 12px;border:1px solid var(--ln2);border-radius:11px;background:var(--s1);cursor:pointer;text-align:left}
 .scope-btn b{font-size:12.5px;color:var(--tx)}
 .scope-btn span{font-size:11px;color:var(--mu);white-space:normal;line-height:1.35}
@@ -603,7 +603,6 @@ button.copy-block{display:block;width:100%;direction:ltr;text-align:left}
 .proto-card-desc{font-size:11px;color:var(--mu);line-height:1.35;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
 .proto-cur{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:7px 11px;border-radius:10px;border:1px dashed var(--ln2);background:var(--s1);font-size:12px}
 .proto-cur code{font-weight:700;color:var(--ac)}
-.v2-pills{display:flex;gap:6px;flex-wrap:wrap;padding-top:8px;border-top:1px dashed var(--ln2)}
 @media(max-width:1220px){.ct-metrics{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:1023px){.ct-cards{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:820px){.ct-body{grid-template-columns:minmax(0,1fr)}.ct-dial{padding:10px 14px 12px}.ct-dial-svg{max-width:196px}}
@@ -1148,11 +1147,9 @@ button.ov-message:hover{text-decoration:underline;text-underline-offset:3px}
         <div class="method-scope" role="group" aria-label="Methods to test">
           <label>Methods to test</label>
           <div class="scope-tabs">
-            <button type="button" class="scope-btn" data-scope="all" aria-pressed="true"><b>1 · All methods</b><span>Every Direct, Reverse, Fast Direct L4 &amp; Turbo method (45 protocols)</span></button>
-            <button type="button" class="scope-btn" data-scope="v2" aria-pressed="false"><b>2 · New in 2.0</b><span>All v2.0+ additions: xGRE, xGRE-IP, Fast Direct L4, Turbo, Layer-4, Stealth &amp; UDP-Crypt</span></button>
-            <button type="button" class="scope-btn" data-scope="custom" aria-pressed="false"><b>3 · Select methods</b><span>Pick specific families or individual protocols</span></button>
+            <button type="button" class="scope-btn" data-scope="all" aria-pressed="true"><b>All Methods</b><span>Every supported connection test method</span></button>
+            <button type="button" class="scope-btn" data-scope="custom" aria-pressed="false"><b>Select Methods</b><span>Pick specific families or individual protocols</span></button>
           </div>
-          <div id="t-v2-box" class="v2-pills" hidden></div>
           <div id="t-picker-box" class="picker-box" hidden>
             <div class="picker-bar">
               <button type="button" class="chip-btn" data-pick-fam="all">Select all</button>
@@ -1162,7 +1159,6 @@ button.ov-message:hover{text-decoration:underline;text-underline-offset:3px}
               <button type="button" class="chip-btn" data-pick-fam="Stealth">Stealth</button>
               <button type="button" class="chip-btn" data-pick-fam="L3-Direct">L3 Kernel</button>
               <button type="button" class="chip-btn" data-pick-fam="L2-Direct">L2 Kernel</button>
-              <button type="button" class="chip-btn" data-pick-fam="UDP-Crypt">UDP-Crypt</button>
               <span id="t-pick-count" class="hint">0 selected</span>
             </div>
             <div id="t-picker-grid" class="picker-grid"></div>
@@ -1411,7 +1407,7 @@ button.ov-message:hover{text-decoration:underline;text-underline-offset:3px}
         <select id="f-reverse" class="sr" aria-labelledby="f-reverse-l"><option value="1" selected>1 · REVERSE — kharej dials in</option><option value="0">2 · DIRECT — iran dials kharej</option></select>
         <div class="mode-switch" role="group" aria-labelledby="f-reverse-l">
           <button type="button" class="mode-card" data-tmode="1" aria-pressed="true"><b>1 · REVERSE <span class="proto-tag v2">Anti-DPI</span></b><span>Kharej dials into Iran (L4 / Gaming / Stealth / frp+)</span></button>
-          <button type="button" class="mode-card" data-tmode="0" aria-pressed="false"><b>2 · DIRECT <span class="proto-tag fast">Direct</span></b><span>Iran dials Kharej (Direct L4, xGRE, Stealth, Gaming, MikroTik)</span></button>
+          <button type="button" class="mode-card" data-tmode="0" aria-pressed="false"><b>2 · DIRECT <span class="proto-tag fast">Direct</span></b><span>Iran dials Kharej over a tunnel interface</span></button>
         </div>
       </div>
     </div>
@@ -1777,7 +1773,7 @@ button.ov-message:hover{text-decoration:underline;text-underline-offset:3px}
 const $ = id => document.getElementById(id);
 const BASE_PATH = window.location.pathname.replace(/\/+$/, "");
 const HISTORY = 24;
-let csrf = "", methods = [], newMethods = [], timer = 0, refreshTask = null, panel = {}, telemetry = null, allTunnels = [], tunnelFilter = "all", tunnelQuery = "", currentView = "overview", versionInfo = null, versionRequested = false, loaded = false;
+let csrf = "", methods = [], timer = 0, refreshTask = null, panel = {}, telemetry = null, allTunnels = [], tunnelFilter = "all", tunnelQuery = "", currentView = "overview", versionInfo = null, versionRequested = false, loaded = false;
 let testPoll = 0, testMode = "iran", testJobID = "", testDeploy = { direct: "", reverse: "" }, testScope = "all", selectedTestMethods = new Set(), testRowFilter = "all", testRowQuery = "", lastKharejJob = null, lastIranView = null, activePortsTunnel = null;
 const meterHistory = {};
 let latestSystem = {}, buildLabel = "", viewRendered = false, sessionEpoch = 0;
@@ -2422,8 +2418,10 @@ function tunnelState(t) {
     default: return { cls: "bad", label: t.state ? t.state[0].toUpperCase() + t.state.slice(1) : "Unknown" };
   }
 }
+function legacyDirectL4(t) { return t.legacy_direct_l4 ?? (!t.reverse && (t.direct_l4 || t.no_interface)); }
 function methodLabel(t) {
-  if (t.family === "Reverse-L4" || t.method === "game-kcp") return (t.direct_l4 && !t.reverse ? "direct+" : t.family === "Gaming" ? "rev+" : "") + t.method;
+  if (legacyDirectL4(t)) return t.method + " (Legacy Direct L4)";
+  if (t.family === "Reverse-L4" || t.method === "game-kcp") return (t.family === "Gaming" ? "rev+" : "") + t.method;
   if (!t.reverse) return t.method;
   return (t.family === "UDP-Crypt" || t.family === "Stealth" || t.family === "Gaming" || t.method === "wireguard" ? "rev+" : "frp+") + t.method;
 }
@@ -2610,7 +2608,9 @@ function tunnelCard(t) {
   const title = el("div");
   const name = el("h3", "name");
   const meth = el("div", "meth");
-  title.append(name, meth);
+  const atlasResources = el("div", "meth atlas-resources");
+  atlasResources.hidden = true;
+  title.append(name, meth, atlasResources);
   const badges = el("div", "tun-badges");
   const state = el("span", "state");
   badges.appendChild(state);
@@ -2645,7 +2645,7 @@ function tunnelCard(t) {
   qBox.append(qHead, qBar, qActs);
 
   const health = tunnelHealthRow();
-  const c = { card, name, meth, state, rxB, rxS, txB, txS, health, chart, t,
+  const c = { card, name, meth, atlasResources, state, rxB, rxS, txB, txS, health, chart, t,
     peer: kv(info, "Peer"), tunnelIP: kv(info, "Tunnel IP"), forwards: kv(info, "Forwards"), io: kv(info, persianLabels ? "ترافیک کل" : "Total traffic"),
     qBox, qText, qPill, qBar, qActs, qOverride, qReset, qAdd };
   for (const value of [c.peer, c.tunnelIP, c.forwards]) value.dir = "ltr";
@@ -2701,9 +2701,26 @@ function updateTunnel(c, t) {
   setAttr(c.card, "class", "tun st-" + st.cls);
   setText(c.name, t.name);
   const onBackup = t.status && t.status.on_backup;
-  setText(c.meth, [onBackup ? t.status.active_method + " (backup)" : methodLabel(t), profileLabel(t), t.legacy ? "LEGACY" : "", t.family, t.role, t.reverse ? "reverse" : "direct",
+  const atlasSwitches = t.status?.atlas_switches || 0;
+  const atlasTransport = t.status?.atlas_path
+    ? "Atlas " + t.status.atlas_path.toUpperCase() + " (" + atlasSwitches + (atlasSwitches === 1 ? " switch)" : " switches)")
+    : "";
+  setText(c.meth, [onBackup ? t.status.active_method + " (backup)" + (legacyDirectL4(t) ? " · Legacy Direct L4" : "") : methodLabel(t), profileLabel(t), t.legacy ? "LEGACY" : "", t.family, t.role, t.reverse ? "reverse" : "direct", atlasTransport,
     t.send_real_client_ip ? "Send Real Client IP (TCP)" : "",
     t.backup_method && !onBackup ? "backup " + t.backup_method : ""].filter(Boolean).join(" · "));
+  const atlasStatus = t.status || {};
+  const atlasResources = [];
+  if (atlasStatus.atlas_buffer_limit > 0) {
+    atlasResources.push((persianLabels ? "بافر TCP در Atlas " : "Atlas TCP buffer ") + bytes(atlasStatus.atlas_buffer_bytes) + " / " + bytes(atlasStatus.atlas_buffer_limit));
+    atlasResources.push((persianLabels ? "اوج TCP " : "TCP peak ") + bytes(atlasStatus.atlas_buffer_peak));
+    atlasResources.push((persianLabels ? "پس‌فشار " : "Backpressure ") + metricDecimal.format(atlasStatus.atlas_backpressure || 0));
+    atlasResources.push((persianLabels ? "صف UDP " : "UDP queued ") + bytes(atlasStatus.atlas_udp_queued_bytes));
+  }
+  if (atlasStatus.atlas_memory_limit > 0) {
+    atlasResources.push((persianLabels ? "هدف حافظهٔ Go " : "Go memory target ") + bytes(atlasStatus.atlas_memory_limit));
+  }
+  setHidden(c.atlasResources, atlasResources.length === 0);
+  setText(c.atlasResources, atlasResources.join(" · "));
   setAttr(c.state, "lang", labelLang);
   setAttr(c.state, "dir", "auto");
   setText(c.state, st.label + (onBackup ? (persianLabels ? " · پشتیبان" : " · on backup") : ""));
@@ -2728,7 +2745,7 @@ function updateTunnel(c, t) {
     setText(c.peerBtn.querySelector("span"), lbl);
     setAttr(c.peerBtn, "title", "Change " + lbl);
   }
-  if (isL4(t.method)) setText(c.tunnelIP, t.direct_l4 && !t.reverse ? "none (direct L4)" : "none (layer 4)");
+  if (isL4(t.method)) setText(c.tunnelIP, legacyDirectL4(t) ? "none (Legacy Direct L4)" : "none (layer 4)");
   else if (!t.tun_local4 || !t.tun_remote4) setText(c.tunnelIP, "—");
   else if (c.tunnelIP.textContent !== t.tun_local4 + " → " + t.tun_remote4) {
     c.tunnelIP.replaceChildren(copyButton(t.tun_local4, "ip"), " → ", copyButton(t.tun_remote4, "ip"));
@@ -2812,7 +2829,7 @@ function encryptedTunnel(t) {
   const spec = methods.find(m => m.Name === name);
   const family = spec?.Family || (name === t.method ? t.family : "");
   if (["UDP-Crypt", "Stealth", "Gaming"].includes(family)) return true;
-  if (["wireguard", "xfrm-ipsec", "quic-datagram", "wss", "wssmux", "udp", "udpmux", "pck", "game-kcp"].includes(name)) return true;
+  if (["wireguard", "xfrm-ipsec", "quic-datagram", "atlas", "wss", "wssmux", "udp", "udpmux", "pck", "game-kcp"].includes(name)) return true;
   // The reverse/direct kernel carrier encrypts payloads even without pinned TLS.
   if (spec?.SupportsFRP && (t.carrier || t.reverse)) return true;
   return !!t.stream_tls && ["tcp", "tcpmux", "ws", "wsmux"].includes(name);
@@ -3137,10 +3154,8 @@ async function refresh({ force = false, reportErrors = false, generation = liveE
     if (!loaded && !location.hash) history.replaceState(null, "", "#/");
     setHidden($("gate"), true); setHidden($("app"), false);
     setAttr($("btn-backup"), "href", BASE_PATH + "/api/backup");
-    newMethods = data.new_methods || [];
     if (!methods.length) {
       methods = data.methods || [];
-      for (const method of newMethods) V2_METHOD_SET.add(method);
     }
     latestSystem = data.system || {};
     buildLabel = data.version ? "v" + String(data.version).replace(/^v/, "") : $("login-version").textContent;
@@ -3484,10 +3499,14 @@ function validateForm(form, errorID) {
 }
 function num(id) { const v = $(id).value.trim(); return v === "" ? 0 : Number(v); }
 
-let protoFamFilter = "all", protoSearchQuery = "", tunnelProfile = "auto", editingLegacyMethod = "";
-const V2_METHOD_SET = new Set(["tcp", "tcpmux", "pck", "ws", "wsmux", "wss", "wssmux", "udp", "udpmux", "faketcp", "icmp", "stealth-tcp", "stealth-ws", "xgre", "xgre-ip", "game-udp", "game-fec", "game-dup", "game-kcp", "game-dtls"]);
+let protoFamFilter = "all", protoSearchQuery = "", tunnelProfile = "auto", editingTunnel = null;
 
-function testableMethods() { return methods.filter(m => !m.Legacy && !m.IPv6Underlay && m.Name !== "quic-datagram"); }
+function requiresPinnedTLS(method) {
+  return method?.PinnedTLSRequired ?? ["quic-datagram", "atlas"].includes(method?.Name);
+}
+function testableMethods() {
+  return methods.filter(m => m.StandaloneTestAvailable ?? (!m.Legacy && !m.IPv6Underlay && !requiresPinnedTLS(m)));
+}
 function supportsFRP(m) {
   if (!m) return false;
   if (typeof m.SupportsFRP === "boolean") return m.SupportsFRP;
@@ -3495,13 +3514,13 @@ function supportsFRP(m) {
 }
 function isStreamStealth(name) { return name === "stealth-tcp" || name === "stealth-ws"; }
 function supportsStreamTLS(m, reverse, carrier) {
-  return !!m && (["tcp", "tcpmux", "ws", "wsmux", "wss", "wssmux"].includes(m.Name) || isStreamStealth(m.Name) || (supportsFRP(m) && (reverse || carrier)));
+  return !!m && (requiresPinnedTLS(m) || ["tcp", "tcpmux", "ws", "wsmux", "wss", "wssmux"].includes(m.Name) || isStreamStealth(m.Name) || (supportsFRP(m) && (reverse || carrier)));
 }
 function syncStreamFields(m, reverse, carrier) {
   const quic = m && m.Name === "quic-datagram";
   $("quic-wrap").hidden = $("f-quic-congestion").disabled = $("f-quic-obfuscate").disabled = !quic;
   const tls = $("f-stream-tls");
-  tls.disabled = $("stream-wrap").hidden = !supportsStreamTLS(m, reverse, carrier);
+  tls.disabled = $("stream-wrap").hidden = requiresPinnedTLS(m) || !supportsStreamTLS(m, reverse, carrier);
   const enabled = !tls.disabled && tls.checked;
   $("stream-options").hidden = $("f-stream-padding").disabled = $("f-stream-jitter").disabled = !enabled;
   const wss = m && (m.Name === "wss" || m.Name === "wssmux");
@@ -3528,7 +3547,6 @@ function fillCreateMethods() {
     }
     const groups = {};
     for (const m of methods) {
-      if (sel.id === "f-backup" && m.Legacy) continue;
       if (!groups[m.Family]) { groups[m.Family] = el("optgroup"); groups[m.Family].label = familyLabel[m.Family] || m.Family; sel.appendChild(groups[m.Family]); }
       const o = el("option", "", m.Name + (m.Legacy ? " [legacy]" : "") + " — " + m.Title);
       o.value = m.Name;
@@ -3543,22 +3561,6 @@ function fillTestMethods() {
   testMethodsReady = true;
   for (const method of testableMethods()) selectedTestMethods.add(method.Name);
   renderMethodPicker();
-  renderV2Pills();
-}
-function renderV2Pills() {
-  const box = $("t-v2-box");
-  if (!box) return;
-  box.replaceChildren();
-  const items = newMethods && newMethods.length ? newMethods : Array.from(V2_METHOD_SET);
-  const extras = ["direct+<l4> (Fast Direct L4)", "stealth-tcp / stealth-ws", "game-dtls (Anti-DPI Gaming)"];
-  for (const name of [...items, ...extras]) {
-    const pill = el("span", "port-pill", name);
-    if (name === "xgre" || name === "xgre-ip" || name.startsWith("stealth-") || name.startsWith("game-") || name.startsWith("direct+")) {
-      pill.style.borderColor = "color-mix(in srgb,var(--ok) 45%,transparent)";
-      pill.style.color = "var(--ok)";
-    }
-    box.appendChild(pill);
-  }
 }
 function renderMethodPicker() {
   const grid = $("t-picker-grid");
@@ -3576,7 +3578,7 @@ function renderMethodPicker() {
       updatePickerCount();
     };
     const code = el("code", "", m.Name);
-    const fam = el("small", "", (V2_METHOD_SET.has(m.Name) ? "v2 · " : "") + m.Family.replace("Reverse-", "").replace("-Direct", ""));
+    const fam = el("small", "", familyLabel[m.Family] || m.Family);
     lbl.append(cb, code, fam);
     lbl.title = m.Title;
     grid.appendChild(lbl);
@@ -3592,7 +3594,6 @@ function setTestScope(scope) {
   testScope = scope;
   document.querySelectorAll("[data-scope]").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.scope === scope)));
   $("t-picker-box").hidden = scope !== "custom";
-  if ($("t-v2-box")) $("t-v2-box").hidden = scope !== "v2";
 }
 document.querySelectorAll("[data-scope]").forEach(b => { b.onclick = () => setTestScope(b.dataset.scope); });
 document.querySelectorAll("[data-pick-fam]").forEach(b => {
@@ -3613,14 +3614,29 @@ document.querySelectorAll("[data-pick-fam]").forEach(b => {
   };
 });
 const familyLabel = {
-  "Gaming": "Gaming — game-udp, game-fec, game-dup, game-dtls (anti-DPI), game-kcp (no-TUN L4)",
-  "Stealth": "Stealth — stealth-tcp (TLS-shaped TCP), stealth-ws (WebSocket), faketcp, icmp",
-  "Reverse-L4": "Layer 4 — port forwarding (tcp, tcpmux, pck, ws, wsmux, wss, wssmux, udp, udpmux, quic-datagram)",
-  "L3-Direct": "L3 Kernel — xgre, xgre-ip, 6to4, ipip, gre, ip6gre",
-  "L2-Direct": "L2 Kernel (MikroTik) — eoip, vxlan",
-  "UDP-Crypt": "UDP-Crypt — wg-stealth, rudp-fec",
+  "Gaming": "Gaming",
+  "Stealth": "Stealth",
+  "Reverse-L4": "Layer 4",
+  "L3-Direct": "L3 Kernel",
+  "L2-Direct": "L2 Kernel (MikroTik)",
+  "UDP-Crypt": "UDP-Crypt",
 };
 function isL4(name) { const mm = methods.find(x => x.Name === name); return !!(mm && (mm.Family === "Reverse-L4" || mm.Name === "game-kcp")); }
+function methodAvailable(method, reverse) {
+  if (!method || method.Legacy) return false;
+  const available = reverse ? method.ReverseAvailable : method.DirectAvailable;
+  if (typeof available === "boolean") return available;
+  return reverse ? !method.IPv6Underlay && (isL4(method.Name) || isCryptMethod(method) || supportsFRP(method)) : !isL4(method.Name);
+}
+function keepExistingMode(method, reverse) {
+  return !!method && editingTunnel?.method === method.Name && !!editingTunnel.reverse === reverse;
+}
+function methodPickerLabel(method, reverse) {
+  if (!method) return "";
+  if (!reverse) return isL4(method.Name) ? method.Name + " (Legacy Direct L4)" : method.Name;
+  if (isL4(method.Name)) return method.Name;
+  return (supportsFRP(method) ? "frp+" : "rev+") + method.Name;
+}
 let limitMode = "none";
 function setLimitMode(mode) {
   limitMode = mode || "none";
@@ -3671,38 +3687,23 @@ function renderProtoPicker() {
   const rev = $("f-reverse").value === "1";
   const curMethod = $("f-method").value || "gre";
   const curSpec = methods.find(x => x.Name === curMethod);
-  const curL4 = isL4(curMethod);
-  const curGame = !!(curSpec && curSpec.Family === "Gaming");
-  const curCarrier = !rev && curSpec && supportsFRP(curSpec) && (tunnelProfile === "turbo" || tunnelProfile === "hyper");
-
-  const dispName = rev
-    ? (curL4 ? (curGame ? "rev+" + curMethod : curMethod) : (isCryptMethod(curSpec) || curMethod === "wireguard" ? "rev+" + curMethod : "frp+" + curMethod))
-    : (curL4 ? "direct+" + curMethod : curMethod);
-  if ($("proto-cur-name")) $("proto-cur-name").textContent = dispName + " [" + tunnelProfile.toUpperCase() + "]";
+  const curGame = curSpec?.Family === "Gaming";
+  const locked = !!editingTunnel && legacyDirectL4(editingTunnel);
+  const label = locked ? curMethod + " (Legacy Direct L4)" : methodPickerLabel(curSpec, rev);
+  if ($("proto-cur-name")) $("proto-cur-name").textContent = label + " [" + tunnelProfile.toUpperCase() + "]";
   if ($("proto-cur-desc")) $("proto-cur-desc").textContent = curSpec ? "— " + (curSpec.Summary || curSpec.Title) : "";
   if ($("proto-cur-badge")) {
-    $("proto-cur-badge").textContent = curSpec && curSpec.Legacy ? "LEGACY" : curGame ? (rev ? "GAMING · REVERSE" : "GAMING · DIRECT") : (rev ? "1 · REVERSE" : (curCarrier || curL4 ? "2 · DIRECT · " + tunnelProfile.toUpperCase() : "2 · DIRECT"));
-    $("proto-cur-badge").className = "proto-tag " + (curSpec && curSpec.Legacy ? "legacy" : curGame ? "game" : (rev ? "v2" : "fast"));
+    $("proto-cur-badge").textContent = curSpec?.Legacy ? "LEGACY" : curGame ? "GAMING" : rev ? "REVERSE" : "DIRECT";
+    $("proto-cur-badge").className = "proto-tag " + (curSpec?.Legacy ? "legacy" : curGame ? "game" : rev ? "v2" : "fast");
   }
 
-  const tabDefs = rev
-    ? [
-        ["all", "All Reverse"],
-        ["Reverse-L4", "Layer 4 (Port Fwd)"],
-        ["Gaming", "🎮 Gaming"],
-        ["Stealth", "Stealth (TCP / WS / Raw)"],
-        ["L3-Direct", "L3 Kernel (frp+)"],
-        ["UDP-Crypt", "UDP-Crypt (rev+)"]
-      ]
-    : [
-        ["all", "All Direct"],
-        ["Reverse-L4", "Direct Layer 4"],
-        ["Gaming", "🎮 Gaming"],
-        ["Stealth", "Stealth (TCP / WS / Raw)"],
-        ["L3-Direct", "L3 Kernel (xGRE / GRE)"],
-        ["L2-Direct", "L2 Kernel (MikroTik)"],
-        ["UDP-Crypt", "UDP-Crypt"]
-      ];
+  const tabDefs = [
+    ["all", rev ? "All Reverse" : "All Direct"],
+    rev ? ["Reverse-L4", "Layer 4 (Port Fwd)"] : ["L2-Direct", "L2 Kernel (MikroTik)"],
+    ["Gaming", "🎮 Gaming"],
+    ["Stealth", "Stealth (TCP / WS)"],
+    ["L3-Direct", "L3 Kernel"],
+  ];
   if (!tabDefs.some(t => t[0] === protoFamFilter)) {
     protoFamFilter = "all";
   }
@@ -3716,24 +3717,16 @@ function renderProtoPicker() {
   }
 
   const q = protoSearchQuery.trim().toLowerCase();
-  const gameBadge = name => name === "game-udp" ? "LOWEST PING" : name === "game-fec" ? "FEC LOSS-PROOF" : name === "game-dup" ? "ANTI-SPIKE" : name === "game-dtls" ? "DTLS 1.3 ANTI-DPI" : "L4 KCP GAME";
+  const gameBadges = { "game-udp": "LOWEST PING", "game-fec": "FEC", "game-dup": "REDUNDANCY" };
   const entries = [];
   for (const m of methods) {
-    const isEditingThisLegacy = m.Legacy && editingLegacyMethod === m.Name;
-    if (m.Legacy && !isEditingThisLegacy) continue;
-    if (!matchesFormAddressFamily(m)) continue;
-    if (rev && !isEditingThisLegacy) {
-      if (m.IPv6Underlay) continue;
-      if (!isL4(m.Name) && !isCryptMethod(m) && !supportsFRP(m)) continue;
-    }
-    if (protoFamFilter !== "all" && m.Family !== protoFamFilter && !isEditingThisLegacy) continue;
-    const mL4 = isL4(m.Name);
-    const mGame = m.Family === "Gaming";
-    const code = rev
-      ? (mGame ? "rev+" + m.Name : (mL4 ? m.Name : (isCryptMethod(m) || m.Name === "wireguard" ? "rev+" + m.Name : "frp+" + m.Name)))
-      : (mL4 ? "direct+" + m.Name : m.Name);
-    const badge = m.Legacy ? "LEGACY" : mGame ? gameBadge(m.Name) : isStreamStealth(m.Name) ? "STEALTH" : (m.Name === "xgre" || m.Name === "xgre-ip") ? "xGRE" : mL4 && !rev ? "DIRECT L4" : V2_METHOD_SET.has(m.Name) ? "MODERN" : m.MikroTik ? "MIKROTIK" : m.Family.replace("Reverse-", "").replace("-Direct", "");
-    const badgeCls = m.Legacy ? "legacy" : mGame ? "game" : (isStreamStealth(m.Name) || m.Name === "xgre" || m.Name === "xgre-ip" || (mL4 && !rev)) ? "fast" : V2_METHOD_SET.has(m.Name) ? "v2" : "";
+    const keep = keepExistingMode(m, rev);
+    if (locked ? !keep : (!methodAvailable(m, rev) && !keep) || !matchesFormAddressFamily(m)) continue;
+    if (protoFamFilter !== "all" && m.Family !== protoFamFilter && !keep) continue;
+    const code = methodPickerLabel(m, rev);
+    const legacy = !methodAvailable(m, rev);
+    const badge = legacy ? "LEGACY" : gameBadges[m.Name] || (m.MikroTik ? "MIKROTIK" : familyLabel[m.Family] || m.Family);
+    const badgeCls = legacy ? "legacy" : m.Family === "Gaming" ? "game" : "";
     entries.push({ m, code, badge, badgeCls, desc: m.Summary || m.Title });
   }
 
@@ -3758,6 +3751,7 @@ function renderProtoPicker() {
 }
 document.querySelectorAll("[data-tmode]").forEach(b => {
   b.onclick = () => {
+    if (b.disabled) return;
     $("f-reverse").value = b.dataset.tmode;
     protoFamFilter = "all";
     syncForm();
@@ -3779,15 +3773,18 @@ function matchesFormAddressFamily(method) {
     : !method.IPv6Underlay;
 }
 function syncForm() {
+  const locked = !!editingTunnel && legacyDirectL4(editingTunnel);
   const l4 = isL4($("f-method").value);
-  $("f-reverse").disabled = false;
+  $("f-reverse").disabled = $("f-role").disabled = $("f-address-family").disabled = $("f-method").disabled = locked;
   const rev = $("f-reverse").value === "1";
-  document.querySelectorAll("[data-tmode]").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.tmode === $("f-reverse").value)));
+  document.querySelectorAll("[data-tmode]").forEach(b => {
+    b.disabled = locked;
+    b.setAttribute("aria-pressed", String(b.dataset.tmode === $("f-reverse").value));
+  });
   for (const o of $("f-method").options) {
     const mm = methods.find(x => x.Name === o.value);
-    const keepLegacy = !!(mm && mm.Legacy && editingLegacyMethod === mm.Name);
-    const disallowRev = rev && !keepLegacy && mm && (mm.IPv6Underlay || (!isL4(mm.Name) && !isCryptMethod(mm) && !supportsFRP(mm)));
-    o.hidden = o.disabled = (!!(mm && mm.Legacy) && !keepLegacy) || disallowRev || !matchesFormAddressFamily(mm);
+    const keep = keepExistingMode(mm, rev);
+    o.hidden = o.disabled = locked ? !keep : (!methodAvailable(mm, rev) && !keep) || !matchesFormAddressFamily(mm);
   }
   if ($("f-method").selectedOptions[0] && $("f-method").selectedOptions[0].disabled) {
     const first = Array.from($("f-method").options).find(o => !o.disabled);
@@ -3796,8 +3793,9 @@ function syncForm() {
   const m = methods.find(x => x.Name === $("f-method").value);
   const method = $("f-method").value;
   const quic = method === "quic-datagram";
-  const canNoIface = supportsNoInterface(method);
+  const canNoIface = supportsNoInterface(method) && (rev || (keepExistingMode(m, rev) && editingTunnel.no_interface));
   if ($("noiface-wrap")) $("noiface-wrap").hidden = !canNoIface;
+  $("f-noiface").disabled = locked;
   const noIface = l4 || (canNoIface && $("f-noiface") && $("f-noiface").checked);
   const carrierOn = !rev && !noIface && m && supportsFRP(m) && (tunnelProfile === "turbo" || tunnelProfile === "hyper");
   $("real-ip-wrap").hidden = $("f-real-ip").disabled = !noIface;
@@ -3810,10 +3808,14 @@ function syncForm() {
   $("faketcp-wrap").hidden = $("f-faketcp-handshake").disabled = $("f-faketcp-rst-guard").disabled = method !== "faketcp";
   for (const o of $("f-backup").options) {
     const mm = methods.find(x => x.Name === o.value);
-    const incompatibleTLS = (quic && !supportsStreamTLS(mm, rev, carrierOn)) ||
-      (o.value === "quic-datagram" && ($("f-stream-tls").disabled || !$("f-stream-tls").checked));
-    o.hidden = o.disabled = !!o.value && (o.value === method || !!(mm && mm.Legacy) || incompatibleTLS || !matchesFormAddressFamily(mm) ||
-      (rev && !!(mm && (mm.IPv6Underlay || (!isL4(mm.Name) && !isCryptMethod(mm) && !supportsFRP(mm))))) || isL4(o.value) !== l4);
+    const pinned = requiresPinnedTLS(m);
+    const incompatibleTLS = (pinned && !supportsStreamTLS(mm, rev, carrierOn)) ||
+      (requiresPinnedTLS(mm) && !pinned && ($("f-stream-tls").disabled || !$("f-stream-tls").checked));
+    const keepBackup = keepExistingMode(m, rev) && !!editingTunnel.no_interface === !!(canNoIface && noIface) &&
+      editingTunnel.backup_method === o.value;
+    const incompatibleMode = noIface ? !(isL4(o.value) || supportsNoInterface(o.value)) : isL4(o.value);
+    o.hidden = o.disabled = !!o.value && !keepBackup && (locked || o.value === method || !methodAvailable(mm, rev) ||
+      incompatibleTLS || !matchesFormAddressFamily(mm) || incompatibleMode);
   }
   if ($("f-backup").selectedOptions[0] && $("f-backup").selectedOptions[0].disabled) $("f-backup").value = "";
   $("bport-wrap").hidden = !$("f-backup").value;
@@ -3832,7 +3834,7 @@ function syncForm() {
   $("f-l4port").placeholder = iran ? "3080 + index" : "the Iran tunnel port";
   $("port-wrap").hidden = l4 || method === "icmp";
   $("f-port-l").textContent = method === "faketcp" ? "Port (TCP look)" : isStreamStealth(method) ? "Stealth TCP/WS Port" : carrierOn ? "BBR Carrier TCP Port (" + tunnelProfile.toUpperCase() + ")" : "Port (UDP or Reverse TCP)";
-  $("f-l4port-l").textContent = quic || method === "udp" || method === "udpmux" || method === "game-kcp" ? "Tunnel port (UDP)" : "Tunnel port (TCP)";
+  $("f-l4port-l").textContent = method === "atlas" ? "Tunnel port (TCP and UDP)" : quic || method === "udp" || method === "udpmux" || method === "game-kcp" ? "Tunnel port (UDP)" : "Tunnel port (TCP)";
   $("tunip-wrap").hidden = noIface;
   $("f-mtu").disabled = $("mtu-wrap").hidden = noIface;
   if (!noIface && m) {
@@ -3927,7 +3929,7 @@ function openCreate(t) {
   const form = $("create-form");
   form.reset(); form.saved = null; form.edit = t ? t.name : null;
   if ($("mtu-hint")) $("mtu-hint").textContent = "";
-  editingLegacyMethod = "";
+  editingTunnel = t || null;
   $("create-error").hidden = true;
   $("f-name").disabled = !!t;
   $("new-title").textContent = t ? "Edit " + t.name : "New tunnel";
@@ -3935,7 +3937,6 @@ function openCreate(t) {
   if (t) {
     const mm = methods.find(x => x.Name === t.method);
     $("f-address-family").value = (t.local_ip || "").includes(":") || mm?.IPv6Underlay ? "6" : "4";
-    if (mm && mm.Legacy) editingLegacyMethod = mm.Name;
     $("f-role").value = t.role; $("f-reverse").value = t.reverse ? "1" : "0"; $("f-method").value = t.method;
     tunnelProfile = (t.profile === "auto" || t.profile === "turbo" || t.profile === "hyper") ? t.profile : (t.carrier && !t.reverse ? "turbo" : "eco");
     document.querySelectorAll("[data-prof]").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.prof === tunnelProfile)));
@@ -3986,7 +3987,7 @@ function openImport() {
 }
 function isPassivePeer(t) {
   if (isStreamStealth(t.method)) return t.reverse ? t.role === "iran" : t.role === "kharej";
-  return !!((t.reverse && t.role === "iran") || ((t.direct_l4 || t.carrier) && t.role === "kharej"));
+  return !!((t.reverse && t.role === "iran") || ((legacyDirectL4(t) || t.carrier) && t.role === "kharej"));
 }
 function openPeer(t) {
   const form = $("peer-form");
@@ -4112,12 +4113,11 @@ $("create-form").addEventListener("submit", async e => {
   const quic = method === "quic-datagram";
   const m = methods.find(x => x.Name === method);
   const rev = $("f-reverse").value === "1", l4 = isL4(method);
-  const noIface = supportsNoInterface(method) && !!($("f-noiface") && $("f-noiface").checked);
+  const noIface = supportsNoInterface(method) && (rev || (keepExistingMode(m, rev) && editingTunnel.no_interface)) && $("f-noiface").checked;
   const carrierOn = !rev && !l4 && !noIface && m && supportsFRP(m) && (tunnelProfile === "turbo" || tunnelProfile === "hyper");
   const body = {
     role: $("f-role").value, method, reverse: rev, address_family: $("f-address-family").value,
     carrier: carrierOn,
-    direct_l4: !rev && l4,
     no_interface: noIface,
     profile: tunnelProfile,
     token: $("f-token").value.trim(), remote_ip: $("f-remote").value.trim(), local_ip: $("f-local").value.trim(), name: $("f-name").value.trim(),
@@ -4126,13 +4126,14 @@ $("create-form").addEventListener("submit", async e => {
     rate_mbps: (limitMode === "rate" || limitMode === "both") ? num("f-rate") : 0,
     quota_gb: (limitMode === "quota" || limitMode === "both") ? (parseFloat($("f-quota").value) || 0) : 0,
     lanes: num("f-lanes"), tunnel_id: num("f-tid"), padding: num("f-padding"),
-    sni: (l4 || method === "stealth-ws") ? $("f-sni").value.trim() : "",
+    sni: ((l4 && method.startsWith("ws")) || method === "stealth-ws") ? $("f-sni").value.trim() : "",
     ports: iran ? $("f-ports").value.split(/[\s,]+/).filter(Boolean) : [],
     local_alternates: $("f-local-alts").value.trim().split(/[\s,]+/).filter(Boolean),
     remote_alternates: $("f-remote-alts").value.trim().split(/[\s,]+/).filter(Boolean),
     backup_method: $("f-backup").value, backup_port: $("f-backup").value ? num("f-bport") : 0,
-    stream_tls: quic || (!$("f-stream-tls").disabled && $("f-stream-tls").checked)
+    stream_tls: requiresPinnedTLS(m) || (!$("f-stream-tls").disabled && $("f-stream-tls").checked)
   };
+  if (l4 && !rev && keepExistingMode(m, rev) && legacyDirectL4(editingTunnel)) body.direct_l4 = true;
   if (e.currentTarget.edit || (!$("f-real-ip").disabled && $("f-real-ip").checked)) {
     body.send_real_client_ip = !$("f-real-ip").disabled && $("f-real-ip").checked;
   }
@@ -4144,7 +4145,7 @@ $("create-form").addEventListener("submit", async e => {
   if (quic) {
     body.quic_obfuscate = $("f-quic-obfuscate").checked;
     body.quic_congestion = $("f-quic-congestion").value;
-  } else if (body.stream_tls) {
+  } else if (body.stream_tls && !requiresPinnedTLS(m)) {
     body.stream_padding = num("f-stream-padding");
     body.stream_jitter_ms = num("f-stream-jitter");
     if (!$("f-stream-edge").disabled) body.stream_edge = $("f-stream-edge").value.trim();
@@ -4316,7 +4317,8 @@ $("restore-file").onchange = async () => {
   if ((r.skipped || []).length) parts.push(r.skipped.length + " skipped");
   if ((r.restored_rx || 0) + (r.restored_tx || 0) > 0) parts.push(bytes((r.restored_rx || 0) + (r.restored_tx || 0)) + " traffic restored");
   if ((r.failed || []).length) parts.push(r.failed.length + " failed: " + r.failed.join("; "));
-  toast("Restore: " + parts.join(", "), !(r.failed && r.failed.length));
+  if (r.warnings?.length) parts.push(...r.warnings);
+  toast("Restore: " + parts.join(", "), !r.failed?.length && !r.warnings?.length);
 };
 
 async function checkVersion(explicit) {
@@ -5200,7 +5202,12 @@ function updateSpeedCell(td, val, maxMbps, isUp, status) {
   }
   setText(wrap.lastChild, label);
 }
+function deployableResult(r, reverse) {
+  const method = methods.find(m => m.Name === stripPrefix(r?.method || ""));
+  return methodAvailable(method, reverse);
+}
 function deployFromRow(r) {
+  if (!deployableResult(r, r.mode === "REVERSE")) return;
   const base = stripPrefix(r.method);
   const l4 = isL4(base);
   const rev = r.mode === "REVERSE";
@@ -5300,7 +5307,7 @@ function renderTestRows(box, rows, opts = {}) {
     setText(cells[8], peak > 0 ? mbps(peak) : "—");
     if (opts.allowDeploy) {
       const button = cells[9].firstChild;
-      setHidden(button, !!r.skipped || !!r.error || !(r.sent > 0 && r.received > 0));
+      setHidden(button, !deployableResult(r, r.mode === "REVERSE") || !!r.skipped || !!r.error || !(r.sent > 0 && r.received > 0));
       setAttr(button, "title", "Configure tunnel with " + r.method);
       tr.result = r;
     }
@@ -5405,7 +5412,9 @@ function setTestMode(mode, animateView = false) {
   resumeTestPoll();
 }
 function renderTestBest(r) {
-  const direct = r.deployments && r.deployments.direct, reverse = r.deployments && r.deployments.reverse;
+  const directResult = r.deployments?.direct, reverseResult = r.deployments?.reverse;
+  const direct = deployableResult(directResult?.best, false) ? directResult : null;
+  const reverse = deployableResult(reverseResult?.best, true) ? reverseResult : null;
   testDeploy = { direct: direct ? direct.test_id : "", reverse: reverse ? reverse.test_id : "" };
   $("t-best").hidden = !direct && !reverse;
   if (!direct && !reverse) return;

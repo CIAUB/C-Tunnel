@@ -2,13 +2,22 @@
 
 ## [2.2.1]
 
+### Changed
+
+- New tunnels use 18 active methods, with 11 in Direct and 15 in Reverse. Direct requires an interface. Native port forwarding and optional zero-interface transports are Reverse-only. Existing Legacy Direct L4 configurations retain their direction and backup restoration reports a warning.
+- Connection Test offers All Methods and Select Methods across 16 standalone methods. Atlas and QUIC DATAGRAM require a paired tunnel with a pinned listener. The WebSocket carrier is measured independently for Stealth WS. Probe numbers stay stable across catalog changes and recommendations use eligible measured methods.
+
 ### Added
+
+- **Atlas.** Reverse L4 on a single TCP and UDP port with a pinned TLS 1.3 listener. The CLI, web panel, and Telegram report the active transport, switches, TCP buffer usage and peak, UDP queue usage, backpressure, and the soft Go memory target.
 
 - The CLI asks `Use IPv6? [y/N]` before selecting a method or detecting or prompting for addresses in manual tunnel setup. Enter and `n` select IPv4. Imported setup links retain their IP family.
 
-- **IPv6 peer connectivity.** Added end-to-end IPv6 support in 47 of the 52 catalog methods across kernel, TUN, FRP, L4 and XGRE+FRP tunnels, including IPv6 client addresses in PROXY v2 and peer status in the CLI, Web Panel and Telegram Bot. PCK, FakeTCP and the ICMP data tunnel use IPv4. Native SIT and 6to4-GRE require outer IPv4. Raw Direct 6to4 also requires outer IPv4. Its reverse TCP and direct TURBO/HYPER TCP carriers support IPv6 peers.
+- **IPv6 peer connectivity.** Added end-to-end IPv6 support across kernel, TUN, FRP, L4 and XGRE+FRP tunnels, including IPv6 client addresses in PROXY v2 and peer status in the CLI, Web Panel and Telegram Bot. PCK, FakeTCP and the ICMP data tunnel use IPv4. Native SIT and 6to4-GRE require outer IPv4. Raw Direct 6to4 also requires outer IPv4. Its reverse TCP and direct TURBO/HYPER TCP carriers support IPv6 peers.
 
 ### Fixed
+
+- Failover preserves the listening peer when switching between a legacy interface-less transport and a native L4 backup. Update both peers together for this pairing.
 
 - **Send Real Client IP.** Editing only this option applies live on v2.2.1 engines and preserves existing TCP connections. With both ends enabled, new public TCP forwards deliver the verified IPv4 or IPv6 source address and port in a PROXY v2 header. Configure the destination to accept PROXY v2 before enabling it. Match both settings when interoperating with v2.2.0.
 - **Web Panel peer status.** The panel waits for the same peer verification used by the CLI and Telegram Bot across the tunnel catalog. XGRE+FRP with multiple lanes now verifies the peer over the selected tunnel route instead of requiring replies on a single interface. The panel shows a connected peer as **Connected**.
@@ -267,7 +276,7 @@
   - Tunnel status cards in the Web Panel measure and display genuine ICMP echo RTT, jitter, and packet loss.
 - **Connection Test v2 (`pkg/conntest`):**
   - Benchmarks real Layer-4 tunnels (`pkg/conntest/layer4.go`), `icmp` tunnel-sized echoes (`pkg/conntest/icmp.go`), `faketcp`, `rev+`, and `frp+` carriers alongside all L3/L2/UDP-Crypt methods.
-  - Supports selective fast runs: `ctunnel conntest -new` (only methods new in v2.0), `-only udp,udpmux,icmp,game-udp` (any comma-separated list), and binary-search `DF=1` Path MTU discovery (`pkg/conntest/pmtu_search.go`).
+  - Supports selective fast runs: `ctunnel conntest -only udp,game-udp` (any comma-separated list), and binary-search `DF=1` Path MTU discovery (`pkg/conntest/pmtu_search.go`).
   - Web Panel Connection Test features an Ookla-style animated sweep arc dial gauge with unified `Ping → Upload → Download` telemetry.
 - **Web Panel UX, Live SSE Telemetry & Self-Update (`pkg/webpanel`):**
   - Light, Dark, and Auto themes; live Server-Sent Events (SSE) bandwidth and latency console; CSS-only skeleton shimmer loading states for cards, tables, and sponsor media; crisp button action spinners; and runtime HTML/CSS/JS minification (`pkg/webpanel/minify.go`).

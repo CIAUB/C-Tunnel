@@ -41,7 +41,7 @@ func TestEveryActiveIPv4MethodHasAProbeAndLegacyExcluded(t *testing.T) {
 			}
 			continue
 		}
-		if !m.IPv6Underlay && !m.L4() && !untested(m) && !have[m.Name] {
+		if !m.IPv6Underlay && !m.L4() && !m.StreamStealth() && !have[m.Name] {
 			t.Errorf("no probe for active method %s", m.Name)
 		}
 	}
@@ -59,10 +59,10 @@ func TestEveryActiveIPv4MethodHasAProbeAndLegacyExcluded(t *testing.T) {
 			t.Fatalf("non-SupportsFRP method has frp+ row: %+v", r)
 		}
 	}
-	if err := CheckOnly([]string{"wireguard"}); err == nil {
-		t.Fatal("CheckOnly accepted legacy method wireguard")
+	if err := CheckOnly([]string{"wg-stealth"}); err == nil {
+		t.Fatal("CheckOnly accepted legacy method wg-stealth")
 	}
-	if err := CheckOnly([]string{"game-dtls", "stealth-tcp", "stealth-ws"}); err != nil {
+	if err := CheckOnly([]string{"wireguard", "game-udp", "stealth-tcp", "stealth-ws"}); err != nil {
 		t.Fatalf("CheckOnly rejected active methods: %v", err)
 	}
 }
@@ -70,19 +70,26 @@ func TestEveryActiveIPv4MethodHasAProbeAndLegacyExcluded(t *testing.T) {
 func TestRecommendPicksFastestTotal(t *testing.T) {
 	r := []Result{
 		{Method: "gre", Sent: 10, Received: 0},
-		{Method: "dtls-1.3", Sent: 10, Received: 10, DownMbps: 300, UpMbps: 100},
+		{Method: "game-udp", Sent: 10, Received: 10, DownMbps: 300, UpMbps: 100},
 		{Method: "wireguard", Sent: 10, Received: 10, DownMbps: 250, UpMbps: 200},
 	}
 	if m, _ := Recommend(r); m != "wireguard" {
 		t.Fatalf("got %s, want wireguard (450 > 400 Mbps total)", m)
 	}
 	v := Verdict("x", r)
-	if strings.Index(v, "wireguard") > strings.Index(v, "dtls-1.3") || !strings.Contains(v, "blocked: gre") {
+	if strings.Index(v, "wireguard") > strings.Index(v, "game-udp") || !strings.Contains(v, "blocked: gre") {
 		t.Fatal("fastest method is not listed first")
 	}
-	lossy := []Result{{Method: "gre", Sent: 10, Received: 6}, {Method: "rudp-fec", Sent: 10, Received: 7, DownMbps: 3, UpMbps: 2}}
-	if m, _ := Recommend(lossy); m != "rudp-fec" {
+	lossy := []Result{{Method: "gre", Sent: 10, Received: 6}, {Method: "game-fec", Sent: 10, Received: 7, DownMbps: 3, UpMbps: 2}}
+	if m, _ := Recommend(lossy); m != "game-fec" {
 		t.Fatalf("lossy path: got %s", m)
+	}
+	if best := BestSettings(lossy, 1500); best.Method != "game-fec" || strings.Contains(best.String(), "rudp-fec") {
+		t.Errorf("wrong fallback: %s", best.String())
+	}
+	lossy[0].UpMbps, lossy[0].DownMbps = 10, 20
+	if text := BestSettings(lossy[:1], 1500).String(); !strings.Contains(text, "game-fec") || strings.Contains(text, "rudp-fec") {
+		t.Errorf("wrong loss hint: %s", text)
 	}
 	if m, _ := Recommend([]Result{{Method: "gre", Sent: 10}}); m != "" {
 		t.Fatal("nothing passed but a method was recommended")
@@ -112,13 +119,13 @@ func TestIranResponderReceivesFinalReportFromKharej(t *testing.T) {
 		}
 	})
 
-	rows := []Result{{Method: "game-dtls", Family: "Gaming", Sent: 10, Received: 10, DownMbps: 420, UpMbps: 380}}
+	rows := []Result{{Method: "game-udp", Family: "Gaming", Sent: 10, Received: 10, DownMbps: 420, UpMbps: 380}}
 	best := BestSettings(rows, 1500)
 	SendReport(ctx, Link{Host: "127.0.0.1", UDPPort: udpPort, TokenHex: tok}, rows, best)
 
 	select {
 	case rep := <-repCh:
-		if len(rep.Rows) != 1 || rep.Rows[0].Method != "game-dtls" || rep.Best.Method != "game-dtls" {
+		if len(rep.Rows) != 1 || rep.Rows[0].Method != "game-udp" || rep.Best.Method != "game-udp" {
 			t.Fatalf("unexpected report received on Iran responder: %+v", rep)
 		}
 	case <-ctx.Done():
@@ -165,15 +172,15 @@ func TestIranSideGetsSpeedsAndReport(t *testing.T) {
 	snapshot := append([]Result(nil), iranRows...)
 	iranMu.Unlock()
 	for _, r := range snapshot {
-		if r.Method == "game-dtls" && (r.DownMbps <= 0 || r.UpMbps <= 0) {
-			t.Fatalf("iran board has no speed for game-dtls: %+v", r)
+		if r.Method == "game-udp" && (r.DownMbps <= 0 || r.UpMbps <= 0) {
+			t.Fatalf("iran board has no speed for game-udp: %+v", r)
 		}
 	}
 	seen := map[string]Result{}
 	for _, r := range rows {
 		seen[r.Method] = r
 	}
-	for _, m := range []string{"game-dtls", "gre", "wg-stealth", "stealth-tcp"} {
+	for _, m := range []string{"game-udp", "gre", "wireguard", "stealth-tcp"} {
 		r := seen[m]
 		if r.Skipped != "" {
 			continue // raw protocols (gre) need root; CI runs without it
@@ -182,8 +189,8 @@ func TestIranSideGetsSpeedsAndReport(t *testing.T) {
 			t.Fatalf("DIRECT %s (iran starts) not measured: %+v", m, r)
 		}
 	}
-	if r := seen["rev+game-dtls"]; r.Mode != "REVERSE" || r.Status() != "ok" || r.DownMbps <= 0 {
-		t.Fatalf("rev+game-dtls row not measured: %+v", r)
+	if r := seen["rev+game-udp"]; r.Mode != "REVERSE" || r.Status() != "ok" || r.DownMbps <= 0 {
+		t.Fatalf("rev+game-udp row not measured: %+v", r)
 	}
 	if r := seen["rev+stealth-tcp"]; r.Mode != "REVERSE" || r.Status() != "ok" || r.DownMbps <= 0 {
 		t.Fatalf("rev+stealth-tcp row not measured: %+v", r)
@@ -251,8 +258,20 @@ func TestInvalidLinkAndNetworkResultsRejected(t *testing.T) {
 		}
 	}
 	r := Result{Method: "frp+gre", Mode: "REVERSE", Sent: 10, Received: 10}
-	if !validResult(r) {
+	if !r.Valid() {
 		t.Fatal("valid result rejected")
+	}
+	for _, bad := range []Result{
+		{Method: "gre", Family: "Reverse-L4"},
+		{Method: "gre", Phase: "invalid"},
+		{Method: "quic-datagram", Mode: "REVERSE", Sent: Probes, Received: Probes, DownMbps: 5, UpMbps: 5},
+	} {
+		if validResult(bad) {
+			t.Errorf("accepted invalid result %+v", bad)
+		}
+	}
+	if validReport(Report{Rows: []Result{{Method: "gre", Phase: "echo"}}}) {
+		t.Error("accepted unfinished report")
 	}
 	r.Skipped = "\x1b[2J"
 	if validResult(r) {
@@ -295,16 +314,15 @@ func TestClosedUDPPortSkipsUDPAndStillTestsTCP(t *testing.T) {
 			frp++
 			continue
 		}
-		// icmp pings the Iran server and needs no UDP port.
-		if r.Mode == "DIRECT" && r.Method != "icmp" && r.Status() != "skipped" {
+		if r.Mode == "DIRECT" && r.Status() != "skipped" {
 			t.Fatalf("DIRECT row should be skipped with UDP closed: %+v", r)
 		}
 		if r.Status() == "testing" {
 			t.Fatalf("row left in testing: %+v", r)
 		}
 	}
-	if frp != 7 { // 5 frp+ core L3 methods + stealth-tcp + rev+stealth-tcp
-		t.Fatalf("expected 7 TCP carrier rows, got %d", frp)
+	if frp != 5 { // 3 frp+ core L3 methods + stealth-tcp + rev+stealth-tcp
+		t.Fatalf("expected 5 TCP carrier rows, got %d", frp)
 	}
 }
 
@@ -342,7 +360,7 @@ func TestRunOnlyLimitsTheRows(t *testing.T) {
 	}, nil)
 
 	start := time.Now()
-	rows, err := RunOnly(ctx, l, nil, []string{"game-dtls", "udp"})
+	rows, err := RunOnly(ctx, l, nil, []string{"game-udp", "udp"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -350,10 +368,10 @@ func TestRunOnlyLimitsTheRows(t *testing.T) {
 	for _, r := range rows {
 		got[r.Method] = r
 	}
-	if len(got) != 4 {
-		t.Fatalf("rows %v, want game-dtls, rev+game-dtls, udp and direct+udp", got)
+	if len(got) != 3 {
+		t.Fatalf("rows %v, want game-udp, rev+game-udp and udp", got)
 	}
-	allowed := map[string]bool{"game-dtls": true, "rev+game-dtls": true, "udp": true, "direct+udp": true}
+	allowed := map[string]bool{"game-udp": true, "rev+game-udp": true, "udp": true}
 	for m := range allowed {
 		if r, ok := got[m]; !ok || r.Status() != "ok" || r.DownMbps <= 0 || r.Sent != Probes {
 			t.Fatalf("%s: %+v", m, r)
@@ -376,7 +394,7 @@ func TestRunOnlyLimitsTheRows(t *testing.T) {
 			}
 		}
 	}
-	t.Logf("four rows (%d probes each) in %v", Probes, time.Since(start).Round(time.Second))
+	t.Logf("three rows (%d probes each) in %v", Probes, time.Since(start).Round(time.Second))
 }
 
 func TestIncompleteThroughputDoesNotPassOrWin(t *testing.T) {
@@ -395,23 +413,119 @@ func TestIncompleteThroughputDoesNotPassOrWin(t *testing.T) {
 	}
 }
 
-func TestQUICUnpairedSkipMatchesExplicitRejection(t *testing.T) {
-	const method = catalog.MethodQUICDatagram
-	err := CheckOnly([]string{method})
-	if err == nil {
-		t.Fatal("unpaired method accepted")
-	}
+func TestPinnedMethodsUnpairedSkipMatchesExplicitRejection(t *testing.T) {
 	rows, _, _ := newRows(probes(), func(int) bool { return true })
-	var matched int
-	for _, row := range rows {
-		if stripMethodPrefix(row.Method) == method {
-			matched++
-			if row.Skipped != err.Error() || row.Phase != "" {
-				t.Errorf("row %+v, expected %q", row, err)
+	for _, method := range []string{catalog.MethodQUICDatagram, catalog.MethodAtlas} {
+		err := CheckOnly([]string{method})
+		if err == nil {
+			t.Fatalf("unpaired method accepted: %s", method)
+		}
+		var matched int
+		for _, row := range rows {
+			if stripMethodPrefix(row.Method) == method {
+				matched++
+				if row.Mode != "REVERSE" || row.Skipped != err.Error() || row.Phase != "" {
+					t.Errorf("row %+v, expected %q", row, err)
+				}
 			}
 		}
+		if matched != 1 {
+			t.Errorf("got %d %s rows", matched, method)
+		}
 	}
-	if matched != 2 {
-		t.Errorf("got %d QUIC rows", matched)
+}
+
+func TestRetiredMethodsAndWrongDirectionsNeverWin(t *testing.T) {
+	for _, tc := range [][2]string{
+		{"direct+tcp", "DIRECT"}, {"tcp", "DIRECT"}, {"ws", "REVERSE"}, {"rev+wg-stealth", "REVERSE"}, {"game-dtls", "DIRECT"}, {"frp+6to4", "REVERSE"}, {"rev+direct+tcp", "REVERSE"}, {"rev+game-udp", "DIRECT"}, {"gre", "REVERSE"},
+	} {
+		r := Result{Method: tc[0], Mode: tc[1], Sent: Probes, Received: Probes, DownMbps: 100, UpMbps: 200}
+		if r.Valid() || validReport(Report{Rows: []Result{r}}) {
+			t.Errorf("unsafe report accepted: %+v", r)
+		}
+		if m, _ := Recommend([]Result{r}); m != "" {
+			t.Errorf("recommended %s", m)
+		}
+		if best := BestSettings([]Result{r}, 1500); best.Method != "" || best.Reverse != "" {
+			t.Errorf("recommended %+v", best)
+		}
+	}
+	for _, name := range []string{"pck", "ws", "wsmux", "udpmux", "game-kcp", "quic-datagram", "atlas", "direct+tcp", "29"} {
+		if validL4(name) {
+			t.Errorf("accepted layer 4 request for %s", name)
+		}
+	}
+}
+
+func TestStealthWSIndependentDirections(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
+	defer cancel()
+	l := Link{Host: "127.0.0.1", TokenHex: NewToken(), L4Port: FreeL4Port(), TCPPort: 7711}
+	r, err := Serve(ctx, 0, l.TokenHex)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.SetL4Port(l.L4Port)
+	l.UDPPort = r.udp.LocalAddr().(*net.UDPAddr).Port
+	live := map[string]bool{}
+	ctx = WithLive(ctx, func(v LiveTelemetry) {
+		if v.RxMbps > 0 || v.TxMbps > 0 {
+			live[v.Method] = true
+		}
+	})
+	rows, err := RunOnly(ctx, l, nil, []string{"stealth-ws"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(rows) != 2 {
+		t.Fatalf("expected only stealth-ws, got %+v", rows)
+	}
+	for i, method := range []string{"stealth-ws", "rev+stealth-ws"} {
+		row := rows[i]
+		if row.Method != method || row.Mode != []string{"DIRECT", "REVERSE"}[i] || row.Status() != "ok" || !live[method] || row.DownPeakMbps <= 0 || row.UpPeakMbps <= 0 {
+			t.Errorf("missing independent measurement for %s: %+v, live=%v", method, row, live)
+		}
+	}
+}
+
+func TestProbeWireIDsSurviveCatalogChanges(t *testing.T) {
+	// v2.2.1 assigned the trailer and CTCTL1 IDs by probe order.
+	old := []string{"6to4", "ipip", "gre", "xgre", "xgre-ip", "eoip", "vxlan", "wg-stealth", "rudp-fec", "game-udp", "game-fec", "game-dup", "game-dtls"}
+	ps := probes()
+	for id, name := range append(old, "wireguard") {
+		idx := probeIndex(ps, byte(id))
+		m, ok := catalog.LookupMethod(name)
+		if !ok || m.Legacy {
+			if idx != -1 {
+				t.Errorf("retired ID %d reused by %s", id, ps[idx].method)
+			}
+			continue
+		}
+		if idx < 0 || ps[idx].method != name {
+			t.Fatalf("ID %d no longer maps to %s", id, name)
+		}
+		pkt := buildProbe(ps[idx], kindPing, 0, nil, nil)
+		if got := pkt[len(pkt)-trailerLen+1]; got != byte(id) {
+			t.Errorf("%s emitted ID %d, want %d", name, got, id)
+		}
+	}
+}
+
+func TestResponderRejectsUnavailableSelections(t *testing.T) {
+	r := &Responder{ps: probes()}
+	for _, selection := range []string{"direct+tcp", "ws,udpmux", "game-dtls", "frp+rev+gre"} {
+		r.only = parseOnlyPayload([]byte(selection))
+		r.resetRowsLocked()
+		if len(r.rows) != 0 {
+			t.Errorf("%s unexpectedly started %d rows", selection, len(r.rows))
+		}
+	}
+	r.only = parseOnlyPayload([]byte("stealth-ws"))
+	r.resetRowsLocked()
+	if len(r.rows) != 2 || r.rows[0].Method != "stealth-ws" || r.rows[1].Method != "rev+stealth-ws" {
+		t.Fatalf("unexpected rows: %+v", r.rows)
+	}
+	if err := r.startStealthWS("127.0.0.1", []byte("1234|tcp"), 4321); err == nil {
+		t.Fatal("accepted a direct L4 payload")
 	}
 }

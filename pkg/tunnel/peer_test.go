@@ -125,8 +125,8 @@ func TestUpdatePeerMatchingBulk(t *testing.T) {
 		t.Fatal(err)
 	}
 	t1 := catalog.TunnelConfig{Name: "kh-1", Role: "kharej", Method: "tcpmux", Reverse: true, LocalIP: "203.0.113.10", RemoteIP: "198.51.100.1", Port: 3081, Token: catalog.GenerateToken()}
-	t2 := catalog.TunnelConfig{Name: "kh-2", Role: "kharej", Method: "udpmux", Reverse: true, LocalIP: "203.0.113.10", RemoteIP: "198.51.100.1", Port: 3082, Token: catalog.GenerateToken()}
-	t3 := catalog.TunnelConfig{Name: "kh-3", Role: "kharej", Method: "ws", Reverse: true, LocalIP: "203.0.113.10", RemoteIP: "198.51.100.2", Port: 3083, Token: catalog.GenerateToken()}
+	t2 := catalog.TunnelConfig{Name: "kh-2", Role: "kharej", Method: "udp", Reverse: true, LocalIP: "203.0.113.10", RemoteIP: "198.51.100.1", Port: 3082, Token: catalog.GenerateToken()}
+	t3 := catalog.TunnelConfig{Name: "kh-3", Role: "kharej", Method: "wss", Reverse: true, LocalIP: "203.0.113.10", RemoteIP: "198.51.100.2", Port: 3083, Token: catalog.GenerateToken()}
 	for _, tc := range []*catalog.TunnelConfig{&t1, &t2, &t3} {
 		if err := Save(st, tc); err != nil {
 			t.Fatal(err)

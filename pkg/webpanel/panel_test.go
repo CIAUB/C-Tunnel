@@ -229,7 +229,7 @@ func TestCreateTwoKharejAndDelete(t *testing.T) {
 	c.login(st.PanelCode)
 	for i, remote := range []string{"203.0.113.5", "203.0.113.6"} {
 		res, out := c.do("POST", "/api/tunnels", map[string]any{
-			"role": "iran", "method": "dtls-1.3", "remote_ip": remote, "local_ip": "198.51.100.1",
+			"role": "iran", "method": "game-udp", "remote_ip": remote, "local_ip": "198.51.100.1",
 			"ports": []string{[]string{"443", "8443"}[i]},
 		})
 		if res.StatusCode != http.StatusOK || out["ok"] != true || !strings.HasPrefix(out["setup_link"].(string), "ctunnel://") {
@@ -326,9 +326,9 @@ func TestProtectedStreamPairingAndOlderPanelUpdate(t *testing.T) {
 		}
 		return tc
 	}
-	const name = "ir-pair"
+	const name = "kh-pair"
 	payload := map[string]any{
-		"name": name, "role": "iran", "method": "wss", "direct_l4": true,
+		"name": name, "role": "kharej", "method": "wss", "reverse": true, "token": catalog.GenerateToken(),
 		"local_ip": "198.51.100.10", "remote_ip": "203.0.113.9",
 		"stream_tls": true, "stream_padding": 32, "stream_jitter_ms": 12, "stream_edge": "edge.example:443",
 	}
@@ -344,7 +344,7 @@ func TestProtectedStreamPairingAndOlderPanelUpdate(t *testing.T) {
 	if peer["ok"] != true || peer["stream_listener"] != true || len(restarts) != 1 {
 		t.Fatalf("listener did not start: %v, restarts: %v", peer, restarts)
 	}
-	pin := read(listener, "kh-pair").StreamPin
+	pin := read(listener, "ir-pair").StreamPin
 	paired := call(dialer.handleImport, http.MethodPost, "", map[string]any{"link": peer["setup_link"]})
 	if paired["ok"] != true || len(restarts) != 2 || pin == "" || read(dialer, name).StreamPin != pin {
 		t.Fatalf("return link did not pair and start the dialer: %v, restarts: %v", paired, restarts)
@@ -368,12 +368,12 @@ func TestProtectedStreamPairingAndOlderPanelUpdate(t *testing.T) {
 	if saved := read(dialer, name); saved.StreamPin != pin {
 		t.Fatal("an edit replaced the paired listener fingerprint")
 	}
-	payload["direct_l4"] = false // L4 defaults to reverse, so Iran now listens.
+	payload["role"] = "iran" // The new listener needs its own identity.
 	call(dialer.handleUpdate, http.MethodPut, name, payload)
 	if saved := read(dialer, name); saved.StreamPin == "" || saved.StreamPin == pin {
 		t.Fatal("the listener did not get its own identity")
 	}
-	payload["direct_l4"] = true
+	payload["role"] = "kharej"
 	if result := call(dialer.handleUpdate, http.MethodPut, name, payload); result["pending_peer_identity"] != true {
 		t.Fatalf("the dialer reused an identity after switching roles: %v", result)
 	}

@@ -405,24 +405,7 @@ func (s *Server) runLinkTestJob(job *linkTestJob, ctx context.Context, link conn
 			deploymentErr = "this server has no IPv4 address for deployment"
 			return
 		}
-		base := stripTestMethodPrefix(result.Method)
-		m, _ := catalog.LookupMethod(base)
-		prof := catalog.ProfileEco
-		if result.Mode == "DIRECT" && strings.HasPrefix(result.Method, "turbo+") {
-			prof = catalog.ProfileTurbo
-		}
-		tc := catalog.TunnelConfig{
-			Role: req.Role, Method: base,
-			Reverse:  result.Mode == "REVERSE",
-			Carrier:  result.Mode == "DIRECT" && strings.HasPrefix(result.Method, "turbo+"),
-			DirectL4: result.Mode == "DIRECT" && m.L4(),
-			Profile:  prof,
-			LocalIP:  localIP, RemoteIP: link.Host,
-			Token: req.Token, Ports: req.Ports,
-		}
-		if tc.Role != "iran" {
-			tc.Ports = nil
-		}
+		tc := req.deployment(result, localIP, link.Host)
 		id, err := s.addTestDeployment(job.Owner, tc, result)
 		if err != nil {
 			deploymentErr = err.Error()

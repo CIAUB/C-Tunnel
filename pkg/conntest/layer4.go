@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/rand"
 	"crypto/sha256"
+	"encoding/binary"
 	"encoding/hex"
 	"errors"
 	"fmt"
@@ -11,7 +12,6 @@ import (
 	"math"
 	"net"
 	"strconv"
-	"strings"
 	"sync"
 	"time"
 
@@ -25,7 +25,7 @@ const DefaultL4Port = 7714
 
 const (
 	ctlL4Start       = 'L'
-	ctlL4StartDirect = 'K'
+	ctlStealthWS     = 'B' // empty body listens in Iran, two-byte port dials Kharej
 	ctlCarrierDirect = 'C'
 	ctlL4Measure     = 'M'
 	ctlL4Read        = 'N'
@@ -123,7 +123,7 @@ type l4Responder struct {
 func (r *Responder) controlL4(cmd byte, arg uint16, nonce uint32, body []byte, remoteIP string) uint64 {
 	t := &r.l4
 	switch cmd {
-	case ctlL4Start:
+	case ctlL4Start, ctlStealthWS, ctlCarrierDirect:
 		t.mu.Lock()
 		if t.startNonce == nonce && t.startNonce != 0 {
 			v := t.startResult
@@ -131,49 +131,18 @@ func (r *Responder) controlL4(cmd byte, arg uint16, nonce uint32, body []byte, r
 			return v
 		}
 		t.mu.Unlock()
-		v := uint64(0)
-		if r.l4Port.Load() <= 0 {
-			v = 1
-		} else if err := r.startL4(string(body), int(arg)); err != nil {
-			log.Printf("connection test: %s on port %d: %v", body, r.l4Port.Load(), err)
-			v = 1
+		var err error
+		switch cmd {
+		case ctlL4Start:
+			err = r.startL4(string(body), int(arg))
+		case ctlStealthWS:
+			err = r.startStealthWS(remoteIP, body, int(arg))
+		case ctlCarrierDirect:
+			err = r.startCarrierDirect(remoteIP, int(arg), append([]byte(nil), body...))
 		}
-		t.mu.Lock()
-		t.startNonce, t.startResult = nonce, v
-		t.mu.Unlock()
-		return v
-	case ctlL4StartDirect:
-		t.mu.Lock()
-		if t.startNonce == nonce && t.startNonce != 0 {
-			v := t.startResult
-			t.mu.Unlock()
-			return v
-		}
-		t.mu.Unlock()
-		v := uint64(0)
-		portStr, transport, ok := strings.Cut(string(body), "|")
-		remotePort, perr := strconv.Atoi(portStr)
-		if !ok || perr != nil {
-			v = 1
-		} else if err := r.startL4Direct(transport, remoteIP, remotePort, int(arg)); err != nil {
-			log.Printf("connection test: direct+%s to %s:%d: %v", transport, remoteIP, remotePort, err)
-			v = 1
-		}
-		t.mu.Lock()
-		t.startNonce, t.startResult = nonce, v
-		t.mu.Unlock()
-		return v
-	case ctlCarrierDirect:
-		t.mu.Lock()
-		if t.startNonce == nonce && t.startNonce != 0 {
-			v := t.startResult
-			t.mu.Unlock()
-			return v
-		}
-		t.mu.Unlock()
-		v := uint64(0)
-		if err := r.startCarrierDirect(remoteIP, int(arg), append([]byte(nil), body...)); err != nil {
-			log.Printf("connection test: direct carrier to %s:%d: %v", remoteIP, arg, err)
+		var v uint64
+		if err != nil {
+			log.Printf("connection test: start %c: %v", cmd, err)
 			v = 1
 		}
 		t.mu.Lock()
@@ -215,7 +184,7 @@ func validRemoteIPv4(s string) bool {
 }
 
 func (r *Responder) startL4(transport string, target int) error {
-	if !validL4(transport) || target < 1 || target > 65535 {
+	if !validL4(transport) || r.l4Port.Load() <= 0 || target < 1 || target > 65535 {
 		return errors.New("bad layer-4 request")
 	}
 	return r.launchL4(l4.Config{
@@ -227,19 +196,18 @@ func (r *Responder) startL4(transport string, target int) error {
 	}, target)
 }
 
-func (r *Responder) startL4Direct(transport, remoteIP string, remotePort, target int) error {
-	if !validL4(transport) || !validRemoteIPv4(remoteIP) || remotePort < 1 || remotePort > 65535 || target < 1 || target > 65535 {
-		return errors.New("bad direct layer-4 request")
+// This command has a fixed carrier and can only dial the control peer.
+func (r *Responder) startStealthWS(remoteIP string, body []byte, target int) error {
+	cfg := l4.Config{Role: "iran", Transport: "stealth-ws", Port: int(r.l4Port.Load()), Token: l4Token(r.token), Profile: catalog.ProfileTurbo}
+	if len(body) == 2 {
+		cfg.Direct, cfg.RemoteIP, cfg.Port = true, remoteIP, int(binary.BigEndian.Uint16(body))
+	} else if len(body) != 0 {
+		return errors.New("bad stealth-ws payload")
 	}
-	return r.launchL4(l4.Config{
-		Role:      "iran",
-		Direct:    true,
-		Transport: transport,
-		Port:      remotePort,
-		RemoteIP:  remoteIP,
-		Token:     l4Token(r.token),
-		Profile:   catalog.ProfileTurbo,
-	}, target)
+	if !validRemoteIPv4(remoteIP) || cfg.Port < 1 || cfg.Port > 65535 || target < 1 || target > 65535 {
+		return errors.New("bad stealth-ws request")
+	}
+	return r.launchL4(cfg, target)
 }
 
 func (r *Responder) launchL4(cfg l4.Config, target int) error {
@@ -251,6 +219,8 @@ func (r *Responder) launchL4(cfg l4.Config, target int) error {
 	cfg.Forwards = []l4.Forward{{Listen: fwd, Target: target}}
 	ctx, cancel := context.WithCancel(context.Background())
 	st := &l4.Stats{}
+	ready := make(chan struct{})
+	cfg.OnReady = func() { close(ready) }
 	done, errc := make(chan struct{}), make(chan error, 1)
 	go func() {
 		defer close(done)
@@ -263,7 +233,10 @@ func (r *Responder) launchL4(cfg l4.Config, target int) error {
 			err = errors.New("the layer-4 test tunnel stopped at once")
 		}
 		return err
-	case <-time.After(80 * time.Millisecond):
+	case <-ready:
+	case <-time.After(time.Second):
+		cancel()
+		return errors.New("test tunnel did not start in time")
 	}
 	t := &r.l4
 	t.mu.Lock()
@@ -412,7 +385,7 @@ func (r *Responder) measureL4(st *l4.Stats, fwd int) {
 
 func validL4(transport string) bool {
 	m, ok := catalog.LookupMethod(transport)
-	return ok && m.L4() && UnpairedReason(m.Name) == ""
+	return ok && !m.Legacy && transport == m.Name && m.L4() && UnpairedReason(m.Name) == ""
 }
 
 func (r *Responder) SetL4Port(port int) { r.l4Port.Store(int32(port)) }
@@ -479,20 +452,27 @@ func freePort() (int, error) {
 }
 
 func (s *session) measureL4(ctx context.Context, l Link, transport string) Result {
-	return s.measureL4Live(ctx, l, transport, false, nil)
+	return s.measureL4Live(ctx, l, transport, nil)
 }
 
-func (s *session) measureL4Direct(ctx context.Context, l Link, transport string) Result {
-	return s.measureL4Live(ctx, l, transport, true, nil)
-}
-
-func (s *session) measureL4Live(ctx context.Context, l Link, transport string, direct bool, onLive func(phase string, r *Result)) Result {
+func (s *session) measureL4Live(ctx context.Context, l Link, method string, onLive func(phase string, r *Result)) Result {
+	transport := stripMethodPrefix(method)
 	m, _ := catalog.LookupMethod(transport)
-	methodName, mode := transport, "REVERSE"
-	if direct {
-		methodName, mode = "direct+"+transport, "DIRECT"
+	row := Result{Method: method, Family: string(m.Family), Mode: "REVERSE", Sent: Probes}
+	cmd := byte(ctlL4Start)
+	payload := []byte(method)
+	switch method {
+	case "stealth-ws", "rev+stealth-ws":
+		cmd, payload = ctlStealthWS, nil
+		if method == "stealth-ws" {
+			row.Mode = "DIRECT"
+		}
+	default:
+		if !validL4(method) {
+			row.Skipped = "unsupported layer-4 transport"
+			return row
+		}
 	}
-	row := Result{Method: methodName, Family: string(m.Family), Mode: mode, Sent: Probes}
 	ln, err := net.Listen("tcp4", "127.0.0.1:0")
 	if err != nil {
 		row.Error = "no local port for the speed server"
@@ -518,68 +498,51 @@ func (s *session) measureL4Live(ctx context.Context, l Link, transport string, d
 		}
 	}
 
-	if direct {
-		// Direct L4: Kharej listens on a fresh port, and Iran dials out to Kharej.
-		khPort := FreeL4Port()
+	cfg := l4.Config{
+		Role: "kharej", Transport: transport, Port: l.L4Port, RemoteIP: l.Host,
+		Token: l4Token(s.token), Profile: catalog.ProfileTurbo,
+		Forwards: []l4.Forward{{Listen: target, Target: target}},
+	}
+	startKharej := func() {
 		khStarted = true
-		go func() {
-			cerr <- l4.Run(cctx, l4.Config{
-				Role:      "kharej",
-				Direct:    true,
-				Transport: transport,
-				Port:      khPort,
-				Token:     l4Token(s.token),
-				Profile:   catalog.ProfileTurbo,
-				Forwards:  []l4.Forward{{Listen: target, Target: target}},
-			}, &l4.Stats{})
-		}()
+		go func() { cerr <- l4.Run(cctx, cfg, &l4.Stats{}) }()
+	}
+	if method == "stealth-ws" {
+		cfg.Direct, cfg.Port, cfg.RemoteIP = true, FreeL4Port(), ""
+		payload = binary.BigEndian.AppendUint16(nil, uint16(cfg.Port))
+		ready := make(chan struct{})
+		cfg.OnReady = func() { close(ready) }
+		startKharej()
 		select {
-		case err := <-cerr:
+		case <-cerr:
 			cancel()
-			if err == nil {
-				err = errors.New("layer-4 direct listener stopped at once")
-			}
-			row.Error = "layer-4 listener: " + err.Error()
+			row.Error = "stealth-ws listener stopped"
 			return row
-		case <-time.After(70 * time.Millisecond):
-		}
-		payload := []byte(strconv.Itoa(khPort) + "|" + transport)
-		v, ok := s.controlMsg(ctx, ctlL4StartDirect, 0xff, uint16(target), newNonce(), payload)
-		switch {
-		case !ok:
+		case <-ready:
+		case <-ctx.Done():
 			stopKharej()
-			row.Skipped = "update the Iran server to test direct layer-4 separately"
 			return row
-		case v != 0:
+		case <-time.After(time.Second):
 			stopKharej()
-			row.Error = fmt.Sprintf("the Iran server could not start direct+%s toward port %d", transport, khPort)
+			row.Error = "stealth-ws listener did not start in time"
 			return row
 		}
-	} else {
-		// Reverse L4: Iran listens on l.L4Port, and Kharej dials out to Iran.
-		v, ok := s.controlMsg(ctx, ctlL4Start, 0, uint16(target), newNonce(), []byte(transport))
-		switch {
-		case !ok:
-			cancel()
+	}
+	// An out-of-range index prevents older responders acknowledging unknown commands.
+	v, ok := s.controlMsg(ctx, cmd, 0xff, uint16(target), newNonce(), payload)
+	if !ok || v != 0 {
+		stopKharej()
+		if !ok && cmd == ctlStealthWS {
+			row.Skipped = "the Iran server did not answer the stealth-ws request"
+		} else if !ok {
 			row.Error = "the Iran server did not answer"
-			return row
-		case v != 0:
-			cancel()
-			row.Error = fmt.Sprintf("the Iran server could not open port %d for %s (busy, or no root for pck)", l.L4Port, transport)
-			return row
+		} else {
+			row.Error = fmt.Sprintf("the Iran server could not start %s on port %d", method, cfg.Port)
 		}
-		khStarted = true
-		go func() {
-			cerr <- l4.Run(cctx, l4.Config{
-				Role:      "kharej",
-				Transport: transport,
-				Port:      l.L4Port,
-				RemoteIP:  l.Host,
-				Token:     l4Token(s.token),
-				Profile:   catalog.ProfileTurbo,
-				Forwards:  []l4.Forward{{Listen: target, Target: target}},
-			}, &l4.Stats{})
-		}()
+		return row
+	}
+	if !khStarted {
+		startKharej()
 	}
 	defer func() {
 		stopKharej()

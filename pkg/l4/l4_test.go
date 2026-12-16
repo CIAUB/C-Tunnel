@@ -39,6 +39,11 @@ func services(t *testing.T) int {
 
 func servicesOn(t *testing.T, host string) int {
 	t.Helper()
+	return echoOn(t, host, 0)
+}
+
+func echoOn(t *testing.T, host string, readBuffer int) int {
+	t.Helper()
 	port := freePort(t)
 	tl, err := net.Listen("tcp", net.JoinHostPort(host, strconv.Itoa(port)))
 	if err != nil {
@@ -49,6 +54,11 @@ func servicesOn(t *testing.T, host string) int {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { tl.Close(); ul.Close() })
+	if readBuffer > 0 {
+		if err := ul.SetReadBuffer(readBuffer); err != nil {
+			t.Fatal(err)
+		}
+	}
 	go func() {
 		for {
 			c, err := tl.Accept()

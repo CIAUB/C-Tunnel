@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"runtime/debug"
 	"strconv"
 	"testing"
 	"time"
@@ -323,5 +324,80 @@ func TestStealthTCPAndWSEndToEnd(t *testing.T) {
 				t.Fatalf("%s timed out waiting for Kharej->Iran packet", kind)
 			}
 		})
+	}
+}
+
+func TestStoredForwardDirection(t *testing.T) {
+	for _, tc := range []struct {
+		kind, flags string
+		direct      bool
+	}{
+		{"tcp", "", false},
+		{"wss", "REVERSE=1", false},
+		{"tcp", "DIRECT_L4=1", true},
+		{"ws", "DIRECT_L4=1", true},
+		{"stealth-ws", "NO_INTERFACE=1", true},
+		{"game-udp", "NO_INTERFACE=1\nREVERSE=1", false},
+	} {
+		f := filepath.Join(t.TempDir(), "t1.env")
+		env := "NAME=t1\nDEV=ct-t1\nROLE=iran\nKIND=" + tc.kind + "\nLOCAL_IP=198.51.100.1\nREMOTE_IP=203.0.113.1\nPORT=24001\nSECRET=" + catalog.GenerateToken() + "\nFORWARDS=10000=20000\n" + tc.flags + "\n"
+		if err := os.WriteFile(f, []byte(env), 0600); err != nil {
+			t.Fatal(err)
+		}
+		cfg, err := loadConfig(f)
+		if err != nil {
+			t.Fatalf("%s: %v", tc.kind, err)
+		}
+		forward, err := l4Config(cfg, t.TempDir())
+		if err != nil || forward.Transport != tc.kind || forward.Direct != tc.direct || cfg.isPassive() == tc.direct || len(forward.Forwards) != 1 || forward.Forwards[0].Target != 20000 {
+			t.Errorf("%s flags %q: direct=%v, passive=%v, forwards=%v, err=%v", tc.kind, tc.flags, forward.Direct, cfg.isPassive(), forward.Forwards, err)
+		}
+	}
+}
+
+func TestAtlasEngineConfig(t *testing.T) {
+	tc := catalog.TunnelConfig{Name: "kh-atlas", Role: "kharej", Method: catalog.MethodAtlas, Reverse: true, Port: 3109, LocalIP: "2001:db8::1", RemoteIP: "2001:db8::2", Token: catalog.GenerateToken(), StreamTLS: true, StreamPin: catalog.GenerateToken(), SendRealClientIP: true}
+	f := filepath.Join(t.TempDir(), "atlas.env")
+	if err := os.WriteFile(f, []byte(tunnel.Env(tc)), 0600); err != nil {
+		t.Fatal(err)
+	}
+	c, err := loadConfig(f)
+	if err != nil || !c.streamTLS || !c.reverse || !c.sendRealClientIP || c.streamPin != tc.StreamPin {
+		t.Fatalf("invalid Atlas configuration: %v", err)
+	}
+	carrier, err := l4Config(c, t.TempDir())
+	if err != nil || carrier.Direct || carrier.Transport != catalog.MethodAtlas || carrier.FECMode != "" || carrier.StreamPin != tc.StreamPin {
+		t.Fatalf("Atlas carrier defaults: %v, fec=%q", err, carrier.FECMode)
+	}
+	for _, over := range []map[string]string{{"FEC_MODE": "fixed"}, {"REVERSE": "0"}, {"DIRECT_L4": "1"}, {"STREAM_PIN": ""}, {"STREAM_TLS": "0"}, {"STREAM_PADDING": "1"}, {"QUIC_CONGESTION": "bbr"}} {
+		if _, err := loadConfigWithOverrides(f, over); err == nil {
+			t.Errorf("accepted incompatible settings: %v", over)
+		}
+	}
+}
+
+func TestAtlasEngineMemoryLimit(t *testing.T) {
+	previous := debug.SetMemoryLimit(-1)
+	defer debug.SetMemoryLimit(previous)
+	for _, test := range []struct {
+		kind, env   string
+		start, want int64
+	}{
+		{catalog.MethodAtlas, "", 1 << 30, 512 << 20},
+		{catalog.MethodAtlas, "", 256 << 20, 256 << 20},
+		{catalog.MethodAtlas, "768MiB", 768 << 20, 768 << 20},
+		{catalog.MethodAtlas, "off", 1 << 62, 1 << 62},
+		{"tcp", "", 1 << 30, 1 << 30},
+	} {
+		t.Setenv("GOMEMLIMIT", test.env)
+		debug.SetMemoryLimit(test.start)
+		restore := applyAtlasMemoryLimit(test.kind)
+		if got := debug.SetMemoryLimit(-1); got != test.want {
+			t.Errorf("%s %q limit %d, want %d", test.kind, test.env, got, test.want)
+		}
+		restore()
+		if debug.SetMemoryLimit(-1) != test.start {
+			t.Error("memory limit not restored")
+		}
 	}
 }

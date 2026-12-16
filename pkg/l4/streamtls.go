@@ -18,6 +18,12 @@ func (c *Config) streamOptions() streamtls.Options {
 }
 
 func (c *Config) prepareStreamTLS() error {
+	if c.Transport == "atlas" {
+		if c.Direct || c.StreamEdge != "" || c.StreamPadding != 0 || c.StreamJitter != 0 || c.FECMode != "" {
+			return errors.New("Atlas requires Reverse mode without stream customization or FEC")
+		}
+		c.StreamTLS = true
+	}
 	if c.Transport == "quic-datagram" {
 		c.StreamTLS = true
 		if c.StreamEdge != "" || c.StreamPadding != 0 || c.StreamJitter != 0 {
@@ -45,7 +51,7 @@ func (c *Config) prepareStreamTLS() error {
 		return nil
 	}
 	switch c.Transport {
-	case "tcp", "tcpmux", "ws", "wsmux", "wss", "wssmux", "stealth-tcp", "stealth-ws", "quic-datagram":
+	case "tcp", "tcpmux", "ws", "wsmux", "wss", "wssmux", "stealth-tcp", "stealth-ws", "quic-datagram", "atlas":
 	default:
 		return fmt.Errorf("stream TLS does not support transport %q", c.Transport)
 	}
@@ -156,7 +162,7 @@ func (c *Config) acceptCarrier(ctx context.Context, raw net.Conn, guard *PeerGua
 // smux closes and discards unread buffers once both sides send a smux FIN.
 // Secure TCP streams signal EOF inside the stream before closing smux.
 func (c *Config) frameMuxTCP(conn net.Conn, kind byte) net.Conn {
-	if c.StreamTLS && c.Transport != "quic-datagram" && (kind == kindTCP || kind == kindTCP4 || kind == kindTCP6 || kind == kindPublicRaw) && Mux(c.Transport) {
+	if c.StreamTLS && c.Transport != "quic-datagram" && c.Transport != "atlas" && (kind == kindTCP || kind == kindTCP4 || kind == kindTCP6 || kind == kindPublicRaw) && Mux(c.Transport) {
 		return streamtls.Frame(conn)
 	}
 	return conn

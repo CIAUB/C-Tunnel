@@ -64,15 +64,12 @@ func HumanBytes(n uint64) string {
 	return fmt.Sprintf("%.1f %ciB", float64(n)/float64(div), "KMGTPE"[exp])
 }
 
-// MethodLabel names the transport as the menus show it: frp+, rev+ or direct+ for carrier/L4 tunnels.
+// MethodLabel is shared by health checks and the tunnel menus.
 func MethodLabel(t catalog.TunnelConfig) string {
-	if catalog.IsL4(t.Method) {
-		if t.DirectL4 {
-			return "direct+" + t.Method
-		}
-		return t.Method
+	if t.LegacyDirectL4() {
+		return t.Method + " (Legacy Direct L4)"
 	}
-	if !t.Reverse {
+	if catalog.IsL4(t.Method) || !t.Reverse {
 		return t.Method
 	}
 	if m, ok := catalog.LookupMethod(t.Method); ok && !m.Crypt() && m.Name != "wireguard" {
@@ -259,7 +256,7 @@ func tunnelChecksFor(storeDir string, t catalog.TunnelConfig) []Check {
 		out = append(out, Check{Group: g, Name: "State", Level: OK, Detail: fmt.Sprintf("service active, local engine reports %d session(s)", tunnel.L4Links(t.Name))})
 	case l4 && s.Service == "active":
 		out = append(out, Check{Group: g, Name: "State", Level: Fail, Detail: "service active, local engine reports no sessions",
-			Fix: "check that both servers use the same transport, port and token, and that the Iran port is open; Live Log shows the Kharej server's errors"})
+			Fix: "check the transport, port and token on both peers and the listening server’s firewall. See Live Log on the dialing server"})
 	case s.Up():
 		out = append(out, Check{Group: g, Name: "State", Level: OK, Detail: "running, interface up"})
 	case s.Service == "active":
@@ -306,12 +303,12 @@ func tunnelChecksFor(storeDir string, t catalog.TunnelConfig) []Check {
 		if ((t.Reverse || t.Carrier) && !m.Crypt() && m.Name != "wireguard") || m.L4() || t.Method == "faketcp" || m.StreamStealth() {
 			network = "tcp"
 		}
-		if t.Method == "udp" || t.Method == "udpmux" || t.Method == "game-kcp" {
-			network = "udp" // layer 4 over KCP
+		if t.Method == "udp" || t.Method == "udpmux" || t.Method == "game-kcp" || t.Method == catalog.MethodQUICDatagram {
+			network = "udp"
 		}
 		ports := strconv.Itoa(t.Port)
 		passive := tunnel.IsPassivePeer(t)
-		shouldListen := passive || (!t.Reverse && !t.DirectL4 && !t.Carrier && !m.StreamStealth())
+		shouldListen := passive || (!t.Reverse && !t.InterfaceLess() && !t.Carrier && !m.StreamStealth())
 		// pck and faketcp read their segments off the wire; no socket listens.
 		if shouldListen && t.Method != "pck" && t.Method != "faketcp" {
 			if listening(t.Port, network) {
@@ -320,9 +317,15 @@ func tunnelChecksFor(storeDir string, t catalog.TunnelConfig) []Check {
 				out = append(out, Check{Group: g, Name: "Tunnel port", Level: Fail, Detail: fmt.Sprintf("%d/%s not bound", t.Port, network), Fix: "Live Log — another program may hold the port"})
 			}
 		}
+		if t.Method == catalog.MethodAtlas {
+			network = "tcp+udp"
+			if s.AtlasPath == "tcp" {
+				out = append(out, Check{Group: g, Name: "Atlas", Level: Info, Detail: "TCP active, waiting for UDP path validation"})
+			}
+		}
 		if t.Role == "iran" && t.Reverse {
 			out = append(out, Check{Group: g, Name: "Firewall", Level: Info, Detail: fmt.Sprintf("kharej dials in: %s/%s must be open here", ports, network)})
-		} else if t.Role == "kharej" && (t.DirectL4 || t.Carrier || (m.StreamStealth() && !t.Reverse)) {
+		} else if t.Role == "kharej" && (t.LegacyDirectL4() || t.Carrier || (m.StreamStealth() && !t.Reverse)) {
 			out = append(out, Check{Group: g, Name: "Firewall", Level: Info, Detail: fmt.Sprintf("iran dials in: %s/%s must be open here", ports, network)})
 		}
 	}

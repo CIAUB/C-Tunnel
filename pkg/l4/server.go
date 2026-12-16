@@ -20,6 +20,7 @@ import (
 
 	"github.com/xtaci/smux"
 
+	"ctunnel/pkg/atlas"
 	"ctunnel/pkg/catalog"
 )
 
@@ -83,6 +84,7 @@ type Stats struct {
 	Up, Down atomic.Int64
 	Links    atomic.Int64
 	PeerIP   atomic.Value
+	atlas    atomic.Pointer[atlas.Session]
 }
 
 // SetPeerIP records the latest verified peer IP so ICMP status probes can
@@ -364,7 +366,7 @@ func (s *server) startForwardPort(ctx context.Context, f Forward, addCloser func
 		if err != nil {
 			return err
 		}
-		if s.cfg.Transport == "udpmux" {
+		if s.cfg.Transport == "udpmux" || s.cfg.Transport == catalog.MethodAtlas {
 			// Absorb bursts before dispatch to the per-flow queues.
 			_ = uc.SetReadBuffer(1 << 20)
 		}
@@ -488,6 +490,11 @@ func (s *server) admit(ctx context.Context, c net.Conn, ip string) {
 	}
 	s.pending.release(ip)
 	s.st.SetPeerIP(ip)
+	// A zero run ID is an authenticated status probe, not a new Atlas session.
+	if s.cfg.Transport == catalog.MethodAtlas && runID == [runIDLen]byte{} {
+		c.Close()
+		return
+	}
 	peerRun := s.adopt(ctx, runID)
 	if !Mux(s.cfg.Transport) {
 		if !s.pool.push(pooledConn{c: c, runID: runID, auth: auth, peerRun: peerRun, pingGen: s.pingGen.Load()}) {
@@ -498,8 +505,9 @@ func (s *server) admit(ctx context.Context, c net.Conn, ip string) {
 		s.signal()
 		return
 	}
-	sess, err := newCarrierMux(c, false, s.cfg.Profile)
+	sess, err := s.cfg.authenticatedMux(c, false, s.st)
 	if err != nil {
+		s.logErr("multiplexed session: %v", err)
 		c.Close()
 		return
 	}
@@ -699,7 +707,7 @@ func (s *server) stream(ctx context.Context, target streamTarget) (net.Conn, err
 			_ = c.SetDeadline(time.Time{})
 			if err == nil {
 				if target.kind == kindUDP {
-					return quicDatagramFlow(c, true)
+					return datagramFlow(c, true)
 				}
 				return s.cfg.frameMuxTCP(c, target.kind), nil
 			}
@@ -718,8 +726,8 @@ func (s *server) stream(ctx context.Context, target streamTarget) (net.Conn, err
 			}
 			continue
 		}
-		if retry == nil && s.cfg.Transport == catalog.MethodQUICDatagram {
-			// MAX_STREAMS can replenish credit without changing the link set.
+		if retry == nil && (s.cfg.Transport == catalog.MethodQUICDatagram || s.cfg.Transport == catalog.MethodAtlas) {
+			// Stream credit can replenish without changing the link set.
 			ticker := time.NewTicker(25 * time.Millisecond)
 			defer ticker.Stop()
 			retry = ticker.C
@@ -811,13 +819,17 @@ type udpFlow struct {
 }
 
 func (f *udpFlow) close() {
-	f.q.close()
+	if f.q != nil {
+		f.q.close()
+	}
 	_ = f.st.Close()
 }
 
 // abort releases an expired or canceled flow even when its carrier writer is blocked.
 func (f *udpFlow) abort() {
-	f.q.close()
+	if f.q != nil {
+		f.q.close()
+	}
 	abortCarrier(f.st)
 }
 
@@ -875,6 +887,29 @@ func (s *server) serveUDP(ctx context.Context, pc *net.UDPConn, target int) {
 			}
 		}
 	}()
+	receive := func(f *udpFlow, addr netip.AddrPort) {
+		st := f.st
+		s.carry(func() {
+			bp := dgramBufs.Get().(*[]byte)
+			defer dgramBufs.Put(bp)
+			rbuf := (*bp)[:65535]
+			for {
+				p, err := readDatagram(st, rbuf)
+				if err != nil {
+					break
+				}
+				f.last.Store(time.Now().UnixNano())
+				s.st.Up.Add(int64(len(p)))
+				_, _ = pc.WriteToUDPAddrPort(p, addr)
+			}
+			f.close()
+		})
+		mu.Lock()
+		if flows[addr] == f {
+			delete(flows, addr)
+		}
+		mu.Unlock()
+	}
 	buf := make([]byte, 65535)
 	for {
 		n, addr, err := pc.ReadFromUDPAddrPort(buf)
@@ -895,6 +930,42 @@ func (s *server) serveUDP(ctx context.Context, pc *net.UDPConn, target int) {
 					continue
 				}
 			}
+			if s.cfg.Transport == catalog.MethodAtlas {
+				// Opening an Atlas stream is local. Install it before dispatching
+				// the next packet so a cold flow does not lose its initial burst.
+				mu.Unlock()
+				if evicted != nil {
+					evicted.abort()
+				}
+				st, auth, _ := s.take()
+				if st == nil {
+					continue
+				}
+				_ = st.SetWriteDeadline(time.Now().Add(20 * time.Millisecond))
+				err := s.cfg.writeTarget(st, auth, streamTarget{kind: kindUDP, port: target})
+				_ = st.SetWriteDeadline(time.Time{})
+				if err != nil {
+					st.Close()
+					continue
+				}
+				stream := st.(*atlas.Stream)
+				if err := stream.SetDatagramMode(); err != nil {
+					stream.Close()
+					continue
+				}
+				f = &udpFlow{st: stream}
+				mu.Lock()
+				if flows == nil {
+					mu.Unlock()
+					stream.Close()
+					return
+				}
+				flows[addr] = f
+				mu.Unlock()
+				go receive(f, addr)
+				f.send(buf[:n], s.st)
+				continue
+			}
 			pending[addr] = true
 			first := append([]byte(nil), buf[:n]...)
 			go func() {
@@ -911,30 +982,11 @@ func (s *server) serveUDP(ctx context.Context, pc *net.UDPConn, target int) {
 					return
 				}
 				f := &udpFlow{st: st, q: newDatagramBatch(s.cfg.tuning().udpQueue)}
-				f.send(first)
+				f.send(first, s.st)
 				flows[addr] = f
 				mu.Unlock()
 				go f.runWriter(s.st)
-				s.carry(func() {
-					bp := dgramBufs.Get().(*[]byte)
-					defer dgramBufs.Put(bp)
-					rbuf := (*bp)[:65535]
-					for {
-						p, err := readDatagram(st, rbuf)
-						if err != nil {
-							break
-						}
-						f.last.Store(time.Now().UnixNano())
-						s.st.Up.Add(int64(len(p)))
-						_, _ = pc.WriteToUDPAddrPort(p, addr)
-					}
-					f.close()
-				})
-				mu.Lock()
-				if flows[addr] == f {
-					delete(flows, addr)
-				}
-				mu.Unlock()
+				receive(f, addr)
 			}()
 		}
 		mu.Unlock()
@@ -942,7 +994,7 @@ func (s *server) serveUDP(ctx context.Context, pc *net.UDPConn, target int) {
 			evicted.abort()
 		}
 		if f != nil {
-			f.send(buf[:n])
+			f.send(buf[:n], s.st)
 		}
 	}
 }
@@ -961,8 +1013,14 @@ func takeOldestFlow(flows map[netip.AddrPort]*udpFlow) *udpFlow {
 	return oldest
 }
 
-func (f *udpFlow) send(p []byte) {
+func (f *udpFlow) send(p []byte, stats *Stats) {
 	f.last.Store(time.Now().UnixNano())
+	if st, ok := f.st.(*atlas.Stream); ok {
+		if st.WriteDatagram(p) == nil {
+			stats.Down.Add(int64(len(p)))
+		}
+		return
+	}
 	f.q.push(p)
 }
 

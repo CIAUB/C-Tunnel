@@ -412,7 +412,7 @@ func (n *Notifier) Failover(tc catalog.TunnelConfig, backup bool, why string) {
 	if backup {
 		to, icon = tc.BackupMethod, n.em("switch")
 	}
-	n.send(tr(lang, "switched", icon, esc(tc.Name), esc(to), esc(whyIn(lang, why))), nil)
+	n.send(tr(lang, "switched", icon, esc(tc.Name), esc(activeMethodLabel(tc.Name, to)), esc(whyIn(lang, why))), nil)
 }
 
 func (n *Notifier) checkDaily(cfg Config, st *catalog.Store) {
@@ -591,10 +591,27 @@ func shortBytes(n uint64) string {
 }
 
 func (n *Notifier) method(tc catalog.TunnelConfig) string {
+	method := tc.Method
 	if tc.BackupMethod != "" && n.OnBackup(tc.Name) {
-		return tr(n.lang(), "backupOf", tc.BackupMethod, tc.Method)
+		method = tr(n.lang(), "backupOf", activeMethodLabel(tc.Name, tc.BackupMethod), tc.Method)
+	} else {
+		method = activeMethodLabel(tc.Name, method)
 	}
-	return tc.Method
+	if tc.LegacyDirectL4() {
+		method += " (Legacy Direct L4)"
+	}
+	return method
+}
+
+func activeMethodLabel(name, method string) string {
+	if method != catalog.MethodAtlas {
+		return method
+	}
+	path, switches := tunnel.AtlasTransportStatus(name)
+	if path == "" {
+		return method
+	}
+	return fmt.Sprintf("%s · %s (%d switches)", method, strings.ToUpper(path), switches)
 }
 
 func (n *Notifier) peerState(tc catalog.TunnelConfig) string {

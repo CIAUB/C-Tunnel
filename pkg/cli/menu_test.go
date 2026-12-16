@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"ctunnel/pkg/catalog"
+	"ctunnel/pkg/tunnel"
 )
 
 func TestMethodMenuListsEveryActiveMethodOnceAndHidesLegacy(t *testing.T) {
@@ -78,13 +79,60 @@ func TestChooseMethodForIPv6(t *testing.T) {
 		reverse       bool
 	}{
 		{"1\n1\n1\n1\n", "tcp", true},
-		{"1\n4\n2\n2\n", "6to4", true},
-		{"2\n4\n3\n", "ip6gre", false},
+		{"1\n4\n2\n", "ipip", true},
+		{"2\n3\n3\n", "wireguard", false},
 	} {
 		reader = bufio.NewReader(strings.NewReader(tc.input))
 		method, reverse, ok := chooseMethod(true)
 		if !ok || method.Name != tc.method || reverse != tc.reverse {
 			t.Errorf("chooseMethod(true) = (%q, %t, %t), want (%q, %t, true)", method.Name, reverse, ok, tc.method, tc.reverse)
+		}
+	}
+}
+
+func TestChooseAtlasInBothAddressFamilies(t *testing.T) {
+	originalReader := reader
+	t.Cleanup(func() { reader = originalReader })
+	for _, ipv6 := range []bool{false, true} {
+		reader = bufio.NewReader(strings.NewReader("1\n1\n5\n"))
+		method, reverse, ok := chooseMethod(ipv6)
+		if !ok || !reverse || method.Name != catalog.MethodAtlas {
+			t.Fatalf("chooseMethod(IPv6=%t) = %q, Reverse=%t, selected=%t", ipv6, method.Name, reverse, ok)
+		}
+	}
+}
+
+func TestRestoreArchiveAcceptsLegacyDirectL4(t *testing.T) {
+	raw := []byte(`{"panel_code":"saved","panel_port":8443,"tunnels":[{"name":"old","method":"tcp","role":"iran","direct_l4":true,"local_ip":"192.0.2.1","remote_ip":"192.0.2.2","index":1,"token":"00000000000000000000000000000000"}]}`)
+	data, legacy, err := restoreArchive(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if legacy == nil || legacy.PanelCode != "saved" || legacy.PanelPort != 8443 {
+		t.Fatalf("legacy panel settings missing: %+v", legacy)
+	}
+	backup, err := tunnel.ParseBackup(data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(backup.Tunnels) != 1 || !backup.Tunnels[0].LegacyDirectL4() {
+		t.Fatalf("archived tunnels: %+v", backup.Tunnels)
+	}
+	if label := methodLabel(backup.Tunnels[0]); label != "tcp (Legacy Direct L4)" {
+		t.Fatalf("method label: %q", label)
+	}
+}
+
+func TestRestoreArchiveRejectsInvalidLegacyState(t *testing.T) {
+	for _, raw := range []string{
+		`{}`,
+		`{"format":"ctunnel-backup/unknown","tunnels":[]}`,
+		`{"panel_code":"saved","tunnels":null}`,
+		`{"panel_code":"saved","tunnels":[]}{}`,
+		`{"panel_code":"saved","tunnels":[{"name":"bad","method":"unknown","role":"iran"}]}`,
+	} {
+		if _, _, err := restoreArchive([]byte(raw)); err == nil {
+			t.Errorf("accepted an invalid backup %s", raw)
 		}
 	}
 }

@@ -631,10 +631,14 @@ func TestLegacyMethodBlockedOnCreateAllowedOnManage(t *testing.T) {
 	}
 	t.Cleanup(func() { Run = orig })
 
-	// Creating a new legacy tunnel must fail.
-	wgNew := catalog.TunnelConfig{Role: "iran", Method: "wireguard", LocalIP: "198.51.100.1", RemoteIP: "203.0.113.5"}
-	if err := Create(st, &wgNew); err == nil {
-		t.Fatal("Create accepted legacy method wireguard")
+	// WireGuard is available again in Direct mode.
+	wgNew := iranTunnel("wireguard", "203.0.113.5")
+	if err := Create(st, &wgNew); err != nil {
+		t.Fatal(err)
+	}
+	retired := iranTunnel("xgre-ip", "203.0.113.6")
+	if err := Create(st, &retired); err == nil {
+		t.Fatal("created retired xgre-ip")
 	}
 	// Creating reverse frp+ on non-SupportsFRP (eoip, vxlan) must fail.
 	frpEoip := catalog.TunnelConfig{Role: "iran", Method: "eoip", Reverse: true, LocalIP: "198.51.100.1"}
@@ -648,14 +652,17 @@ func TestLegacyMethodBlockedOnCreateAllowedOnManage(t *testing.T) {
 	}
 	// Existing legacy tunnel in store remains fully manageable via Save & UpdateProfile.
 	existing := catalog.TunnelConfig{
-		Name: "oldwg", Role: "iran", Method: "wireguard", Index: 5,
+		Name: "oldgre", Role: "iran", Method: "xgre-ip", Index: 5,
 		LocalIP: "198.51.100.1", RemoteIP: "203.0.113.9", Port: 51825,
 		Token: catalog.GenerateToken(),
+	}
+	if err := st.Upsert(existing); err != nil {
+		t.Fatal(err)
 	}
 	if err := Save(st, &existing); err != nil {
 		t.Fatalf("Save rejected existing legacy tunnel: %v", err)
 	}
-	updated, err := UpdateProfile(st, "oldwg", "hyper")
+	updated, err := UpdateProfile(st, "oldgre", "hyper")
 	if err != nil || updated.Profile != catalog.ProfileHyper {
 		t.Fatalf("UpdateProfile on legacy tunnel failed: %+v %v", updated, err)
 	}
@@ -704,13 +711,13 @@ func TestImportL4AutoResolvesIndexAndDialOnlyPort(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// Two separate Iran servers both create L4 ws tunnels on index 1 & port 3081.
+	// Two separate Iran servers both create L4 wss tunnels on index 1 & port 3081.
 	ir1 := catalog.TunnelConfig{
-		Name: "ir-3081", Role: "iran", Method: "ws", Reverse: true, Index: 1, Port: 3081,
+		Name: "ir-3081", Role: "iran", Method: "wss", Reverse: true, Index: 1, Port: 3081,
 		LocalIP: "198.51.100.1", RemoteIP: "203.0.113.10", Token: catalog.GenerateToken(),
 	}
 	ir2 := catalog.TunnelConfig{
-		Name: "ir-3081", Role: "iran", Method: "ws", BackupMethod: "tcpmux", Reverse: true, Index: 1, Port: 3081,
+		Name: "ir-3081", Role: "iran", Method: "wss", BackupMethod: "tcpmux", Reverse: true, Index: 1, Port: 3081,
 		LocalIP: "198.51.100.2", RemoteIP: "203.0.113.10", Token: catalog.GenerateToken(),
 	}
 	link1, err := catalog.EncodeSetupLink(ir1)

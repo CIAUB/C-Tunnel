@@ -20,7 +20,6 @@ import (
 
 	"ctunnel/pkg/catalog"
 	"ctunnel/pkg/conntest"
-	"ctunnel/pkg/tunnel"
 	"ctunnel/pkg/version"
 )
 
@@ -185,7 +184,7 @@ func TestBestSelectionAndDeployAreMeasuredAndIdempotent(t *testing.T) {
 	runMethodTest = func(context.Context, conntest.Link, conntest.Progress) ([]conntest.Result, error) {
 		return []conntest.Result{
 			{Method: "gre", Mode: "DIRECT", Sent: conntest.Probes, Received: conntest.Probes, RTTms: 300, DownMbps: 300, UpMbps: 300},
-			{Method: "rev+dtls-1.3", Mode: "REVERSE", Sent: conntest.Probes, Received: conntest.Probes, RTTms: 5, DownMbps: 100, UpMbps: 100},
+			{Method: "rev+game-udp", Mode: "REVERSE", Sent: conntest.Probes, Received: conntest.Probes, RTTms: 5, DownMbps: 100, UpMbps: 100},
 			{Method: "frp+ipip", Mode: "REVERSE", Sent: conntest.Probes, Received: conntest.Probes - 1, DownMbps: 1000, UpMbps: 1000},
 		}, nil
 	}
@@ -195,7 +194,7 @@ func TestBestSelectionAndDeployAreMeasuredAndIdempotent(t *testing.T) {
 		t.Fatalf("test: %d %v", res.StatusCode, out)
 	}
 	best := out["best"].(map[string]any)
-	if best["method"] != "rev+dtls-1.3" {
+	if best["method"] != "rev+game-udp" {
 		t.Fatalf("wrong measured winner: %v", best)
 	}
 	id := out["test_id"].(string)
@@ -210,7 +209,7 @@ func TestBestSelectionAndDeployAreMeasuredAndIdempotent(t *testing.T) {
 		t.Fatalf("duplicate deployment: %+v %v", saved, err)
 	}
 	tc := saved.Tunnels[0]
-	if tc.Method != "game-dtls" || !tc.Reverse || tc.RemoteIP != "203.0.113.8" {
+	if tc.Method != "game-udp" || !tc.Reverse || tc.RemoteIP != "203.0.113.8" {
 		t.Fatalf("wrong generated config: %+v", tc)
 	}
 	count := 0
@@ -288,7 +287,7 @@ func TestSetPeerKharejAndIran(t *testing.T) {
 		t.Fatalf("create kh-a: %d %v", res.StatusCode, out)
 	}
 	res, out = c.do("POST", "/api/tunnels", map[string]any{
-		"name": "kh-b", "role": "kharej", "method": "udpmux", "reverse": true,
+		"name": "kh-b", "role": "kharej", "method": "udp", "reverse": true,
 		"local_ip": "203.0.113.10", "remote_ip": "198.51.100.1", "port": 3082, "token": token2,
 	})
 	if res.StatusCode != http.StatusOK {
@@ -381,7 +380,7 @@ func TestLinkTestJobStoresDirectAndReverse(t *testing.T) {
 	runMethodTest = func(context.Context, conntest.Link, conntest.Progress) ([]conntest.Result, error) {
 		return []conntest.Result{
 			{Method: "gre", Mode: "DIRECT", Family: "L3-Direct", Sent: conntest.Probes, Received: conntest.Probes, RTTms: 4, DownMbps: 200, UpMbps: 180},
-			{Method: "rev+dtls-1.3", Mode: "REVERSE", Family: "UDP-Crypt", Sent: conntest.Probes, Received: conntest.Probes, RTTms: 6, DownMbps: 120, UpMbps: 110},
+			{Method: "rev+game-udp", Mode: "REVERSE", Family: "Gaming", Sent: conntest.Probes, Received: conntest.Probes, RTTms: 6, DownMbps: 120, UpMbps: 110},
 		}, nil
 	}
 	runPathMTU = func(context.Context, conntest.Link) int { return 1500 }
@@ -433,7 +432,7 @@ func TestLinkTestJobWithoutDeploymentToken(t *testing.T) {
 	runMethodTest = func(context.Context, conntest.Link, conntest.Progress) ([]conntest.Result, error) {
 		return []conntest.Result{
 			{Method: "gre", Mode: "DIRECT", Family: "L3-Direct", Sent: conntest.Probes, Received: conntest.Probes, RTTms: 5, DownMbps: 100, UpMbps: 90},
-			{Method: "rev+quic-v1", Mode: "REVERSE", Family: "UDP-Crypt", Sent: conntest.Probes, Received: conntest.Probes, RTTms: 7, DownMbps: 80, UpMbps: 70},
+			{Method: "rev+quic-v1", Mode: "REVERSE", Family: "Gaming", Sent: conntest.Probes, Received: conntest.Probes, RTTms: 7, DownMbps: 80, UpMbps: 70},
 		}, nil
 	}
 	runPathMTU = func(context.Context, conntest.Link) int { return 0 }
@@ -647,10 +646,10 @@ func TestPanelLegacyBlockingProfileEditingAndStealthCreation(t *testing.T) {
 
 	// Creating a legacy method must be rejected.
 	res, _ := c.do("POST", "/api/tunnels", map[string]any{
-		"role": "iran", "method": "wireguard", "local_ip": "198.51.100.1", "remote_ip": "203.0.113.5",
+		"role": "iran", "method": "ip6gre", "local_ip": "198.51.100.1", "remote_ip": "203.0.113.5",
 	})
 	if res.StatusCode != http.StatusBadRequest {
-		t.Fatalf("POST legacy wireguard got %d, want 400", res.StatusCode)
+		t.Fatalf("POST legacy ip6gre got %d, want 400", res.StatusCode)
 	}
 	// Creating reverse frp+ on eoip must be rejected.
 	res, _ = c.do("POST", "/api/tunnels", map[string]any{
@@ -672,7 +671,7 @@ func TestPanelLegacyBlockingProfileEditingAndStealthCreation(t *testing.T) {
 		Name: "oldq", Role: "iran", Method: "quic-v1", Index: 9,
 		LocalIP: "198.51.100.1", RemoteIP: "203.0.113.9", Port: 24009, Token: catalog.GenerateToken(),
 	}
-	if err := tunnel.Save(st, &existing); err != nil {
+	if err := st.Upsert(existing); err != nil {
 		t.Fatal(err)
 	}
 	res, out = c.do("PUT", "/api/tunnels/oldq", map[string]any{

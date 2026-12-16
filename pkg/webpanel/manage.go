@@ -321,6 +321,7 @@ func (s *Server) handleRestore(w http.ResponseWriter, r *http.Request) {
 		"overwritten":     nonNil(res.Overwritten),
 		"skipped":         nonNil(res.Skipped),
 		"failed":          nonNil(res.Failed),
+		"warnings":        nonNil(res.Warnings),
 		"restored_rx":     res.RestoredRx,
 		"restored_tx":     res.RestoredTx,
 		"total_cum_rx":    res.TotalCumRx,

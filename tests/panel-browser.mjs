@@ -91,20 +91,35 @@ function hostRates() {
  const sample = (base, phase) => Math.round(base * (1 + .32 * Math.sin(tick * .52 + phase) + .18 * Math.cos(tick * 1.2 - phase)));
  return { rx_rate: sample(7864320, 0), tx_rate: sample(4194304, 2) };
 }
-const overview = () => ({ csrf_token: 'fixture-csrf', version: displayVersion, panel: config(), methods: [
- { Name: 'gre', Title: 'Kernel GRE', Family: 'L3-Direct', IPv6Underlay: false, SupportsIPv6Endpoint: true },
- { Name: 'dtls-1.3', Title: 'Encrypted UDP', Family: 'UDP-Crypt', IPv6Underlay: false },
- { Name: 'tcp', Title: 'TCP', Family: 'Reverse-L4', SupportsFRP: false, SupportsIPv6Endpoint: true },
- { Name: 'ip6gre', Title: 'IPv6 GRE', Family: 'L3-Direct', IPv6Underlay: true, SupportsIPv6Endpoint: true },
- { Name: '6to4', Title: '6to4', Family: 'L3-Direct', SupportsFRP: true },
- { Name: 'wss', Title: 'WSS', Family: 'Reverse-L4', SupportsFRP: false },
- { Name: 'quic-datagram', Title: 'QUIC DATAGRAM', Family: 'Reverse-L4', SupportsFRP: false },
- { Name: 'faketcp', Title: 'FakeTCP', Family: 'Stealth', SupportsFRP: false },
- { Name: 'game-fec', Title: 'Gaming FEC', Family: 'Gaming', Overhead: 65, SupportsFRP: false }
-], system: { hostname: 'edge-01', os: 'Ubuntu 24.04 LTS', ipv4: '198.51.100.10', ipv6: '', uptime_sec: 281520, cores: 8, cpu_pct: 18, mem_total: 8589934592, mem_used: 2147483648, disk_total: 85899345920, disk_used: 12884901888, swap_total: 0, swap_used: 0, ...hostRates(), rx_total: 120259084288, tx_total: 75161927680, load: [0.4, 0.5, 0.3] }, tunnels: state.tunnels, telemetry: telemetry(), total_traffic: { recorded_bytes: recordedTraffic() } });
+const methodFixtures = [
+ { Name: 'gre', Title: 'Kernel GRE', Family: 'L3-Direct', SupportsFRP: true },
+ { Name: 'ipip', Title: 'IPIP', Family: 'L3-Direct', SupportsFRP: true },
+ { Name: 'xgre', Title: 'xGRE', Family: 'L3-Direct', SupportsFRP: true },
+ { Name: 'wireguard', Title: 'WireGuard', Family: 'L3-Direct', ReverseAvailable: false },
+ { Name: 'eoip', Title: 'EoIP', Family: 'L2-Direct', ReverseAvailable: false },
+ { Name: 'vxlan', Title: 'VXLAN', Family: 'L2-Direct', ReverseAvailable: false },
+ { Name: 'stealth-tcp', Title: 'Stealth TCP', Family: 'Stealth' },
+ { Name: 'stealth-ws', Title: 'Stealth WebSocket', Family: 'Stealth' },
+ { Name: 'game-udp', Title: 'Gaming UDP', Family: 'Gaming' },
+ { Name: 'game-fec', Title: 'Gaming FEC', Family: 'Gaming', Overhead: 65 },
+ { Name: 'game-dup', Title: 'Gaming Dual-Send', Family: 'Gaming' },
+ ...['tcp', 'tcpmux', 'wss', 'wssmux', 'udp', 'quic-datagram', 'atlas'].map(Name => ({
+  Name, Title: Name.toUpperCase(), Family: 'Reverse-L4', DirectAvailable: false
+ })),
+ { Name: 'game-dtls', Title: 'Gaming DTLS', Family: 'Gaming', Legacy: true },
+ { Name: 'ip6gre', Title: 'IPv6 GRE', Family: 'L3-Direct', IPv6Underlay: true, Legacy: true },
+ { Name: '6to4', Title: '6to4', Family: 'L3-Direct', SupportsFRP: true, SupportsIPv6Endpoint: false, Legacy: true },
+ { Name: 'faketcp', Title: 'FakeTCP', Family: 'Stealth', SupportsIPv6Endpoint: false, Legacy: true },
+].map(method => ({
+ SupportsIPv6Endpoint: true,
+ DirectAvailable: !method.Legacy,
+ ReverseAvailable: !method.Legacy,
+ ...method,
+}));
+const overview = () => ({ csrf_token: 'fixture-csrf', version: displayVersion, panel: config(), methods: methodFixtures, system: { hostname: 'edge-01', os: 'Ubuntu 24.04 LTS', ipv4: '198.51.100.10', ipv6: '', uptime_sec: 281520, cores: 8, cpu_pct: 18, mem_total: 8589934592, mem_used: 2147483648, disk_total: 85899345920, disk_used: 12884901888, swap_total: 0, swap_used: 0, ...hostRates(), rx_total: 120259084288, tx_total: 75161927680, load: [0.4, 0.5, 0.3] }, tunnels: state.tunnels, telemetry: telemetry(), total_traffic: { recorded_bytes: recordedTraffic() } });
 const makeTunnel = payload => ({ ...payload, name: 't' + (state.nextID = (state.nextID || 0) + 1), method: payload.method || 'gre', role: payload.role || 'iran', remote_ip: payload.remote_ip || '203.0.113.8', tun_local4: '10.77.1.1', tun_remote4: '10.77.1.2', token: 'fixture-token', setup_link: 'ctunnel://fixture', ports: payload.ports || [], state: 'up', status: { service: 'active', link_up: true, rx_bytes: 1048576, tx_bytes: 524288 }, mikrotik: '' });
 const directResult = { method: 'gre', family: 'L3-Direct', mode: 'DIRECT', sent: 10, received: 10, rtt_ms: 4, jitter_ms: 1.2, down_mbps: 200, up_mbps: 180 };
-const reverseResult = { method: 'rev+dtls-1.3', family: 'UDP-Crypt', mode: 'REVERSE', sent: 10, received: 10, rtt_ms: 6, jitter_ms: 2, down_mbps: 120, up_mbps: 110 };
+const reverseResult = { method: 'rev+game-udp', family: 'Gaming', mode: 'REVERSE', sent: 10, received: 10, rtt_ms: 6, jitter_ms: 2, down_mbps: 120, up_mbps: 110 };
 const incompleteResult = { ...directResult, method: 'fixture-partial', error: 'download throughput failed', download_status: 'failed', upload_status: 'ok', down_mbps: 0, up_mbps: 80 };
 const echoResult = { ...directResult, method: 'fixture-echo', down_mbps: 0, up_mbps: 0 };
 const resultRows = [directResult, reverseResult, incompleteResult, echoResult];
@@ -113,6 +128,13 @@ const server = createServer(async (req, res) => {
  try {
   const prefix = state.path;
   const send = (status, data) => { res.writeHead(status, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(data)); };
+  // Chromium uses this fixture as a local HTTP proxy for panel.test. Serve
+  // only our own origin so navigation does not depend on host DNS.
+  if (req.url.startsWith('http://')) {
+   const url = new URL(req.url);
+   if (url.host !== 'panel.test:' + server.address().port) { send(404, {}); return; }
+   req.url = url.pathname + url.search;
+  }
   if (req.method === 'GET' && req.url === prefix + '/') {
    res.writeHead(200, { 'Content-Type': 'text/html', 'Content-Security-Policy': `default-src 'none'; script-src ${hash('script')}; style-src ${hash('style')}; connect-src 'self'; img-src 'self' data:; media-src 'self'; base-uri 'none'` }); res.end(html); return;
   }
@@ -182,7 +204,14 @@ const server = createServer(async (req, res) => {
   if (route === '/api/tunnels') {
    state.createCalls++; state.lastCreate = body;
    const tunnel = makeTunnel(body); state.tunnels.push(tunnel);
-   if (body.stream_tls && state.awaitPeer) {
+   if (body.method === 'atlas') {
+    Object.assign(tunnel.status, {
+     atlas_path: 'udp', atlas_switches: 1, atlas_buffer_bytes: 2 * 1048576,
+     atlas_buffer_limit: 64 * 1048576, atlas_buffer_peak: 3 * 1048576,
+     atlas_backpressure: 4, atlas_memory_limit: 512 * 1048576, atlas_udp_queued_bytes: 524288
+    });
+   }
+   if (body.stream_tls && state.awaitPeer && body.reverse && body.role === "kharej") {
     Object.assign(tunnel, { pending_peer_identity: true, state: 'inactive' });
     send(200, { ...tunnel, ok: false, error: 'import the listener setup link' }); return;
    }
@@ -229,16 +258,16 @@ const server = createServer(async (req, res) => {
   }
   if (route === '/api/linktest/server/start' && req.method === 'POST') {
    state.listener = true;
-   send(200, { active: true, link: 'ctunnel-test://fixture-link', host: '127.0.0.1', udp_port: 7712, tcp_port: 7711, raw_open: [4, 41, 47, 50, 97, 115], expires_at: new Date(Date.now() + 900000).toISOString(), rows: [] }); return;
+   send(200, { active: true, link: 'ctunnel-test://fixture-link', host: '127.0.0.1', udp_port: 7712, tcp_port: 7711, raw_open: [4, 47], expires_at: new Date(Date.now() + 900000).toISOString(), rows: [] }); return;
   }
   if (route === '/api/linktest/server' && req.method === 'GET') {
-   send(200, state.listener ? { active: true, link: 'ctunnel-test://fixture-link', host: '127.0.0.1', udp_port: 7712, tcp_port: 7711, raw_open: [4, 41, 47, 50, 97, 115], expires_at: new Date(Date.now() + 900000).toISOString(), rows: resultRows, report_text: 'FIXTURE VERDICT\\nDIRECT gre 200 Mbps' } : { active: false }); return;
+   send(200, state.listener ? { active: true, link: 'ctunnel-test://fixture-link', host: '127.0.0.1', udp_port: 7712, tcp_port: 7711, raw_open: [4, 47], expires_at: new Date(Date.now() + 900000).toISOString(), rows: resultRows, report_text: 'FIXTURE VERDICT\\nDIRECT gre 200 Mbps' } : { active: false }); return;
   }
   if (route === '/api/linktest/server/stop' && req.method === 'POST') { state.listener = false; send(200, { ok: true }); return; }
   if (route === '/api/linktest/jobs' && req.method === 'POST') { state.jobStarted = true; send(202, { test_id: 'fixture-job', status: 'running' }); return; }
   if (['/api/linktest/jobs/fixture-job', '/api/linktest/jobs/fixture-job/stream'].includes(route) && req.method === 'GET') {
    const result = {
-    test_id: 'fixture-job', status: 'done', rows: resultRows, text: 'DIRECT gre 200 Mbps\\nREVERSE rev+dtls-1.3 120 Mbps',
+    test_id: 'fixture-job', status: 'done', rows: resultRows, text: 'DIRECT gre 200 Mbps\\nREVERSE rev+game-udp 120 Mbps',
     best: directResult, best_settings: { method: 'gre', mode: 'DIRECT', path_mtu: 1500, tunnel_mtu: 1440, rtt_ms: 4, down_mbps: 200, up_mbps: 180 },
     deployments: { direct: { test_id: 'fixture-direct', best: directResult }, reverse: { test_id: 'fixture-reverse', best: reverseResult } }, error: ''
    };
@@ -253,7 +282,7 @@ const server = createServer(async (req, res) => {
   }
   if (route === '/api/deploy-best') {
    assert.ok(['fixture-direct', 'fixture-reverse'].includes(body.test_id)); state.deployCalls++;
-   const tunnel = makeTunnel({ method: body.test_id === 'fixture-reverse' ? 'dtls-1.3' : 'gre', reverse: body.test_id === 'fixture-reverse' }); state.tunnels.push(tunnel); send(200, { ...tunnel, ok: true }); return;
+   const tunnel = makeTunnel({ method: body.test_id === 'fixture-reverse' ? 'game-udp' : 'gre', reverse: body.test_id === 'fixture-reverse' }); state.tunnels.push(tunnel); send(200, { ...tunnel, ok: true }); return;
   }
   if (route === '/api/settings' && req.method === 'GET') { send(200, config()); return; }
   if (route === '/api/settings') {
@@ -298,7 +327,7 @@ if (preview) {
 }
 const { chromium } = require(process.env.PLAYWRIGHT_PATH || 'playwright');
 await mkdir('test-results', { recursive: true });
-const browser = await chromium.launch({ headless: true, executablePath: process.env.CHROMIUM_PATH || undefined, args: ['--host-resolver-rules=MAP panel.test 127.0.0.1', '--no-proxy-server'] });
+const browser = await chromium.launch({ headless: true, executablePath: process.env.CHROMIUM_PATH || undefined, args: [`--proxy-server=http://127.0.0.1:${port}`] });
 async function login(page, race = false) {
  await page.goto(`http://panel.test:${port}${state.path}/`);
  await page.getByLabel('Login code', { exact: true }).fill(fixtureCode);
@@ -319,18 +348,21 @@ if (process.argv.includes('--ipv6-frp-only')) {
   await page.getByRole('button', { name: 'New tunnel', exact: true }).click();
   await page.getByLabel('IP address family', { exact: true }).selectOption('6');
   const method = page.locator('#f-method option[value="6to4"]');
-  assert.equal(await method.isDisabled(), false, 'reverse 6to4 uses the IPv6-capable carrier');
+  assert.equal(await method.isDisabled(), true, 'retired 6to4 is unavailable in Reverse');
+  const gre = page.locator('#f-method option[value="gre"]');
+  assert.equal(await gre.isDisabled(), false, 'Reverse GRE supports IPv6 peers');
   await page.locator('[data-tmode="0"]').click();
   await page.locator('[data-prof="eco"]').click();
-  assert.equal(await method.isDisabled(), true, 'native 6to4 requires IPv4');
+  assert.equal(await method.isDisabled(), true, 'retired 6to4 is unavailable in Direct ECO');
   await page.locator('[data-prof="turbo"]').click();
-  assert.equal(await method.isDisabled(), false, 'direct TURBO 6to4 uses the IPv6-capable carrier');
+  assert.equal(await method.isDisabled(), true, 'retired 6to4 is unavailable in Direct TURBO');
+  assert.equal(await gre.isDisabled(), false, 'Direct TURBO GRE supports IPv6 peers');
  } finally {
   await browser.close();
   server.closeAllConnections();
   await new Promise(resolve => server.close(resolve));
  }
- console.log('IPv6 6to4 availability passed: reverse and TURBO enabled, native ECO disabled.');
+ console.log('IPv6 GRE availability passed. Retired 6to4 stayed unavailable.');
  process.exit(0);
 }
 if (process.argv.includes('--ipv6-only')) {
@@ -345,8 +377,8 @@ if (process.argv.includes('--ipv6-only')) {
   await page.locator('[data-tmode="0"]').click();
   await family.selectOption('6');
   assert.equal(await page.locator('#f-method option[value="faketcp"]').isDisabled(), true);
-  assert.equal(await page.locator('#f-method option[value="ip6gre"]').isDisabled(), false);
-  await page.locator('#f-method').selectOption('ip6gre');
+  assert.equal(await page.locator('#f-method option[value="ip6gre"]').isDisabled(), true);
+  await page.locator('#f-method').selectOption('xgre');
   await page.getByLabel('Kharej server IP', { exact: true }).fill('2001:db8::20');
   await page.locator('#dlg-new summary').click();
   await page.getByRole('button', { name: 'Local: 2001:db8::10', exact: true }).click();
@@ -359,7 +391,7 @@ if (process.argv.includes('--ipv6-only')) {
   await page.locator('#dlg-link .dfoot [data-close]').click();
   await page.getByRole('button', { name: 'Edit', exact: true }).click();
   assert.equal(await family.inputValue(), '6');
-  assert.equal(await page.locator('#f-method').inputValue(), 'ip6gre');
+  assert.equal(await page.locator('#f-method').inputValue(), 'xgre');
  } finally {
   await browser.close();
   server.closeAllConnections();
@@ -485,13 +517,17 @@ async function exerciseLoadingFeedback() {
  const origin = `http://panel.test:${port}${state.path}`;
  const hold = async (pattern, wait = 10000) => {
   let received;
-  const request = new Promise((resolve, reject) => {
-   const timeout = setTimeout(() => reject(new Error(`No request for ${pattern}`)), wait);
-   received = intercepted => { clearTimeout(timeout); resolve(intercepted); };
-  });
-  request.catch(() => {});
+  const request = new Promise(resolve => { received = resolve; });
   await page.route(pattern, received, { times: 1 });
-  return { request };
+  return {
+   get request() {
+    let timer;
+    const timeout = new Promise((_, reject) => {
+     timer = setTimeout(() => reject(new Error(`No request for ${pattern}`)), wait);
+    });
+    return Promise.race([request, timeout]).finally(() => clearTimeout(timer));
+   }
+  };
  };
  const busy = id => page.locator(`${id}[aria-busy="true"]`);
  try {
@@ -1365,9 +1401,11 @@ try {
  await page.getByRole('button', { name: 'Stop listener', exact: true }).click();
  await page.locator('#t-iran-status').waitFor({ state: 'hidden' });
  await page.getByRole('tab', { name: /Kharej/ }).click();
+ assert.deepEqual(await page.locator('[data-scope] b').allTextContents(), ['All Methods', 'Select Methods']);
  await page.locator('#t-link').fill('ctunnel-test://fixture');
  await page.getByRole('button', { name: 'Run connection test', exact: true }).click();
  await page.getByRole('button', { name: /^Deploy Best Direct \(/ }).waitFor();
+ await page.getByRole('button', { name: 'Deploy Best Reverse (rev+game-udp)', exact: true }).waitFor();
  const partial = page.locator('#t-job-progress tbody tr').filter({ hasText: 'fixture-partial' });
  assert.match(await partial.textContent(), /PARTIAL.*Failed.*80.0 M/);
  const echo = page.locator('#t-job-progress tbody tr').filter({ hasText: 'fixture-echo' });
@@ -1464,7 +1502,14 @@ try {
  assert.equal(await streamTLS.isVisible(), false); // Direct GRE with AUTO is raw.
  await streamPage.locator('[data-prof="turbo"]').click();
  assert.equal(await streamTLS.isVisible(), true);
- await streamPage.locator('.proto-card').filter({ has: streamPage.locator('code', { hasText: /^direct\+wss$/ }) }).click();
+ assert.equal(await streamPage.locator('#proto-grid .proto-card').count(), 11);
+ for (const name of ['tcp', 'wss', 'quic-datagram', 'atlas']) {
+  assert.equal(await streamPage.locator('#f-method option[value="' + name + '"]').isDisabled(), true);
+  assert.equal(await streamPage.locator('#f-backup option[value="' + name + '"]').isDisabled(), true);
+ }
+ await streamPage.locator('[data-tmode="1"]').click();
+ assert.equal(await streamPage.locator('#proto-grid .proto-card').count(), 15);
+ await streamPage.locator('.proto-card').filter({ has: streamPage.locator('code', { hasText: /^wss$/ }) }).click();
  assert.equal(await realClientIP.isChecked(), false);
  await realClientIP.check();
  await streamTLS.focus();
@@ -1477,12 +1522,17 @@ try {
  assert.match(await streamJitter.getAttribute('aria-describedby'), /stream-cost/);
  assert.match(await streamPage.locator('#stream-cost').textContent(), /loopback benchmark.*18–21 ms/);
  assert.equal(await streamPage.locator('#dlg-new').evaluate(e => e.scrollWidth <= e.clientWidth), true);
- await streamPage.getByLabel('Kharej server IP', { exact: true }).fill('203.0.113.8');
+ await streamPage.locator('#f-role').selectOption('kharej');
+ await streamPage.getByLabel('Iran server IP', { exact: true }).fill('203.0.113.8');
+ await streamPage.locator('#f-token').fill('fixture-token');
+ await streamPage.locator('#f-l4port').fill('3081');
  await streamPage.locator('#create-form [type=submit]').click();
  await streamPage.getByRole('heading', { name: 'Waiting for listener setup link' }).waitFor();
  assert.match(await streamPage.locator('#d-link-help').textContent(), /back here to verify its fingerprint/);
  assert.match(await streamPage.locator('#toast').textContent(), /Tunnel saved. Waiting/);
  assert.equal(state.lastCreate.stream_tls, true);
+ assert.equal(state.lastCreate.reverse, true);
+ assert.equal(Object.hasOwn(state.lastCreate, 'direct_l4'), false);
  assert.equal(state.lastCreate.send_real_client_ip, true);
  assert.equal(state.lastCreate.stream_edge, 'edge.example.com:443');
  assert.equal(state.lastCreate.stream_padding, 256);
@@ -1502,7 +1552,7 @@ try {
  await streamPage.locator('#dlg-new').waitFor({ state: 'visible' });
  assert.equal(await streamTLS.isChecked(), true);
  assert.equal(await streamEdge.inputValue(), 'edge.example.com:443');
- await streamPage.locator('.proto-card').filter({ has: streamPage.locator('code', { hasText: /^direct\+tcp$/ }) }).click();
+ await streamPage.locator('.proto-card').filter({ has: streamPage.locator('code', { hasText: /^tcp$/ }) }).click();
  assert.equal(await streamEdge.isVisible(), false);
  const chunkVariation = streamPage.getByLabel('Early TCP chunk variation (0–256)', { exact: true });
  assert.equal(await chunkVariation.inputValue(), '256');
@@ -1526,8 +1576,7 @@ try {
  assert.equal(Object.hasOwn(state.lastUpdate, 'stream_jitter_ms'), false);
  await streamPage.locator('#dlg-link .dfoot [data-close]').click();
  await streamPage.getByRole('button', { name: 'New tunnel', exact: true }).click();
- await streamPage.locator('[data-tmode="0"]').click();
- await streamPage.locator('.proto-card').filter({ has: streamPage.locator('code', { hasText: /^direct\+quic-datagram$/ }) }).click();
+ await streamPage.locator('.proto-card').filter({ has: streamPage.locator('code', { hasText: /^quic-datagram$/ }) }).click();
  const quicCongestion = streamPage.getByLabel('QUIC congestion control', { exact: true });
  const quicObfuscation = streamPage.getByLabel('QUIC packet obfuscation', { exact: true });
  assert.equal(await streamTLS.isVisible(), false);
@@ -1545,6 +1594,8 @@ try {
  await streamPage.locator('#create-form [type=submit]').click();
  await streamPage.locator('#dlg-link').waitFor({ state: 'visible' });
  assert.equal(state.lastCreate.method, 'quic-datagram');
+ assert.equal(state.lastCreate.reverse, true);
+ assert.equal(Object.hasOwn(state.lastCreate, 'direct_l4'), false);
  assert.equal(state.lastCreate.stream_tls, true);
  assert.equal(state.lastCreate.quic_congestion, 'bbr');
  assert.equal(state.lastCreate.quic_obfuscate, true);
@@ -1552,8 +1603,7 @@ try {
  assert.equal(Object.hasOwn(state.lastCreate, 'stream_padding'), false);
  await streamPage.locator('#dlg-link .dfoot [data-close]').click();
  await streamPage.getByRole('button', { name: 'New tunnel', exact: true }).click();
- await streamPage.locator('[data-tmode="0"]').click();
- await streamPage.locator('.proto-card').filter({ has: streamPage.locator('code', { hasText: /^game-fec$/ }) }).click();
+ await streamPage.locator('.proto-card').filter({ has: streamPage.locator('code', { hasText: /^rev\+game-fec$/ }) }).click();
  assert.equal(await fecMode.isVisible(), false);
  await streamPage.locator('#dlg-new summary').click();
  assert.equal(await realClientIP.isVisible(), true);
@@ -1562,20 +1612,38 @@ try {
  assert.equal(await fecMode.locator('option:checked').textContent(), 'Fixed (2+1)');
  await fecMode.selectOption('adaptive');
  assert.equal(await streamPage.getByLabel('MTU', { exact: true }).getAttribute('placeholder'), 'Auto (1411)');
- await streamPage.locator('.proto-card').filter({ has: streamPage.locator('code', { hasText: /^faketcp$/ }) }).click();
- assert.equal(await fecMode.isVisible(), false);
- const fakeHandshake = streamPage.getByLabel('FakeTCP handshake', { exact: true });
- const rstGuard = streamPage.getByLabel('FakeTCP RST guard', { exact: true });
- assert.equal(await fakeHandshake.isChecked(), false);
- assert.equal(await rstGuard.isChecked(), true);
- await fakeHandshake.check();
- await rstGuard.uncheck();
+ await streamPage.locator('[data-tmode="0"]').click();
+ assert.equal(await streamPage.locator('#f-noiface').isVisible(), false);
+ assert.equal(await streamPage.locator('#f-method option[value="faketcp"]').isDisabled(), true);
+ assert.equal(await streamPage.locator('#f-method option[value="game-dtls"]').isDisabled(), true);
  await streamPage.getByLabel('Kharej server IP', { exact: true }).fill('203.0.113.9');
  await streamPage.locator('#create-form [type=submit]').click();
  await streamPage.locator('#dlg-link').waitFor({ state: 'visible' });
- assert.equal(state.lastCreate.faketcp_handshake, true);
- assert.equal(state.lastCreate.faketcp_rst_guard, false);
- assert.equal(Object.hasOwn(state.lastCreate, 'fec_mode'), false);
+ assert.equal(state.lastCreate.method, 'game-fec');
+ assert.equal(state.lastCreate.reverse, false);
+ assert.equal(state.lastCreate.no_interface, false);
+ assert.equal(state.lastCreate.fec_mode, 'adaptive');
+ await streamPage.locator('#dlg-link .dfoot [data-close]').click();
+ await streamPage.getByRole('button', { name: 'New tunnel', exact: true }).click();
+ await streamPage.locator('#f-address-family').selectOption('6');
+ await streamPage.locator('.proto-card').filter({ has: streamPage.locator('code', { hasText: /^atlas$/ }) }).click();
+ assert.equal(await streamPage.locator('#f-l4port-l').textContent(), 'Tunnel port (TCP and UDP)');
+ assert.equal(await streamTLS.isVisible(), false);
+ assert.equal(await quicObfuscation.isVisible(), false);
+ await streamPage.getByLabel('Kharej server IP', { exact: true }).fill('2001:db8::20');
+ await streamPage.locator('#create-form [type=submit]').click();
+ await streamPage.locator('#dlg-link').waitFor({ state: 'visible' });
+ assert.equal(state.lastCreate.method, 'atlas');
+ assert.equal(state.lastCreate.address_family, '6');
+ assert.equal(state.lastCreate.reverse, true);
+ assert.equal(state.lastCreate.stream_tls, true);
+ assert.ok(['direct_l4', 'quic_congestion', 'quic_obfuscate', 'fec_mode', 'stream_padding'].every(key => !Object.hasOwn(state.lastCreate, key)));
+ await streamPage.locator('#dlg-link .dfoot [data-close]').click();
+ const atlasRuntime = streamPage.locator('.tun').filter({ hasText: 'Atlas UDP' });
+ await atlasRuntime.locator('.atlas-resources').waitFor();
+ assert.equal(await atlasRuntime.locator('.atlas-resources').textContent(),
+  'Atlas TCP buffer 2.0 MiB / 64.0 MiB · TCP peak 3.0 MiB · Backpressure 4 · UDP queued 512.0 KiB · Go memory target 512.0 MiB');
+ assert.ok(await atlasRuntime.evaluate(card => card.scrollWidth <= card.clientWidth));
  await streamPage.close();
  reset();
  const ui = watchPage(await browser.newPage({ viewport: { width: 1440, height: 900 } }));
@@ -1746,5 +1814,5 @@ try {
  console.log('Expected fixture HTTP responses:', [...expectedHTTP].map(([response, count]) => `${response} (${count})`).join(', '));
  console.log('PASS: English and Persian desktop/mobile command palette, keyboard shortcuts, bilingual search, focus, theme toggling, filter and search combinations, combined traffic curves and missing samples, system clipboard for single and grouped port rules, IP and setup links');
  console.log('PASS: keyboard section navigation, waiting-peer state, 3 themes, 7 accents, persisted appearance, modal focus return, update restart failure, proxy HTTP failure, management controls and 4 sections at 11 widths (320–1440), no unexpected console or page errors');
- console.log('PASS: legacy Secure cookie recovery, login/overview race, update dialog, telemetry chart, health check, validation, Create, Edit, live log, stop/start, filters, failed-start retry, Iran listener, Kharej live job, direct deployment, restore, settings, hash routing, desktop/mobile overflow, built-in proxy scope and credentials, protected-stream options, listener return link, QUIC settings, adaptive FEC, FakeTCP settings');
+ console.log('PASS: legacy Secure cookie recovery, login/overview race, update dialog, telemetry chart, health check, validation, Create, Edit, live log, stop/start, filters, failed-start retry, Iran listener, Kharej live job, direct deployment, restore, settings, hash routing, desktop/mobile overflow, built-in proxy scope and credentials, protected-stream options, listener return link, QUIC settings, adaptive FEC, and retired method filtering');
 } finally { await browser.close({ reason: 'Panel browser suite cleanup' }); server.closeAllConnections(); await new Promise(resolve => server.close(resolve)); }

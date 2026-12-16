@@ -119,7 +119,15 @@ func writeHeaderAuth(w io.Writer, auth *sessionAuth, target streamTarget) error 
 	copy(buf[3+sealNonceLen:sealHeaderSz], tag[:macLen])
 	copy(buf[sealHeaderSz:], block)
 	wire := buf[:sealHeaderSz+len(block)]
-	n, err := w.Write(wire)
+	// Atlas setup belongs to the reliable channel, even while the UDP
+	// congestion window is full or the receiver is opening a new flow.
+	var n int
+	var err error
+	if setup, ok := w.(interface{ WriteSetup([]byte) (int, error) }); ok {
+		n, err = setup.WriteSetup(wire)
+	} else {
+		n, err = w.Write(wire)
+	}
 	if err == nil && n != len(wire) {
 		return io.ErrShortWrite
 	}

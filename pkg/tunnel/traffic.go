@@ -266,3 +266,36 @@ func L4Links(name string) int {
 	n, _ := strconv.Atoi(strings.TrimSpace(string(b)))
 	return n
 }
+
+// ReadAtlasStatus reads only the engine snapshot, without probing or invoking systemd.
+func ReadAtlasStatus(name string) Status {
+	var s Status
+	s.readAtlasStatus(name)
+	return s
+}
+
+func AtlasTransportStatus(name string) (string, uint64) {
+	s := ReadAtlasStatus(name)
+	return s.AtlasPath, s.AtlasSwitches
+}
+
+func (s *Status) readAtlasStatus(name string) {
+	data, err := os.ReadFile(filepath.Join(L4Dir, Dev(name), "atlas"))
+	if err != nil {
+		return
+	}
+	f := strings.Fields(string(data))
+	if (len(f) != 2 && len(f) != 7 && len(f) != 8) || (f[0] != "tcp" && f[0] != "udp") {
+		return
+	}
+	var v [7]uint64
+	for i, n := range f[1:] {
+		v[i], err = strconv.ParseUint(n, 10, 64)
+		if err != nil {
+			return
+		}
+	}
+	s.AtlasPath, s.AtlasSwitches = f[0], v[0]
+	s.AtlasBufferBytes, s.AtlasBufferLimit, s.AtlasBufferPeak = v[1], v[2], v[3]
+	s.AtlasBackpressure, s.AtlasMemoryLimit, s.AtlasUDPQueuedBytes = v[4], v[5], v[6]
+}

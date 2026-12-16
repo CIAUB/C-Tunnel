@@ -29,6 +29,9 @@ func tryUpdateRealClientIP(st *catalog.Store, proposed *catalog.TunnelConfig) (h
 	if !ok || !old.InterfaceLess() {
 		return false, false, nil
 	}
+	if err := validateSelection(*proposed, old); err != nil {
+		return true, false, err
+	}
 	next := *proposed
 	var others []catalog.TunnelConfig
 	for _, tc := range st.Tunnels {

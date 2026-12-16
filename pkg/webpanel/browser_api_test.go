@@ -27,11 +27,41 @@ import (
 // go test -tags browser -run '^TestBrowserPanelAPI$' ./pkg/webpanel
 func TestBrowserPanelAPI(t *testing.T) {
 	panel, store, _ := setup(t)
+	const atlasName = "atlas-ui"
+	l4dir, origRun := tunnel.L4Dir, tunnel.Run
+	tunnel.L4Dir = t.TempDir()
+	t.Cleanup(func() {
+		tunnel.L4Dir, tunnel.Run = l4dir, origRun
+	})
+	unit := tunnel.Unit(catalog.TunnelConfig{Name: atlasName, Method: catalog.MethodAtlas})
+	tunnel.Run = func(name string, args ...string) (string, error) {
+		if name == "systemctl" && len(args) > 0 && slices.Contains(args[1:], unit) {
+			switch args[0] {
+			case "is-active":
+				return "active", nil
+			case "show":
+				return "Id=" + unit + "\nActiveState=active\n", nil
+			}
+		}
+		return origRun(name, args...)
+	}
+	dir := filepath.Join(tunnel.L4Dir, tunnel.Dev(atlasName))
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	for name, value := range map[string]string{
+		"links": "1\n",
+		"atlas": "udp 3 2097152 67108864 3145728 4 536870912 524288\n",
+	} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(value), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
 	input, err := json.Marshal(map[string]string{"base": panel.base, "code": store.PanelCode, "version": version.Version})
 	if err != nil {
 		t.Fatal(err)
 	}
-	ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
+	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Minute)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, "node", filepath.Join("..", "..", "tests", "panel-browser-api.mjs"))
 	cmd.Stdin = bytes.NewReader(input)

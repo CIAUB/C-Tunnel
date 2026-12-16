@@ -46,6 +46,17 @@ flowchart LR
 | `cmd/ctunnel-engine` | userspace data plane: TUN ⇄ UDP (UDP-Crypt), TUN ⇄ pck (faketcp), TUN ⇄ ICMP echo (icmp), TAP ⇄ raw IP (EoIP, EtherIP), and the layer-4 tunnels |
 | `scripts/ctunnel-kernel.sh` | builds and removes interfaces, MSS clamp, port forwards, IPsec |
 
+## Tunnel selections
+
+| Direction | Methods available for new tunnels |
+|---|---|
+| Direct, with a tunnel interface | `ipip`, `gre`, `xgre`, `wireguard`, `eoip`, `vxlan`, `stealth-tcp`, `stealth-ws`, `game-udp`, `game-fec`, `game-dup` |
+| Reverse | `ipip`, `gre`, `xgre`, `stealth-tcp`, `stealth-ws`, `game-udp`, `game-fec`, `game-dup`, `tcp`, `tcpmux`, `wss`, `wssmux`, `udp`, `quic-datagram` |
+
+Retired methods keep their catalog IDs for saved configurations and backup restore.
+Existing Legacy Direct L4 tunnels retain their connection direction when restored.
+The restore result warns when it restores one of these tunnels.
+
 ## One iran, many kharej
 
 `tunnel.Normalize` gives each tunnel on a server a unique index `N`, and from it the

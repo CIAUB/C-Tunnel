@@ -43,6 +43,7 @@ type BackupFile struct {
 
 // RestoreResult summarizes what RestoreBackup did.
 type RestoreResult struct {
+	Warnings       []string `json:"warnings,omitempty"`
 	Created        []string `json:"created"`
 	Overwritten    []string `json:"overwritten,omitempty"`
 	Skipped        []string `json:"skipped"`
@@ -135,7 +136,7 @@ func RestoreBackup(storeDir string, data []byte, overwrite bool) (RestoreResult,
 			continue
 		}
 		method, _ := catalog.LookupMethod(tc.Method)
-		if !tc.StreamTLS && method.Name != catalog.MethodQUICDatagram {
+		if !tc.StreamTLS && !method.RequiresPinnedTLS() {
 			continue
 		}
 		// Older backups can omit Reverse. Save derives it from DirectL4.
@@ -183,6 +184,9 @@ func RestoreBackup(storeDir string, data []byte, overwrite bool) (RestoreResult,
 				continue
 			}
 			res.Created = append(res.Created, tc.Name)
+		}
+		if tc.LegacyDirectL4() {
+			res.Warnings = append(res.Warnings, tc.Name+": Legacy Direct L4 restored. Iran still dials Kharej. Create a separate Reverse tunnel on both peers to migrate.")
 		}
 		// Restore persistent traffic counters before starting the tunnel so the
 		// live counter starts adding on top of the restored historical total.
