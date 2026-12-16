@@ -267,7 +267,7 @@ func BestSettings(rows []Result, pathMTU int) Best {
 	b := Best{PathMTU: pathMTU, Mode: "DIRECT"}
 	var direct []Result
 	for _, r := range rows {
-		if !validResult(r) || UnpairedReason(r.Method) != "" {
+		if !validResult(r) {
 			continue
 		}
 		if modeTag(r) == "DIRECT" {

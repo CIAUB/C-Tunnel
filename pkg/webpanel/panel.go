@@ -26,7 +26,6 @@ import (
 	"time"
 
 	"ctunnel/pkg/catalog"
-	"ctunnel/pkg/conntest"
 	"ctunnel/pkg/notify"
 	"ctunnel/pkg/sysinfo"
 	"ctunnel/pkg/tunnel"
@@ -617,7 +616,7 @@ func (s *Server) handleOverview(w http.ResponseWriter, r *http.Request) {
 			DirectAvailable:         method.Available(false),
 			ReverseAvailable:        method.Available(true),
 			PinnedTLSRequired:       method.RequiresPinnedTLS(),
-			StandaloneTestAvailable: !method.Legacy && !method.IPv6Underlay && conntest.UnpairedReason(method.Name) == "",
+			StandaloneTestAvailable: !method.Legacy && !method.IPv6Underlay,
 		})
 	}
 	writeJSON(w, http.StatusOK, map[string]any{

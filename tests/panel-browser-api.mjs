@@ -60,8 +60,9 @@ try {
   const atlas = overview.methods.find(m => m.Name === 'atlas');
   assert.equal(atlas.ID, 53);
   assert.equal(atlas.PinnedTLSRequired, true);
-  assert.equal(atlas.StandaloneTestAvailable, false);
-  assert.equal(overview.methods.filter(m => m.StandaloneTestAvailable).length, 16);
+  assert.equal(atlas.StandaloneTestAvailable, true);
+  assert.equal(overview.methods.find(m => m.Name === 'quic-datagram').StandaloneTestAvailable, true);
+  assert.equal(overview.methods.filter(m => m.StandaloneTestAvailable).length, 18);
   for (const width of [360, 768, 1440]) {
     const ui = await context.newPage();
     await ui.setViewportSize({ width, height: 900 });
@@ -104,7 +105,7 @@ try {
     await ui.locator('#t-mode-kharej').click();
     assert.deepEqual(await ui.locator('[data-scope] b').allTextContents(), ['All Methods', 'Select Methods']);
     await ui.locator('[data-scope="custom"]').click();
-    assert.equal(await ui.locator('#t-picker-grid input').count(), 16);
+    assert.equal(await ui.locator('#t-picker-grid input').count(), 18);
     await ui.locator('[data-scope="all"]').click();
     assert.equal(await ui.locator('#t-picker-box').isVisible(), false);
     assert.ok(await ui.evaluate(() => document.documentElement.scrollWidth <= innerWidth));

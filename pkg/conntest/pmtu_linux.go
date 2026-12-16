@@ -8,7 +8,7 @@ import (
 	"time"
 )
 
-// PathMTU finds the largest IPv4 packet that reaches the responder and comes back
+// PathMTU finds the largest IP packet that reaches the responder and comes back
 // without fragmentation, by sending UDP probes with the Don't Fragment bit set.
 // It returns 0 if nothing came back.
 func PathMTU(ctx context.Context, l Link) int {
@@ -16,20 +16,25 @@ func PathMTU(ctx context.Context, l Link) int {
 	if err != nil || len(token) != tokenLen {
 		return 0
 	}
-	c, err := net.ListenUDP("udp4", nil)
+	family := network("udp", l.Host)
+	overhead, level, option := 28, syscall.IPPROTO_IP, syscall.IP_MTU_DISCOVER
+	if family == "udp6" {
+		overhead, level, option = 48, syscall.IPPROTO_IPV6, syscall.IPV6_MTU_DISCOVER
+	}
+	c, err := net.ListenUDP(family, nil)
 	if err != nil {
 		return 0
 	}
 	defer c.Close()
 	if rc, err := c.SyscallConn(); err == nil {
 		_ = rc.Control(func(fd uintptr) {
-			_ = syscall.SetsockoptInt(int(fd), syscall.IPPROTO_IP, syscall.IP_MTU_DISCOVER, syscall.IP_PMTUDISC_PROBE)
+			_ = syscall.SetsockoptInt(int(fd), level, option, syscall.IP_PMTUDISC_PROBE)
 		})
 	}
 	dst := &net.UDPAddr{IP: net.ParseIP(l.Host), Port: l.UDPPort}
 	buf := make([]byte, 2048)
 	try := func(mtu int) bool {
-		pkt := make([]byte, mtu-28) // IPv4 + UDP headers
+		pkt := make([]byte, mtu-overhead) // IP + UDP headers
 		copy(pkt[len(pkt)-tokenLen:], token)
 		for attempt := 0; attempt < 3; attempt++ {
 			if _, err := c.WriteToUDP(pkt, dst); err != nil {

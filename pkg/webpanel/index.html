@@ -185,7 +185,7 @@ button.chip{cursor:pointer}
 #t-segments{display:inline-flex;flex-wrap:nowrap;gap:2px;max-width:100%;padding:3px;border:1px solid var(--ln);border-radius:12px;background:var(--sunk)}
 #t-segments button{min-height:32px;padding:0 clamp(5px,1.3vw,14px);border:1px solid transparent;border-radius:8px}
 #t-segments button[aria-pressed=true]{background:var(--s1);color:var(--tx);border-color:var(--ln2);box-shadow:0 1px 2px var(--edge-shadow)}
-#t-extra-filter{width:auto;max-width:100%;min-height:38px;border-radius:11px;background-color:var(--s2);font-size:12px}
+#t-extra-filter,#t-sort{width:auto;max-width:100%;min-height:38px;border-radius:11px;background-color:var(--s2);font-size:12px}
 #t-search{max-width:280px;min-height:38px;margin-inline-start:auto;border-radius:999px}
 .tunnels{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,360px),1fr));gap:16px}
 .empty{grid-column:1/-1;padding:56px 24px;text-align:center;color:var(--mu);border:1px dashed var(--ln2);border-radius:var(--r-lg);background:var(--s1)}
@@ -875,7 +875,7 @@ dialog{overscroll-behavior:contain;scroll-padding-block:12px 80px}
 #t-toolbar{padding:10px;border:1px solid var(--ln);border-radius:var(--r-lg)}
 #t-toolbar #t-segments{flex-wrap:wrap}
 #t-toolbar #t-search{flex:1 1 190px;min-inline-size:0;border-radius:10px}
-#t-toolbar #t-extra-filter,#t-toolbar #t-search{min-block-size:42px}
+#t-toolbar #t-extra-filter,#t-toolbar #t-sort,#t-toolbar #t-search{min-block-size:42px}
 #view-tunnels .tun{box-shadow:var(--view-edge)}
 #view-tunnels .tun:focus-within{box-shadow:0 0 0 3px color-mix(in srgb,var(--focus) 14%,transparent)}
 #view-tunnels .tun .inner{padding:var(--view-space)}
@@ -899,11 +899,11 @@ dialog{overscroll-behavior:contain;scroll-padding-block:12px 80px}
     flex:1 1 auto;gap:6px;min-block-size:44px;padding-inline:8px;font-size:12px;text-align:center;
   }
   #view-tunnels .vhead .acts svg{inline-size:14px;block-size:14px}
-  #t-toolbar #t-extra-filter{flex:1 1 auto}
+  #t-toolbar #t-extra-filter,#t-toolbar #t-sort{flex:1 1 auto}
 }
 @media(pointer:coarse){
   .testcard>.seg button,#t-toolbar #t-segments button,
-  #t-toolbar #t-extra-filter,#t-toolbar #t-search{min-block-size:44px}
+  #t-toolbar #t-extra-filter,#t-toolbar #t-sort,#t-toolbar #t-search{min-block-size:44px}
 }
 /* Preserve the real view geometry while data comes in. */
 #app[aria-busy=true] :is(#h-host,#h-ver,.m-head b,.m-head small,.m-sub,.fact .v,#t-count,#m-version,#m-peer-tun),
@@ -1119,7 +1119,7 @@ button.ov-message:hover{text-decoration:underline;text-underline-offset:3px}
       <div id="test-error" class="form-error" role="alert" tabindex="-1" hidden></div>
       <section id="t-iran-panel" role="tabpanel" aria-labelledby="t-mode-iran" data-first-load aria-busy="true">
         <p class="hint">The link is valid for 15 minutes; the listener closes itself so nothing stays open.</p>
-        <div><label for="t-host">This server public IPv4 (optional)</label><input id="t-host" dir="ltr" class="mono" placeholder="Auto-detect"></div>
+        <div><label for="t-host">Public IPv4 or IPv6 (optional)</label><input id="t-host" dir="ltr" class="mono" placeholder="Auto-detect"></div>
         <div class="test-actions">
           <button id="t-start" class="btn primary" type="button">Start listener</button>
           <button id="t-stop" class="btn" type="button" disabled>Stop listener</button>
@@ -1166,7 +1166,7 @@ button.ov-message:hover{text-decoration:underline;text-underline-offset:3px}
         </div>
         <div class="grid2">
           <div><label for="t-role">Create endpoint as</label><select id="t-role"><option value="kharej">Kharej — use matching Iran configuration</option><option value="iran">Iran — create first endpoint</option></select></div>
-          <div><label for="t-local">This server IPv4</label><input id="t-local" dir="ltr" class="mono" placeholder="Auto-detect"><div class="ip-choices" id="t-ips"></div></div>
+          <div><label for="t-local">This server IPv4 or IPv6</label><input id="t-local" dir="ltr" class="mono" placeholder="Auto-detect"><div class="ip-choices" id="t-ips"></div></div>
         </div>
         <div class="grid2">
           <div><label for="t-secret">Tunnel secret</label><input id="t-secret" type="password" autocomplete="new-password" placeholder="Required only to deploy on Kharej"></div>
@@ -1303,6 +1303,11 @@ button.ov-message:hover{text-decoration:underline;text-underline-offset:3px}
         <option value="reverse" data-fa="معکوس">Reverse</option>
         <option value="gaming" data-fa="بازی">Gaming</option>
         <option value="quota" data-fa="سهمیه">Quota</option>
+      </select>
+      <select id="t-sort" aria-label="Sort tunnels">
+        <option value="port" data-fa="پورت صعودی">Port · Low to high</option>
+        <option value="high" data-fa="بیشترین ترافیک زنده">Live traffic · Highest</option>
+        <option value="low" data-fa="کمترین ترافیک زنده">Live traffic · Lowest</option>
       </select>
       <input id="t-search" type="search" placeholder="Search name, method, IP or port" aria-label="Search tunnels" autocomplete="off">
     </div>
@@ -1815,6 +1820,7 @@ if (persianLabels) {
   search.lang = "fa";
   search.placeholder = "جست‌وجوی نام، روش، IP یا پورت";
   search.setAttribute("aria-label", "جست‌وجوی تونل‌ها");
+  $("t-sort").setAttribute("aria-label", "ترتیب تونل‌ها");
   $("t-toolbar").dir = "rtl";
   $("t-toolbar").lang = "fa";
   $("t-extra-filter").setAttribute("aria-label", "فیلترهای بیشتر تونل");
@@ -2839,7 +2845,20 @@ function searchText(value) {
     .replace(/[۰-۹]/g, digit => String(digit.charCodeAt(0) - 0x6f0))
     .replace(/[٠-٩]/g, digit => String(digit.charCodeAt(0) - 0x660));
 }
+function tunnelPort(t) {
+  if (Number(t.port) > 0) return Number(t.port);
+  return (t.ports || []).reduce((lowest, entry) => {
+    const port = parseInt(entry, 10);
+    return port > 0 ? Math.min(lowest, port) : lowest;
+  }, Infinity);
+}
+function liveTunnelRate(t) {
+  const s = telemetry?.tunnels?.[t.name];
+  if (!s || s.rate_valid === false || !hasMeasurement(s.rx_mbps) || !hasMeasurement(s.tx_mbps)) return null;
+  return s.rx_mbps + s.tx_mbps;
+}
 function filteredTunnels() {
+  const order = $("t-sort").value;
   const words = searchText(tunnelQuery).trim().split(/\s+/).filter(Boolean);
   return allTunnels.filter(t => {
     if (tunnelFilter === "iran" && t.role !== "iran") return false;
@@ -2855,6 +2874,15 @@ function filteredTunnels() {
     const text = searchText([t.name, t.remote_ip, t.local_ip, t.tun_local4, t.tun_remote4, t.method,
       t.status?.active_method, t.family, t.role, t.port, (t.ports || []).join(" ")].join(" "));
     return words.every(word => text.includes(word));
+  }).sort((a, b) => {
+    if (order !== "port") {
+      const x = liveTunnelRate(a), y = liveTunnelRate(b);
+      // No measurement is different from an idle tunnel.
+      if (x === null && y !== null) return 1;
+      if (y === null && x !== null) return -1;
+      if (x !== y) return order === "high" ? y - x : x - y;
+    }
+    return tunnelPort(a) - tunnelPort(b) || a.name.localeCompare(b.name, "en", {numeric:true});
   });
 }
 $("t-extra-filter").onchange = e => setTunnelFilter(e.target.value || "all");
@@ -3505,7 +3533,7 @@ function requiresPinnedTLS(method) {
   return method?.PinnedTLSRequired ?? ["quic-datagram", "atlas"].includes(method?.Name);
 }
 function testableMethods() {
-  return methods.filter(m => m.StandaloneTestAvailable ?? (!m.Legacy && !m.IPv6Underlay && !requiresPinnedTLS(m)));
+  return methods.filter(m => m.StandaloneTestAvailable ?? (!m.Legacy && !m.IPv6Underlay));
 }
 function supportsFRP(m) {
   if (!m) return false;
@@ -5556,6 +5584,7 @@ $("t-deploy-direct").onclick = () => deployBest("direct");
 $("t-deploy-reverse").onclick = () => deployBest("reverse");
 
 document.querySelectorAll("[data-filter]").forEach(b => { b.onclick = () => setTunnelFilter(b.dataset.filter); });
+$("t-sort").addEventListener("change", renderTunnels);
 $("t-search").addEventListener("input", () => { tunnelQuery = $("t-search").value; renderTunnels(); });
 
 /* ---------- sponsor space ---------- */
@@ -5802,9 +5831,8 @@ function renderHostIPs() {
   for (const [boxId, inputId] of [["f-ips", "f-local"], ["t-ips", "t-local"]]) {
     const box = $(boxId); if (!box) continue;
     box.replaceChildren();
-    const choices = boxId === "f-ips" && $("f-address-family").value === "6"
-      ? (hostIPs.local6 || []).map(ip => ["Local", ip, "An IPv6 address on this server"])
-      : options;
+    const ipv6 = (hostIPs.local6 || []).map(ip => ["Local", ip, "An IPv6 address on this server"]);
+    const choices = boxId === "t-ips" ? options.concat(ipv6) : $("f-address-family").value === "6" ? ipv6 : options;
     for (const [label, ip, hint] of choices) {
       const b = document.createElement("button"); b.type = "button"; b.className = "btn";
       b.textContent = label + ": " + ip; b.title = hint;

@@ -250,7 +250,7 @@ func TestFRPFailureRemainsVisibleAndAggregateIsNotRecommended(t *testing.T) {
 
 func TestInvalidLinkAndNetworkResultsRejected(t *testing.T) {
 	base := Link{Host: "127.0.0.1", UDPPort: 7712, TCPPort: 7711, TokenHex: NewToken()}
-	for _, modify := range []func(*Link){func(l *Link) { l.UDPPort = 0 }, func(l *Link) { l.TCPPort = 65536 }, func(l *Link) { l.TokenHex = "bad" }, func(l *Link) { l.Host = "224.0.0.1" }, func(l *Link) { l.Host = "::1" }} {
+	for _, modify := range []func(*Link){func(l *Link) { l.UDPPort = 0 }, func(l *Link) { l.TCPPort = 65536 }, func(l *Link) { l.TokenHex = "bad" }, func(l *Link) { l.Host = "224.0.0.1" }, func(l *Link) { l.Host = "ff02::1" }} {
 		l := base
 		modify(&l)
 		if _, err := DecodeLink(EncodeLink(l)); err == nil {
@@ -264,7 +264,7 @@ func TestInvalidLinkAndNetworkResultsRejected(t *testing.T) {
 	for _, bad := range []Result{
 		{Method: "gre", Family: "Reverse-L4"},
 		{Method: "gre", Phase: "invalid"},
-		{Method: "quic-datagram", Mode: "REVERSE", Sent: Probes, Received: Probes, DownMbps: 5, UpMbps: 5},
+		{Method: "quic-datagram", Mode: "DIRECT", Sent: Probes, Received: Probes, DownMbps: 5, UpMbps: 5},
 	} {
 		if validResult(bad) {
 			t.Errorf("accepted invalid result %+v", bad)
@@ -413,25 +413,37 @@ func TestIncompleteThroughputDoesNotPassOrWin(t *testing.T) {
 	}
 }
 
-func TestPinnedMethodsUnpairedSkipMatchesExplicitRejection(t *testing.T) {
-	rows, _, _ := newRows(probes(), func(int) bool { return true })
-	for _, method := range []string{catalog.MethodQUICDatagram, catalog.MethodAtlas} {
-		err := CheckOnly([]string{method})
-		if err == nil {
-			t.Fatalf("unpaired method accepted: %s", method)
-		}
-		var matched int
-		for _, row := range rows {
-			if stripMethodPrefix(row.Method) == method {
-				matched++
-				if row.Mode != "REVERSE" || row.Skipped != err.Error() || row.Phase != "" {
-					t.Errorf("row %+v, expected %q", row, err)
+func TestPinnedConnTest(t *testing.T) {
+	for _, host := range []string{"127.0.0.1", "::1"} {
+		t.Run(host, func(t *testing.T) {
+			ctx, cancel := context.WithTimeout(t.Context(), 90*time.Second)
+			defer cancel()
+			r, err := ServeHost(ctx, host, 0, NewToken())
+			if err != nil {
+				t.Fatal(err)
+			}
+			r.SetL4Port(FreeL4Port())
+			link, err := DecodeLink(EncodeLink(r.TestLink(host, 7711)))
+			if err != nil || link.Pin == "" || link.PairKey == "" {
+				t.Fatal("missing pin or key", err)
+			}
+			invalid := link
+			invalid.Pin = "bad"
+			if _, err := DecodeLink(EncodeLink(invalid)); err == nil {
+				t.Fatal("accepted invalid pin")
+			}
+			methods := []string{catalog.MethodQUICDatagram, catalog.MethodAtlas}
+			rows, err := RunOnly(ctx, link, nil, methods)
+			if err != nil || len(rows) != 2 {
+				t.Fatalf("rows=%+v err=%v", rows, err)
+			}
+			for i, row := range rows {
+				t.Logf("%s rx=%d down=%.2f up=%.2f", row.Method, row.Received, row.DownMbps, row.UpMbps)
+				if row.Method != methods[i] || row.Mode != "REVERSE" || row.Status() != "ok" || row.DownMbps <= 0 || row.UpMbps <= 0 || !row.Valid() {
+					t.Errorf("bad result %+v", row)
 				}
 			}
-		}
-		if matched != 1 {
-			t.Errorf("got %d %s rows", matched, method)
-		}
+		})
 	}
 }
 
@@ -450,7 +462,7 @@ func TestRetiredMethodsAndWrongDirectionsNeverWin(t *testing.T) {
 			t.Errorf("recommended %+v", best)
 		}
 	}
-	for _, name := range []string{"pck", "ws", "wsmux", "udpmux", "game-kcp", "quic-datagram", "atlas", "direct+tcp", "29"} {
+	for _, name := range []string{"pck", "ws", "wsmux", "udpmux", "game-kcp", "direct+tcp", "29"} {
 		if validL4(name) {
 			t.Errorf("accepted layer 4 request for %s", name)
 		}

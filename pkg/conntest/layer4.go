@@ -1,6 +1,7 @@
 package conntest
 
 import (
+	"bytes"
 	"context"
 	"crypto/rand"
 	"crypto/sha256"
@@ -106,15 +107,17 @@ func unpackL4V2(v uint64) (state, phase, received int, rttMs, jitterMs, down, up
 }
 
 type l4Responder struct {
-	mu       sync.Mutex
-	cancel   context.CancelFunc
-	done     chan struct{}
-	stats    *l4.Stats
-	fwd      int
-	result   uint64
-	resultV2 uint64
-	started  map[uint32]bool
-	idle     *time.Timer
+	datagrams bool
+	ctx       context.Context
+	mu        sync.Mutex
+	cancel    context.CancelFunc
+	done      chan struct{}
+	stats     *l4.Stats
+	fwd       int
+	result    uint64
+	resultV2  uint64
+	started   map[uint32]bool
+	idle      *time.Timer
 
 	startNonce  uint32
 	startResult uint64
@@ -158,13 +161,13 @@ func (r *Responder) controlL4(cmd byte, arg uint16, nonce uint32, body []byte, r
 		if t.started == nil {
 			t.started = map[uint32]bool{}
 		}
-		if t.stats == nil || t.started[nonce] || len(t.started) > 64 {
+		if t.stats == nil || t.fwd == 0 || t.started[nonce] || len(t.started) > 64 {
 			return 0
 		}
 		t.started[nonce] = true
 		t.result = packL4(l4Running, 0, 0, 0, 0, 0)
 		t.resultV2 = packL4V2(l4Running, l4PhaseEcho, 0, 0, 0, 0, 0)
-		go r.measureL4(t.stats, t.fwd)
+		go r.measureL4(t.ctx, t.stats, t.fwd, t.datagrams)
 		return 0
 	case ctlL4Read:
 		t.mu.Lock()
@@ -178,22 +181,30 @@ func (r *Responder) controlL4(cmd byte, arg uint16, nonce uint32, body []byte, r
 	return 0
 }
 
-func validRemoteIPv4(s string) bool {
+// ValidHost accepts a unicast IPv4 or IPv6 literal usable without a zone.
+func ValidHost(s string) bool {
 	ip := net.ParseIP(s)
-	return ip != nil && ip.To4() != nil && !ip.IsUnspecified() && !ip.IsMulticast() && !ip.Equal(net.IPv4bcast)
+	return ip != nil && !ip.IsLinkLocalUnicast() && !ip.IsUnspecified() && !ip.IsMulticast() && !ip.Equal(net.IPv4bcast)
 }
 
 func (r *Responder) startL4(transport string, target int) error {
 	if !validL4(transport) || r.l4Port.Load() <= 0 || target < 1 || target > 65535 {
 		return errors.New("bad layer-4 request")
 	}
-	return r.launchL4(l4.Config{
+	cfg := l4.Config{
 		Role:      "iran",
 		Transport: transport,
 		Port:      int(r.l4Port.Load()),
 		Token:     l4Token(r.token),
 		Profile:   catalog.ProfileTurbo,
-	}, target)
+	}
+	if m, _ := catalog.LookupMethod(transport); m.RequiresPinnedTLS() {
+		if r.identity == "" || r.pairKey == "" {
+			return errors.New("missing test listener identity")
+		}
+		cfg.StreamIdentityPath, cfg.Token = r.identity, r.pairKey
+	}
+	return r.launchL4(cfg, target)
 }
 
 // This command has a fixed carrier and can only dial the control peer.
@@ -204,7 +215,7 @@ func (r *Responder) startStealthWS(remoteIP string, body []byte, target int) err
 	} else if len(body) != 0 {
 		return errors.New("bad stealth-ws payload")
 	}
-	if !validRemoteIPv4(remoteIP) || cfg.Port < 1 || cfg.Port > 65535 || target < 1 || target > 65535 {
+	if !ValidHost(remoteIP) || cfg.Port < 1 || cfg.Port > 65535 || target < 1 || target > 65535 {
 		return errors.New("bad stealth-ws request")
 	}
 	return r.launchL4(cfg, target)
@@ -217,7 +228,7 @@ func (r *Responder) launchL4(cfg l4.Config, target int) error {
 		return err
 	}
 	cfg.Forwards = []l4.Forward{{Listen: fwd, Target: target}}
-	ctx, cancel := context.WithCancel(context.Background())
+	ctx, cancel := context.WithCancel(r.ctx)
 	st := &l4.Stats{}
 	ready := make(chan struct{})
 	cfg.OnReady = func() { close(ready) }
@@ -240,6 +251,7 @@ func (r *Responder) launchL4(cfg l4.Config, target int) error {
 	}
 	t := &r.l4
 	t.mu.Lock()
+	t.ctx, t.datagrams = ctx, cfg.StreamIdentityPath != ""
 	t.cancel, t.done, t.stats, t.fwd, t.result, t.resultV2 = cancel, done, st, fwd, 0, 0
 	t.idle = time.AfterFunc(l4Idle, r.stopL4)
 	t.mu.Unlock()
@@ -247,15 +259,16 @@ func (r *Responder) launchL4(cfg l4.Config, target int) error {
 }
 
 func (r *Responder) startCarrierDirect(remoteIP string, remotePort int, prefix []byte) error {
-	if !validRemoteIPv4(remoteIP) || remotePort < 1 || remotePort > 65535 || len(prefix) == 0 || len(prefix) > 64 {
+	if !ValidHost(remoteIP) || remotePort < 1 || remotePort > 65535 || len(prefix) == 0 || len(prefix) > 64 {
 		return errors.New("bad direct carrier request")
 	}
 	r.stopL4()
-	ctx, cancel := context.WithCancel(context.Background())
+	ctx, cancel := context.WithCancel(r.ctx)
 	st := &l4.Stats{}
 	done := make(chan struct{})
 	t := &r.l4
 	t.mu.Lock()
+	t.ctx, t.datagrams = ctx, false
 	t.cancel, t.done, t.stats, t.fwd = cancel, done, st, 0
 	t.result = packL4(l4Running, 0, 0, 0, 0, 0)
 	t.resultV2 = packL4V2(l4Running, l4PhaseEcho, 0, 0, 0, 0, 0)
@@ -333,7 +346,7 @@ func (r *Responder) stopL4() {
 	}
 }
 
-func (r *Responder) measureL4(st *l4.Stats, fwd int) {
+func (r *Responder) measureL4(parent context.Context, st *l4.Stats, fwd int, datagrams bool) {
 	deadline := time.Now().Add(4 * time.Second)
 	for st.Links.Load() == 0 && time.Now().Before(deadline) {
 		time.Sleep(40 * time.Millisecond)
@@ -342,13 +355,19 @@ func (r *Responder) measureL4(st *l4.Stats, fwd int) {
 		r.setL4Result(st, l4Failed, l4PhaseEcho, 0, 0, 0, 0, 0)
 		return
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), l4Measure)
+	ctx, cancel := context.WithTimeout(parent, l4Measure)
 	defer cancel()
 	addr := net.JoinHostPort("127.0.0.1", strconv.Itoa(fwd))
-	rtts, _ := speedtest.EchoRTTsLive(addr, Probes, func(_ int, cur []float64) {
+	progress := func(_ int, cur []float64) {
 		curRTT, curJit := stats(cur)
 		r.setL4Result(st, l4Running, l4PhaseEcho, len(cur), curRTT, curJit, 0, 0)
-	})
+	}
+	var rtts []float64
+	if datagrams {
+		rtts = datagramRTTs(ctx, addr, progress)
+	} else {
+		rtts, _ = speedtest.EchoRTTsLive(addr, Probes, progress)
+	}
 	received := len(rtts)
 	rtt, jitter := stats(rtts)
 	var down, up float64
@@ -385,7 +404,7 @@ func (r *Responder) measureL4(st *l4.Stats, fwd int) {
 
 func validL4(transport string) bool {
 	m, ok := catalog.LookupMethod(transport)
-	return ok && !m.Legacy && transport == m.Name && m.L4() && UnpairedReason(m.Name) == ""
+	return ok && !m.Legacy && transport == m.Name && m.L4()
 }
 
 func (r *Responder) SetL4Port(port int) { r.l4Port.Store(int32(port)) }
@@ -400,7 +419,8 @@ func FreeL4Port() int {
 	return DefaultL4Port
 }
 
-func Ports() (udp, tcp, l4 int) {
+func Ports() (udp, tcp, l4 int) { return PortsFor("127.0.0.1") }
+func PortsFor(host string) (udp, tcp, l4 int) {
 	taken := map[int]bool{}
 	pick := func(def int, nets ...string) int {
 		for p := def; p < def+500 && p <= 65535; p++ {
@@ -409,7 +429,7 @@ func Ports() (udp, tcp, l4 int) {
 			}
 			ok := true
 			for _, n := range nets {
-				ok = ok && portFree(n, p)
+				ok = ok && portFree(network(n, host), p)
 			}
 			if ok {
 				taken[p] = true
@@ -418,15 +438,15 @@ func Ports() (udp, tcp, l4 int) {
 		}
 		return def
 	}
-	udp = pick(DefaultUDPPort, "udp4")
-	tcp = pick(speedtest.DefaultSpeedPort, "tcp4")
-	l4 = pick(DefaultL4Port, "tcp4", "udp4")
+	udp = pick(DefaultUDPPort, "udp")
+	tcp = pick(speedtest.DefaultSpeedPort, "tcp")
+	l4 = pick(DefaultL4Port, "tcp", "udp")
 	return udp, tcp, l4
 }
 
 func portFree(network string, port int) bool {
 	addr := ":" + strconv.Itoa(port)
-	if network == "udp4" {
+	if network == "udp4" || network == "udp6" {
 		c, err := net.ListenPacket(network, addr)
 		if err != nil {
 			return false
@@ -502,6 +522,22 @@ func (s *session) measureL4Live(ctx context.Context, l Link, method string, onLi
 		Role: "kharej", Transport: transport, Port: l.L4Port, RemoteIP: l.Host,
 		Token: l4Token(s.token), Profile: catalog.ProfileTurbo,
 		Forwards: []l4.Forward{{Listen: target, Target: target}},
+	}
+	if m.RequiresPinnedTLS() {
+		if l.Pin == "" || l.PairKey == "" {
+			cancel()
+			row.Skipped = "missing test listener identity"
+			return row
+		}
+		cfg.StreamPin, cfg.Token = l.Pin, l.PairKey
+		echo, err := net.ListenUDP("udp4", &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1), Port: target})
+		if err != nil {
+			cancel()
+			row.Error = "cannot bind local datagram echo"
+			return row
+		}
+		defer echo.Close()
+		go serveDatagramEcho(echo)
 	}
 	startKharej := func() {
 		khStarted = true
@@ -631,7 +667,7 @@ func (s *session) pollL4Result(ctx context.Context, row Result, cerr <-chan erro
 func (s *session) measureCarrierDirectLive(ctx context.Context, method string, onLive func(phase string, sent, recv int, rtt, jit, rx, tx float64)) (Result, bool) {
 	spec, _ := catalog.LookupMethod(stripMethodPrefix(method))
 	row := Result{Method: method, Family: string(spec.Family), Mode: "DIRECT", Sent: Probes}
-	ln, err := net.Listen("tcp4", ":0")
+	ln, err := net.Listen(network("tcp", s.host.String()), ":0")
 	if err != nil {
 		row.Error = "no local port for direct carrier server"
 		return row, true
@@ -659,4 +695,51 @@ func (s *session) measureCarrierDirectLive(ctx context.Context, method string, o
 		}
 	})
 	return res, true
+}
+
+// Only the ephemeral backend uses loopback. The datagrams travel through
+// the real paired transport between hosts, alongside the TCP speed streams.
+func serveDatagramEcho(c *net.UDPConn) {
+	var b [33]byte
+	for {
+		n, from, err := c.ReadFromUDP(b[:])
+		if err != nil {
+			return
+		}
+		if n == 32 && from.IP.IsLoopback() {
+			_, _ = c.WriteToUDP(b[:n], from)
+		}
+	}
+}
+
+func datagramRTTs(ctx context.Context, addr string, progress func(int, []float64)) []float64 {
+	c, err := net.Dial("udp", addr)
+	if err != nil {
+		return nil
+	}
+	defer c.Close()
+	var msg [32]byte
+	var reply [33]byte
+	var samples []float64
+	for i := 0; i < Probes && ctx.Err() == nil; i++ {
+		if _, err = rand.Read(msg[:]); err != nil {
+			return samples
+		}
+		start := time.Now()
+		_ = c.SetDeadline(start.Add(1500 * time.Millisecond))
+		if _, err = c.Write(msg[:]); err == nil {
+			for {
+				n, err := c.Read(reply[:])
+				if err != nil {
+					break
+				}
+				if bytes.Equal(reply[:n], msg[:]) {
+					samples = append(samples, float64(time.Since(start).Microseconds())/1000)
+					break
+				}
+			}
+		}
+		progress(i+1, samples)
+	}
+	return samples
 }

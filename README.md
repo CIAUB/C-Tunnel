@@ -54,7 +54,7 @@ Existing **Legacy Direct L4** tunnels keep their direction and remain manageable
 3. For pinned stream encryption, start at the listener when possible and import its link on the dialer. A dialer created first needs the listener’s return link. Check that the listener fingerprint comes from the intended peer.
 4. Run `sudo ctunnel status` and send traffic through an actual forwarded port.
 
-To compare transports, start **Connection Test** on Iran and paste its test link on Kharej. Choose **All Methods** or **Select Methods**. The standalone test covers 16 methods over IPv4. Atlas and QUIC DATAGRAM require paired tunnels with pinned listeners.
+To compare transports, start **Connection Test** on Iran and paste its test link on Kharej. Choose **All Methods** or **Select Methods**. All 18 methods support IPv4 and IPv6 tests. Generate a fresh link for each address family and keep it private. Atlas and QUIC DATAGRAM use a temporary pinned listener, UDP echo for latency and loss, and TCP streams for throughput. Raw IP probes need raw socket privileges.
 
 For a TCP measurement through a paired Atlas tunnel, use a private Iran-side test forward such as `17711=7711` with **Send Real Client IP** off. On Kharej run `ctunnel speedtest-server -listen 127.0.0.1 -port 7711`, then on Iran run `ctunnel linktest -port 17711 127.0.0.1`.
 

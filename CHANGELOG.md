@@ -5,7 +5,9 @@
 ### Changed
 
 - New tunnels use 18 active methods, with 11 in Direct and 15 in Reverse. Direct requires an interface. Native port forwarding and optional zero-interface transports are Reverse-only. Existing Legacy Direct L4 configurations retain their direction and backup restoration reports a warning.
-- Connection Test offers All Methods and Select Methods across 16 standalone methods. Atlas and QUIC DATAGRAM require a paired tunnel with a pinned listener. The WebSocket carrier is measured independently for Stealth WS. Probe numbers stay stable across catalog changes and recommendations use eligible measured methods.
+- Connection Test offers All Methods and Select Methods across all 18 active methods over IPv4 and IPv6. Fresh test links pair Atlas and QUIC DATAGRAM with a temporary pinned listener for datagram echo and bidirectional throughput tests. The WebSocket carrier is measured independently for Stealth WS. Probe numbers stay stable across catalog changes and recommendations use eligible measured methods.
+
+- The web panel sorts tunnels by ascending port by default. Live traffic sorting uses the combined receive and transmit rates, with missing samples last.
 
 ### Added
 

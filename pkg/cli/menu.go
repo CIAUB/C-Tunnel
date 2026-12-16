@@ -11,9 +11,11 @@ import (
 	"net/http"
 	"os"
 	"os/exec"
+	"os/signal"
 	"regexp"
 	"strconv"
 	"strings"
+	"syscall"
 	"time"
 
 	"ctunnel/pkg/catalog"
@@ -971,22 +973,20 @@ func ConnectionTestScreen() {
 func connTestIran() {
 	Header()
 	Title("Connection Test — Iran")
-	host := Ask("This server's public IP", publicIP(false))
-	udpPort, tcpPort, l4Port := conntest.Ports()
-	link := conntest.Link{Host: host, UDPPort: udpPort, TCPPort: tcpPort, TokenHex: conntest.NewToken(), L4Port: l4Port}
+	host := Ask("This server's public IPv4 or IPv6", publicIP(false))
+	udpPort, tcpPort, l4Port := conntest.PortsFor(host)
 
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Minute)
 	defer cancel()
-	r, err := conntest.Serve(ctx, link.UDPPort, link.TokenHex)
-	if err == nil {
-		r.SetL4Port(link.L4Port)
-	}
+	r, err := conntest.ServeHost(ctx, host, udpPort, conntest.NewToken())
 	if err != nil {
 		Err(err.Error())
 		Pause()
 		return
 	}
-	_, stop, err := speedtest.StartServer(fmt.Sprintf(":%d", link.TCPPort))
+	r.SetL4Port(l4Port)
+	link := r.TestLink(host, tcpPort)
+	_, stop, err := speedtest.StartServer(conntest.BindAddress(host, link.TCPPort))
 	if err != nil {
 		Err(err.Error())
 		Pause()
@@ -1078,7 +1078,7 @@ func selectTestMethods() ([]string, bool) {
 	selected := map[string]bool{}
 	var all []catalog.MethodSpec
 	for _, m := range catalog.Methods {
-		if !m.Legacy && !m.IPv6Underlay && conntest.UnpairedReason(m.Name) == "" {
+		if !m.Legacy && !m.IPv6Underlay {
 			all = append(all, m)
 		}
 	}
@@ -1191,7 +1191,7 @@ func selectTestMethods() ([]string, bool) {
 				selected[name] = !selected[name]
 				continue
 			}
-			if m, ok := catalog.LookupMethod(tok); ok && !m.Legacy && !m.IPv6Underlay && conntest.UnpairedReason(m.Name) == "" {
+			if m, ok := catalog.LookupMethod(tok); ok && !m.Legacy && !m.IPv6Underlay {
 				selected[m.Name] = !selected[m.Name]
 			}
 		}
@@ -1588,22 +1588,28 @@ func ConnTestServer(host string) {
 	if host == "" {
 		host = detectIP("udp4", "8.8.8.8:80")
 	}
-	udpPort, tcpPort, l4Port := conntest.Ports()
-	link := conntest.Link{Host: host, UDPPort: udpPort, TCPPort: tcpPort, TokenHex: conntest.NewToken(), L4Port: l4Port}
-	r, err := conntest.Serve(context.Background(), link.UDPPort, link.TokenHex)
+	udpPort, tcpPort, l4Port := conntest.PortsFor(host)
+	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer cancel()
+	r, err := conntest.ServeHost(ctx, host, udpPort, conntest.NewToken())
 	if err != nil {
 		Err(err.Error())
 		os.Exit(1)
 	}
-	r.SetL4Port(link.L4Port)
-	if _, _, err := speedtest.StartServer(fmt.Sprintf(":%d", link.TCPPort)); err != nil {
+	r.SetL4Port(l4Port)
+	link := r.TestLink(host, tcpPort)
+	_, stop, err := speedtest.StartServer(conntest.BindAddress(host, link.TCPPort))
+	if err != nil {
+		cancel()
+		<-r.Done()
 		Err(err.Error())
 		os.Exit(1)
 	}
 	fmt.Printf("responder ready: UDP %d, TCP %d, layer 4 TCP+UDP %d, IP protocols %v\n", link.UDPPort, link.TCPPort, link.L4Port, r.RawOpen)
 	fmt.Printf("on the kharej server run:\n  sudo ctunnel conntest '%s'\n\n", conntest.EncodeLink(link))
 	attachResponderUI(r, host)
-	select {}
+	<-r.Done()
+	stop()
 }
 
 // SplitMethods reads a comma- or space-separated list of method names.

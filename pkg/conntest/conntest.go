@@ -19,6 +19,7 @@ import (
 	"io"
 	"math"
 	"net"
+	"os"
 	"runtime"
 	"sort"
 	"strconv"
@@ -31,6 +32,7 @@ import (
 	"ctunnel/pkg/dpi"
 	"ctunnel/pkg/eoip"
 	"ctunnel/pkg/speedtest"
+	"ctunnel/pkg/streamtls"
 )
 
 const (
@@ -53,6 +55,9 @@ type Link struct {
 	UDPPort  int    `json:"u"`
 	TCPPort  int    `json:"t"`
 	TokenHex string `json:"k"`
+	// PairKey is only shared in the test link, never in UDP control packets.
+	Pin     string `json:"p,omitempty"`
+	PairKey string `json:"a,omitempty"`
 	// L4Port is where the Iran server runs the layer-4 test tunnels (TCP and
 	// UDP); 0 from a server that has none, whose layer-4 rows are skipped.
 	L4Port int `json:"l,omitempty"`
@@ -80,10 +85,15 @@ func DecodeLink(s string) (Link, error) {
 }
 
 func validateLink(l Link) error {
-	ip := net.ParseIP(l.Host)
+	if l.Pin != "" || l.PairKey != "" {
+		key, err := hex.DecodeString(l.PairKey)
+		if err != nil || len(key) != 32 || !streamtls.ValidPin(l.Pin) || l.L4Port == 0 {
+			return errors.New("invalid test listener identity")
+		}
+	}
 	token, err := hex.DecodeString(l.TokenHex)
-	if ip == nil || ip.To4() == nil || ip.IsUnspecified() || ip.IsMulticast() || ip.Equal(net.IPv4bcast) || l.UDPPort < 1 || l.UDPPort > 65535 || l.TCPPort < 1 || l.TCPPort > 65535 || l.L4Port < 0 || l.L4Port > 65535 || err != nil || len(token) != tokenLen {
-		return errors.New("invalid IPv4 test endpoint, port or token")
+	if !ValidHost(l.Host) || l.UDPPort < 1 || l.UDPPort > 65535 || l.TCPPort < 1 || l.TCPPort > 65535 || l.L4Port < 0 || l.L4Port > 65535 || err != nil || len(token) != tokenLen {
+		return errors.New("invalid test endpoint, port or token")
 	}
 	return nil
 }
@@ -134,11 +144,14 @@ type Report struct {
 // Responder echoes probes that carry the token, counts uploads and streams downloads.
 // Stop it by cancelling ctx.
 type Responder struct {
-	UDPAddr  string
-	RawOpen  []int // protocols with a working raw socket
-	RawError error
-	l4Port   atomic.Int32 // see SetL4Port
-	l4       l4Responder
+	UDPAddr                string
+	RawOpen                []int // protocols with a working raw socket
+	RawError               error
+	identity, pin, pairKey string
+	ctx                    context.Context
+	stopped                chan struct{}
+	l4Port                 atomic.Int32 // see SetL4Port
+	l4                     l4Responder
 
 	token      []byte
 	ps         []probe
@@ -272,9 +285,6 @@ func newRows(ps []probe, usable func(i int) bool) (rows []Result, dir, rev []int
 		}
 		if m.L4() {
 			reverse := Result{Method: m.Name, Family: string(m.Family), Mode: "REVERSE", Phase: "wait"}
-			if reason := UnpairedReason(m.Name); reason != "" {
-				reverse.Skipped, reverse.Phase = reason, ""
-			}
 			rows = append(rows, reverse)
 		}
 	}
@@ -323,21 +333,44 @@ func (r *Responder) notifyLocked() {
 }
 
 func Serve(ctx context.Context, udpPort int, tokenHex string) (*Responder, error) {
+	return ServeHost(ctx, "127.0.0.1", udpPort, tokenHex)
+}
+
+// ServeHost binds the control and packet probes to the advertised IP family.
+func ServeHost(ctx context.Context, host string, udpPort int, tokenHex string) (*Responder, error) {
+	if !ValidHost(host) {
+		return nil, errors.New("invalid test host")
+	}
 	token, err := hex.DecodeString(tokenHex)
 	if err != nil || len(token) != tokenLen {
 		return nil, errors.New("bad token")
 	}
-	uc, err := net.ListenUDP("udp4", &net.UDPAddr{Port: udpPort})
+	uc, err := net.ListenUDP(network("udp", host), &net.UDPAddr{Port: udpPort})
 	if err != nil {
 		return nil, fmt.Errorf("listen udp :%d: %w", udpPort, err)
 	}
 	_ = uc.SetReadBuffer(8 << 20)
 	_ = uc.SetWriteBuffer(8 << 20)
-	r := &Responder{UDPAddr: uc.LocalAddr().String(), token: token, ps: probes(), udp: uc,
+	r := &Responder{ctx: ctx, stopped: make(chan struct{}), UDPAddr: uc.LocalAddr().String(), token: token, ps: probes(), udp: uc,
 		raw: map[int]net.PacketConn{}, counts: map[int]int64{}, nonces: map[uint32]bool{}, chunks: map[uint32][][]byte{}}
+	// Only the public pin and a separate session key cross the test link.
+	// The UDP control token is sent in cleartext and cannot authenticate TLS.
+	dir, err := os.MkdirTemp("", "ctunnel-test-*")
+	if err != nil {
+		uc.Close()
+		return nil, err
+	}
+	r.identity = streamtls.IdentityPath(dir)
+	r.pin, err = streamtls.EnsureIdentity(r.identity)
+	if err != nil {
+		uc.Close()
+		os.RemoveAll(dir)
+		return nil, err
+	}
+	r.pairKey = catalog.GenerateToken()
 	conns := []net.PacketConn{uc}
 	for _, p := range RawProtocols {
-		pc, err := net.ListenPacket(fmt.Sprintf("ip4:%d", p), "0.0.0.0")
+		pc, err := listenRaw(host, p)
 		if err != nil {
 			r.RawError = err
 			continue
@@ -374,6 +407,9 @@ func Serve(ctx context.Context, udpPort int, tokenHex string) (*Responder, error
 		for _, c := range conns {
 			_ = c.Close()
 		}
+		r.stopL4()
+		os.RemoveAll(dir)
+		close(r.stopped)
 	}()
 	return r, nil
 }
@@ -796,9 +832,6 @@ func validResult(r Result) bool {
 	if (r.Mode != "" && r.Mode != mode) || (r.Family != "" && r.Family != string(m.Family)) {
 		return false
 	}
-	if UnpairedReason(base) != "" && r.Skipped == "" {
-		return false
-	}
 	switch r.Phase {
 	case "", "wait", "echo", "speed-queued", "download", "upload", "speed":
 	default:
@@ -1105,14 +1138,6 @@ func Run(ctx context.Context, l Link, progress Progress) ([]Result, error) {
 	return RunOnly(ctx, l, progress, nil)
 }
 
-// UnpairedReason is shared by the standalone test, method selectors, and responder.
-func UnpairedReason(method string) string {
-	if m, ok := catalog.LookupMethod(stripMethodPrefix(method)); ok && m.RequiresPinnedTLS() {
-		return m.Name + " requires a paired tunnel with a pinned listener identity"
-	}
-	return ""
-}
-
 // CheckOnly reports a name in only that is not an active testable method.
 func CheckOnly(only []string) error {
 	for _, n := range only {
@@ -1122,9 +1147,6 @@ func CheckOnly(only []string) error {
 		}
 		if m.Legacy {
 			return fmt.Errorf("method %q is deprecated and removed from connection test", m.Name)
-		}
-		if reason := UnpairedReason(m.Name); reason != "" {
-			return errors.New(reason)
 		}
 	}
 	return nil
@@ -1161,13 +1183,13 @@ func RunOnly(ctx context.Context, l Link, progress Progress, only []string) ([]R
 	}
 	s := &session{host: net.ParseIP(l.Host), token: token, ps: probes(), raw: map[int]net.PacketConn{}, ctl: make(chan []byte, 16)}
 	s.udpDst = &net.UDPAddr{IP: s.host, Port: l.UDPPort}
-	if s.udp, err = net.ListenUDP("udp4", nil); err != nil {
+	if s.udp, err = net.ListenUDP(network("udp", l.Host), nil); err != nil {
 		return nil, err
 	}
 	_ = s.udp.SetReadBuffer(8 << 20)
 	_ = s.udp.SetWriteBuffer(8 << 20)
 	for _, p := range RawProtocols {
-		if pc, err := net.ListenPacket(fmt.Sprintf("ip4:%d", p), "0.0.0.0"); err == nil {
+		if pc, err := listenRaw(l.Host, p); err == nil {
 			s.raw[p] = pc
 		}
 	}
@@ -1177,9 +1199,9 @@ func RunOnly(ctx context.Context, l Link, progress Progress, only []string) ([]R
 		go s.receive(c)
 	}
 
-	s.ping, err = net.ListenUDP("udp4", &net.UDPAddr{Port: PingPort})
+	s.ping, err = net.ListenUDP(network("udp", l.Host), &net.UDPAddr{Port: PingPort})
 	if err != nil { // port taken: any port works, iran is told which one
-		if s.ping, err = net.ListenUDP("udp4", nil); err != nil {
+		if s.ping, err = net.ListenUDP(network("udp", l.Host), nil); err != nil {
 			return nil, err
 		}
 	}
@@ -1591,6 +1613,8 @@ func RunOnly(ctx context.Context, l Link, progress Progress, only []string) ([]R
 			return nil, ctx.Err()
 		}
 		switch {
+		case (mName == catalog.MethodAtlas || mName == catalog.MethodQUICDatagram) && l.Pin == "":
+			set(ci, func(r *Result) { r.Skipped, r.Phase = "generate a new test link with a pinned listener on Iran", "" })
 		case l.L4Port == 0 && mName != "stealth-ws":
 			set(ci, func(r *Result) {
 				r.Skipped, r.Phase = "the Iran server runs an older C-Tunnel; update it to test layer 4", ""
@@ -2027,7 +2051,7 @@ func SendReport(ctx context.Context, l Link, rows []Result, best Best) {
 	_, _ = zw.Write(raw)
 	_ = zw.Close()
 
-	uc, err := net.ListenUDP("udp4", nil)
+	uc, err := net.ListenUDP(network("udp", l.Host), nil)
 	if err != nil {
 		return
 	}
@@ -2076,3 +2100,36 @@ func SendReport(ctx context.Context, l Link, rows []Result, best Best) {
 // reportChunk keeps every report packet far below any tunnel or PPPoE MTU, so it
 // never needs IP fragmentation (fragments are often dropped on filtered paths).
 const reportChunk = 900
+
+// Done closes after the listener and temporary identity have been released.
+func (r *Responder) Done() <-chan struct{} { return r.stopped }
+
+// TestLink pairs the dialer with this responder only. Never serialize the private identity.
+func (r *Responder) TestLink(host string, tcpPort int) Link {
+	l := Link{Host: host, UDPPort: r.udp.LocalAddr().(*net.UDPAddr).Port, TCPPort: tcpPort, L4Port: int(r.l4Port.Load()), TokenHex: hex.EncodeToString(r.token)}
+	if l.L4Port > 0 {
+		l.Pin, l.PairKey = r.pin, r.pairKey
+	}
+	return l
+}
+
+func network(base, host string) string {
+	if net.ParseIP(host).To4() == nil {
+		return base + "6"
+	}
+	return base + "4"
+}
+func BindAddress(host string, port int) string {
+	anyIP := "0.0.0.0"
+	if network("tcp", host) == "tcp6" {
+		anyIP = "::"
+	}
+	return net.JoinHostPort(anyIP, strconv.Itoa(port))
+}
+func listenRaw(host string, p int) (net.PacketConn, error) {
+	addr := "0.0.0.0"
+	if net.ParseIP(host).To4() == nil {
+		addr = "::"
+	}
+	return net.ListenPacket(fmt.Sprintf("%s:%d", network("ip", host), p), addr)
+}

@@ -14,6 +14,7 @@ import (
 
 	"ctunnel/pkg/catalog"
 	"ctunnel/pkg/conntest"
+	"ctunnel/pkg/hostip"
 	"ctunnel/pkg/speedtest"
 )
 
@@ -88,12 +89,12 @@ func (r *testResponder) view() testServerView {
 func (s *Server) startTestResponder(host string) (*testResponder, error) {
 	token := conntest.NewToken()
 	ctx, cancel := context.WithCancel(context.Background())
-	r, err := conntest.Serve(ctx, 0, token)
+	r, err := conntest.ServeHost(ctx, host, 0, token)
 	if err != nil {
 		cancel()
 		return nil, err
 	}
-	tcpAddr, stopTCP, err := speedtest.StartServer("0.0.0.0:0")
+	tcpAddr, stopTCP, err := speedtest.StartServer(conntest.BindAddress(host, 0))
 	if err != nil {
 		cancel()
 		return nil, err
@@ -122,11 +123,11 @@ func (s *Server) startTestResponder(host string) (*testResponder, error) {
 		stopTCP()
 		return nil, errors.New("invalid test TCP port")
 	}
-	l4Port := conntest.FreeL4Port()
+	_, _, l4Port := conntest.PortsFor(host)
 	r.SetL4Port(l4Port)
 	now := time.Now()
 	st := &testResponder{
-		link:     conntest.Link{Host: host, UDPPort: udpPort, TCPPort: tcpPort, TokenHex: token, L4Port: l4Port},
+		link:     r.TestLink(host, tcpPort),
 		udpPort:  udpPort,
 		tcpPort:  tcpPort,
 		rawOpen:  append([]int(nil), r.RawOpen...),
@@ -158,8 +159,7 @@ func (s *Server) startTestResponder(host string) (*testResponder, error) {
 }
 
 func validTestHost(host string) bool {
-	ip := net.ParseIP(strings.TrimSpace(host))
-	return ip != nil && ip.To4() != nil && !ip.IsUnspecified() && !ip.IsMulticast() && !ip.Equal(net.IPv4bcast)
+	return conntest.ValidHost(strings.TrimSpace(host))
 }
 
 func (s *Server) stopAllTests() {
@@ -215,7 +215,7 @@ func (s *Server) handleTestServerStart(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if !validTestHost(host) {
-		writeError(w, http.StatusBadRequest, errors.New("enter a valid IPv4 address for the test link"))
+		writeError(w, http.StatusBadRequest, errors.New("enter a valid IPv4 or IPv6 address for the test link"))
 		return
 	}
 	s.testMu.Lock()
@@ -396,13 +396,17 @@ func (s *Server) runLinkTestJob(job *linkTestJob, ctx context.Context, link conn
 	reverse, okReverse := chooseBestMode(rows, "REVERSE")
 	localIP := strings.TrimSpace(req.LocalIP)
 	if localIP == "" {
-		localIP = localIPv4()
+		if net.ParseIP(link.Host).To4() == nil {
+			localIP = hostip.Local6()
+		} else {
+			localIP = localIPv4()
+		}
 	}
 	deployments := map[string]linkTestDeployment{}
 	var deploymentErr string
 	add := func(mode string, result conntest.Result) {
 		if localIP == "" {
-			deploymentErr = "this server has no IPv4 address for deployment"
+			deploymentErr = "this server has no matching IP address for deployment"
 			return
 		}
 		tc := req.deployment(result, localIP, link.Host)

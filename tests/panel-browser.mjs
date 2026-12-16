@@ -439,6 +439,10 @@ async function exerciseTunnelTelemetry() {
  reset();
  for (let index = 0; index < 4; index++) state.tunnels.push(makeTunnel({ family: 'L3-Direct' }));
  const [first, second, third, waiting] = state.tunnels;
+ first.port = 10000;
+ second.port = 443;
+ third.port = 9000;
+ waiting.port = 10100;
  first.status.uptime_sec = 0;
  second.status.uptime_sec = 3661;
  third.state = 'inactive';
@@ -448,9 +452,9 @@ async function exerciseTunnelTelemetry() {
  let payload = { ...overview(), telemetry: {
   ...telemetry(), tunnels: {
    [first.name]: observed,
-   [second.name]: { ...observed, rtt_ms: 30, jitter_ms: 2 },
-   [third.name]: { ...observed, ping_ok: false, rtt_ms: 100, jitter_ms: 100 },
-   [waiting.name]: { ...observed, rtt_ms: 200, jitter_ms: 200 },
+   [second.name]: { ...observed, rx_mbps: 42, tx_mbps: 0, rtt_ms: 30, jitter_ms: 2 },
+   [third.name]: { ...observed, rate_valid: false, ping_ok: false, rtt_ms: 100, jitter_ms: 100 },
+   [waiting.name]: { ...observed, tx_mbps: 0, rtt_ms: 200, jitter_ms: 200 },
   },
  } };
  const page = watchPage(await browser.newPage({ locale: 'en-US', viewport: { width: 1440, height: 900 } }));
@@ -470,6 +474,18 @@ async function exerciseTunnelTelemetry() {
   assert.deepEqual(await page.getByRole('article', { name: second.name, exact: true }).locator('.tunnel-health dd').allTextContents(), ['30 ms', '2 ms', '1h 1m 1s']);
   assert.deepEqual(await page.getByRole('article', { name: third.name, exact: true }).locator('.tunnel-health dd').allTextContents(), ['—', '—', '—']);
 
+  const sort = page.locator('#t-sort');
+  const names = () => page.locator('#tunnels article.tun').evaluateAll(cards => cards.map(c => c.getAttribute('aria-label')));
+  assert.equal(await sort.inputValue(), 'port');
+  assert.deepEqual(await names(), [second.name, third.name, first.name, waiting.name]);
+  await sort.selectOption('high');
+  assert.deepEqual(await names(), [second.name, first.name, waiting.name, third.name]);
+  await sort.selectOption('low');
+  assert.deepEqual(await names(), [waiting.name, first.name, second.name, third.name]);
+  payload.telemetry.tunnels[waiting.name].rx_mbps = 100;
+  await page.waitForFunction(name => document.querySelector('#tunnels article.tun')?.getAttribute('aria-label') === name, first.name);
+  assert.deepEqual(await names(), [first.name, second.name, waiting.name, third.name]);
+  await sort.selectOption('port');
   const absent = { ...observed, rate_valid: false, loss_pct: 66.7 };
   payload = { ...payload, telemetry: {
    ...telemetry(), tunnels: { [first.name]: absent },
