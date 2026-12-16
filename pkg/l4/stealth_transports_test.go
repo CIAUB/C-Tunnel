@@ -3,6 +3,7 @@ package l4
 import (
 	"bytes"
 	"context"
+	"errors"
 	"io"
 	"net"
 	"strconv"
@@ -61,6 +62,9 @@ func TestZeroInterfaceStealthAndGamingTransports(t *testing.T) {
 			tok := catalog.GenerateToken()
 			tunPort := freeTestPort(t)
 			fwdPort := freeTestPort(t)
+			for fwdPort == tunPort {
+				fwdPort = freeTestPort(t)
+			}
 
 			iranCfg := Config{
 				Role:      "iran",
@@ -93,15 +97,27 @@ func TestZeroInterfaceStealthAndGamingTransports(t *testing.T) {
 			var iranSt, khSt Stats
 			iranErr := make(chan error, 1)
 			khErr := make(chan error, 1)
+			listener, dialer := iranCfg, khCfg
+			listenErr, dialErr := iranErr, khErr
 			if tc.direct {
-				go func() { khErr <- Run(ctx, khCfg, &khSt) }()
-				time.Sleep(120 * time.Millisecond)
-				go func() { iranErr <- Run(ctx, iranCfg, &iranSt) }()
-			} else {
-				go func() { iranErr <- Run(ctx, iranCfg, &iranSt) }()
-				time.Sleep(120 * time.Millisecond)
-				go func() { khErr <- Run(ctx, khCfg, &khSt) }()
+				listener, dialer = khCfg, iranCfg
+				listenErr, dialErr = khErr, iranErr
 			}
+			ready := make(chan struct{})
+			listener.OnReady = func() { close(ready) }
+			listenStats, dialStats := &iranSt, &khSt
+			if tc.direct {
+				listenStats, dialStats = &khSt, &iranSt
+			}
+			go func() { listenErr <- Run(ctx, listener, listenStats) }()
+			select {
+			case <-ready:
+			case err := <-listenErr:
+				t.Fatalf("listener exited early: %v", err)
+			case <-ctx.Done():
+				t.Fatal(ctx.Err())
+			}
+			go func() { dialErr <- Run(ctx, dialer, dialStats) }()
 
 			// Wait for the tunnel link to come up.
 			deadline := time.Now().Add(8 * time.Second)
@@ -119,7 +135,18 @@ func TestZeroInterfaceStealthAndGamingTransports(t *testing.T) {
 				t.Fatalf("%s (%s): link never came up", tc.transport, mode)
 			}
 
-			c, err := net.DialTimeout("tcp4", net.JoinHostPort("127.0.0.1", strconv.Itoa(fwdPort)), 3*time.Second)
+			// Link readiness does not guarantee a forward that was busy at
+			// startup has bound yet. Keep the first successful connection.
+			addr := net.JoinHostPort("127.0.0.1", strconv.Itoa(fwdPort))
+			var c net.Conn
+			var err error
+			for {
+				c, err = net.DialTimeout("tcp4", addr, 3*time.Second)
+				if !errors.Is(err, syscall.ECONNREFUSED) || time.Now().After(deadline) {
+					break
+				}
+				time.Sleep(50 * time.Millisecond)
+			}
 			if err != nil {
 				t.Fatalf("dial forward: %v", err)
 			}

@@ -57,9 +57,12 @@ jobs:
         with:
           node-version: '22'
       - run: npm install --prefix "$RUNNER_TEMP/panel-browser" --no-audit --no-fund playwright@1.56.1
-      - run: '"$RUNNER_TEMP/panel-browser/node_modules/.bin/playwright" install --with-deps chromium'
+      # The sponsor fixture is H.264. Playwright's Chromium 141 cannot decode it.
+      - name: Check Chrome on the Ubuntu runner
+        run: /usr/bin/google-chrome --version
       - run: node tests/panel-browser.mjs
         env:
+          CHROMIUM_PATH: /usr/bin/google-chrome
           PLAYWRIGHT_PATH: ${{ runner.temp }}/panel-browser/node_modules/playwright
       - uses: actions/upload-artifact@v4
         if: always()
