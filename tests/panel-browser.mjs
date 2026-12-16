@@ -328,6 +328,12 @@ if (preview) {
 const { chromium } = require(process.env.PLAYWRIGHT_PATH || 'playwright');
 await mkdir('test-results', { recursive: true });
 const browser = await chromium.launch({ headless: true, executablePath: process.env.CHROMIUM_PATH || undefined, args: [`--proxy-server=http://127.0.0.1:${port}`] });
+async function openTunnelEditor(page) {
+ await page.getByRole('button', { name: 'Edit', exact: true }).click();
+ // The hash changes before its handler fills and opens the reused dialog.
+ await page.locator('#dlg-new[open] #f-name:disabled').waitFor({ state: 'attached' });
+}
+
 async function login(page, race = false) {
  await page.goto(`http://panel.test:${port}${state.path}/`);
  await page.getByLabel('Login code', { exact: true }).fill(fixtureCode);
@@ -389,7 +395,7 @@ if (process.argv.includes('--ipv6-only')) {
   assert.equal(state.lastCreate.local_ip, '2001:db8::10');
   assert.equal(state.lastCreate.remote_ip, '2001:db8::20');
   await page.locator('#dlg-link .dfoot [data-close]').click();
-  await page.getByRole('button', { name: 'Edit', exact: true }).click();
+  await openTunnelEditor(page);
   assert.equal(await family.inputValue(), '6');
   assert.equal(await page.locator('#f-method').inputValue(), 'xgre');
  } finally {
@@ -1349,7 +1355,7 @@ try {
  assert.deepEqual(state.lastCreate.local_alternates, ['192.0.2.20', '192.0.2.21']);
  assert.deepEqual(state.lastCreate.remote_alternates, ['198.51.100.20', '198.51.100.21']);
  await page.locator('#dlg-link .dfoot [data-close]').click();
- await page.getByRole('button', { name: 'Edit', exact: true }).click();
+ await openTunnelEditor(page);
  assert.equal(await page.evaluate(() => location.hash), '#/t/t1/edit');
  assert.equal(await localAlternates.inputValue(), '192.0.2.20, 192.0.2.21');
  assert.equal(await remoteAlternates.inputValue(), '198.51.100.20, 198.51.100.21');
@@ -1548,8 +1554,7 @@ try {
  await streamPage.getByRole('heading', { name: 'Setup link for t1' }).waitFor();
  await streamPage.locator('#dlg-link .dfoot [data-close]').click();
  await streamPage.locator('#tunnels .tun .state').filter({ hasText: 'Connected' }).waitFor();
- await streamPage.getByRole('button', { name: 'Edit', exact: true }).click();
- await streamPage.locator('#dlg-new').waitFor({ state: 'visible' });
+ await openTunnelEditor(streamPage);
  assert.equal(await streamTLS.isChecked(), true);
  assert.equal(await streamEdge.inputValue(), 'edge.example.com:443');
  await streamPage.locator('.proto-card').filter({ has: streamPage.locator('code', { hasText: /^tcp$/ }) }).click();
@@ -1563,7 +1568,7 @@ try {
  assert.equal(Object.hasOwn(state.lastUpdate, 'stream_edge'), false);
  assert.equal(Object.hasOwn(state.lastUpdate, 'stream_pin'), false);
  await streamPage.locator('#dlg-link .dfoot [data-close]').click();
- await streamPage.getByRole('button', { name: 'Edit', exact: true }).click();
+ await openTunnelEditor(streamPage);
  assert.equal(await realClientIP.isChecked(), true);
  await realClientIP.uncheck();
  await streamTLS.uncheck();
