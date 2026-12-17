@@ -85,6 +85,7 @@ func NewServer(storeDir, listenAddr string) *Server {
 	s.tests = make(map[string]*testDeployment)
 	s.jobs = make(map[string]*linkTestJob)
 	s.telemetry = newTelemetryState()
+	s.restoreTrafficHistory()
 	return s
 }
 
@@ -199,8 +200,16 @@ func (s *Server) Serve(parent context.Context) error {
 		return s.configErr
 	}
 	work, stopWork := context.WithCancel(parent)
-	defer stopWork()
-	go s.background(work)
+	stopped := make(chan struct{})
+	go func() {
+		defer close(stopped)
+		s.background(work)
+	}()
+	defer func() {
+		stopWork()
+		<-stopped
+		s.saveTrafficHistory()
+	}()
 	for {
 		c := s.config()
 		ln, err := net.Listen("tcp", s.listenAddr)
@@ -601,6 +610,10 @@ func (s *Server) handleOverview(w http.ResponseWriter, r *http.Request) {
 		decimal := recorded.String()
 		recordedBytes = &decimal
 	}
+	now := time.Now()
+	telemetry := s.currentTelemetry(views, now)
+	minutes, _ := strconv.Atoi(r.URL.Query().Get("traffic"))
+	s.trafficWindow(&telemetry, minutes, now)
 	type methodView struct {
 		catalog.MethodSpec
 		SupportsIPv6Endpoint              bool
@@ -634,7 +647,7 @@ func (s *Server) handleOverview(w http.ResponseWriter, r *http.Request) {
 			"archived_tx":    st.ArchivedTx,
 		},
 		"panel":     s.config().SafeView(),
-		"telemetry": s.currentTelemetry(views, time.Now()),
+		"telemetry": telemetry,
 	})
 }
 

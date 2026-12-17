@@ -41,6 +41,7 @@ func (s *Server) background(ctx context.Context) {
 	t := time.NewTicker(telemetryEvery)
 	defer t.Stop()
 	lastCheckpoint := time.Now()
+	lastHistory := lastCheckpoint
 	var pingRunning sync.Map
 	samplePings := func(tunnels []catalog.TunnelConfig, statuses []tunnel.Status) {
 		for i, tc := range tunnels {
@@ -81,6 +82,10 @@ func (s *Server) background(ctx context.Context) {
 				views[i] = tunnelView{TunnelConfig: tc, Status: statuses[i]}
 			}
 			s.observeTelemetry(views, now)
+			if now.Sub(lastHistory) >= 5*time.Minute {
+				s.saveTrafficHistory()
+				lastHistory = now
+			}
 			if now.Sub(lastCheckpoint) >= trafficCheckpointEvery {
 				lastCheckpoint = now
 				for _, tc := range st.Tunnels {

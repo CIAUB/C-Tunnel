@@ -2,16 +2,15 @@ package tunnel
 
 import (
 	"bytes"
-	"ctunnel/pkg/streamtls"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
-	"os"
 	"strings"
 	"time"
 
 	"ctunnel/pkg/catalog"
+	"ctunnel/pkg/streamtls"
 	"ctunnel/pkg/version"
 )
 
@@ -130,7 +129,9 @@ func RestoreBackup(storeDir string, data []byte, overwrite bool) (RestoreResult,
 	if err != nil {
 		return RestoreResult{}, err
 	}
-	// Verify all listener identities before the first write or service stop.
+	// Only listeners need a local identity. Validate the protected entries
+	// before provisioning one or changing any tunnel on the destination.
+	var needsIdentity bool
 	for _, tc := range bf.Tunnels {
 		if _, exists := st.Find(SanitizeName(tc.Name)); exists && !overwrite {
 			continue
@@ -143,11 +144,13 @@ func RestoreBackup(storeDir string, data []byte, overwrite bool) (RestoreResult,
 		if err := Normalize(&tc, nil); err != nil {
 			return RestoreResult{}, fmt.Errorf("validate protected tunnel %q: %w", tc.Name, err)
 		}
-		if !IsPassivePeer(tc) {
-			continue
+		if IsPassivePeer(tc) {
+			needsIdentity = true
 		}
-		if err := checkRestoreIdentity(st.Dir, tc); err != nil {
-			return RestoreResult{}, err
+	}
+	if needsIdentity {
+		if _, err := streamtls.EnsureIdentity(streamtls.IdentityPath(st.Dir)); err != nil {
+			return RestoreResult{}, fmt.Errorf("prepare listener identity: %w", err)
 		}
 	}
 	res := RestoreResult{
@@ -158,32 +161,33 @@ func RestoreBackup(storeDir string, data []byte, overwrite bool) (RestoreResult,
 		BackupVersion: bf.Version,
 	}
 
+	var needsPairing []string
 	for _, tc := range bf.Tunnels {
 		origName := tc.Name
+		backupPin := strings.TrimSpace(tc.StreamPin)
 		cleanName := SanitizeName(tc.Name)
 		old, exists := st.Find(cleanName)
 		if exists && !overwrite {
 			res.Skipped = append(res.Skipped, origName)
 			continue
 		}
+		if exists && old.StreamTLS && !tc.StreamTLS {
+			res.Failed = append(res.Failed, origName+": "+errStreamProtectionDowngrade.Error())
+			continue
+		}
+		// Restore legacy methods, but provision the listener just like a new
+		// tunnel. A backup contains the old public pin, never the private key.
+		if err := save(st, &tc, true); err != nil {
+			res.Failed = append(res.Failed, origName+": "+err.Error())
+			continue
+		}
 		if exists {
-			if old.StreamTLS && !tc.StreamTLS {
-				res.Failed = append(res.Failed, origName+": "+errStreamProtectionDowngrade.Error())
-				continue
-			}
-			if err := save(st, &tc, true); err != nil {
-				res.Failed = append(res.Failed, origName+": "+err.Error())
-				continue
-			}
 			res.Overwritten = append(res.Overwritten, tc.Name)
 		} else {
-			// Use Save (not Create) so older backups containing legacy methods or
-			// TUN-interface tunnels restore seamlessly without breaking existing peers.
-			if err := save(st, &tc, true); err != nil {
-				res.Failed = append(res.Failed, origName+": "+err.Error())
-				continue
-			}
 			res.Created = append(res.Created, tc.Name)
+		}
+		if tc.StreamTLS && IsPassivePeer(tc) && !strings.EqualFold(backupPin, tc.StreamPin) {
+			needsPairing = append(needsPairing, tc.Name)
 		}
 		if tc.LegacyDirectL4() {
 			res.Warnings = append(res.Warnings, tc.Name+": Legacy Direct L4 restored. Iran still dials Kharej. Create a separate Reverse tunnel on both peers to migrate.")
@@ -207,6 +211,10 @@ func RestoreBackup(storeDir string, data []byte, overwrite bool) (RestoreResult,
 		}
 	}
 
+	if len(needsPairing) > 0 {
+		res.Warnings = append(res.Warnings, "Import the new setup link on the other server for each of these tunnels: "+strings.Join(needsPairing, ", "))
+	}
+
 	// Preserve archived cumulative traffic (e.g. from previously removed tunnels)
 	// so server-wide cumulative totals survive server migration intact.
 	archivedChanged := false
@@ -224,17 +232,6 @@ func RestoreBackup(storeDir string, data []byte, overwrite bool) (RestoreResult,
 
 	res.TotalCumRx, res.TotalCumTx = TotalTrafficAll(st)
 	return res, nil
-}
-
-func checkRestoreIdentity(dir string, tc catalog.TunnelConfig) error {
-	pin, err := streamtls.IdentityPin(streamtls.IdentityPath(dir))
-	if err != nil && !errors.Is(err, os.ErrNotExist) {
-		return fmt.Errorf("read listener identity: %w", err)
-	}
-	if err != nil || !streamtls.ValidPin(tc.StreamPin) || !strings.EqualFold(tc.StreamPin, pin) {
-		return fmt.Errorf("listener identity does not match backup for %q; restore the original transport-identity.pem, or recreate this listener and pair its new setup link on the peer", tc.Name)
-	}
-	return nil
 }
 
 func lookupBackupTraffic(m map[string]TrafficEntry, origName, cleanName string) (TrafficEntry, bool) {

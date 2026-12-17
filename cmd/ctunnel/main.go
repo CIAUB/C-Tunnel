@@ -131,7 +131,11 @@ func main() {
 			log.Fatal(err)
 		}
 		log.Printf("web panel on %s", address)
-		log.Fatal(srv.ListenAndServe())
+		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+		defer stop()
+		if err := srv.Serve(ctx); err != nil && !errors.Is(err, context.Canceled) {
+			log.Fatal(err)
+		}
 
 	case "restart-all":
 		ok, failed := cli.RestartAll()

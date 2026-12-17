@@ -83,17 +83,11 @@ func save(st *catalog.Store, tc *catalog.TunnelConfig, restoring bool) error {
 	}
 	defer unlock()
 	if tc.StreamTLS && IsPassivePeer(*tc) {
-		if restoring {
-			if err := checkRestoreIdentity(st.Dir, *tc); err != nil {
-				return err
-			}
-		} else {
-			pin, err := streamtls.EnsureIdentity(streamtls.IdentityPath(st.Dir))
-			if err != nil {
-				return fmt.Errorf("prepare listener identity: %w", err)
-			}
-			tc.StreamPin = pin
+		pin, err := streamtls.EnsureIdentity(streamtls.IdentityPath(st.Dir))
+		if err != nil {
+			return fmt.Errorf("prepare listener identity: %w", err)
 		}
+		tc.StreamPin = pin
 	}
 	// Stop the old service before replacing its env file. systemd reads that file
 	// from ExecStop/ExecStopPost, so a rewrite first would tear down the new config

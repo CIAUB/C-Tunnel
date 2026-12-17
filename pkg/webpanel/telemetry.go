@@ -29,12 +29,14 @@ type telemetrySeries struct {
 }
 
 type telemetryView struct {
+	BucketSeconds float64                    `json:"bucket_seconds,omitempty"`
 	SampleSeconds float64                    `json:"sample_seconds"`
 	Aggregate     telemetrySeries            `json:"aggregate"`
 	Tunnels       map[string]telemetrySeries `json:"tunnels"`
 }
 
 type telemetryState struct {
+	history   trafficHistory
 	last      time.Time
 	aggregate telemetrySeries
 	tunnels   map[string]*telemetryTunnel
@@ -59,6 +61,7 @@ func newTelemetryState() *telemetryState {
 	aggregate := newSeries()
 	aggregate.SampleTimesMS = make([]int64, telemetrySamples)
 	return &telemetryState{
+		history:   make(trafficHistory),
 		aggregate: aggregate,
 		tunnels:   map[string]*telemetryTunnel{},
 		pings:     map[string]tunnel.PingResult{},
@@ -161,6 +164,7 @@ func (s *Server) observeTelemetry(views []tunnelView, now time.Time) telemetryVi
 	var sampleTime int64
 	if aggregateValid {
 		sampleTime = now.UnixMilli()
+		st.history.record(now, dt, aggRX, aggTX)
 	}
 	st.aggregate.RateValid = aggregateValid
 	st.aggregate.SampleTimesMS = appendSample(st.aggregate.SampleTimesMS, sampleTime)

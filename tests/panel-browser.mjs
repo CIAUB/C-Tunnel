@@ -154,7 +154,7 @@ const server = createServer(async (req, res) => {
   if (route === '/api/session') { send(200, { authenticated: signedIn }); return; }
   if (!signedIn) { send(401, { error: 'unauthorized' }); return; }
   if (req.method !== 'GET' && req.headers['x-csrf-token'] !== 'fixture-csrf') { send(403, { error: 'invalid CSRF token' }); return; }
-  if (route === '/api/overview') { send(200, overview()); return; }
+  if (route.split('?')[0] === '/api/overview') { send(200, overview()); return; }
   const requestURL = new URL(route, 'http://fixture.invalid');
   if (['/api/sponsor', '/api/sponsor/image'].includes(requestURL.pathname)) { serveSponsor(req, res, requestURL, send); return; }
   if (route === '/api/hostips') { send(200, { public: '198.51.100.10', local: ['192.0.2.10'], local6: ['2001:db8::10'] }); return; }
@@ -970,7 +970,7 @@ async function exerciseSharedSponsor() {
    await page.locator('html[data-live-paused="idle"]').waitFor();
    await page.waitForFunction(() => document.querySelector('#panel-sponsor video').paused);
    await page.evaluate(() => navigate('#/'));
-   assert.equal(await page.locator('#traffic-window').textContent(), 'Paused · 4m window');
+   assert.equal(await page.locator('#traffic-window').textContent(), 'Paused');
    await page.mouse.move(90, 16);
    await page.waitForFunction(() => !document.querySelector('#panel-sponsor video').paused);
    await page.emulateMedia({ reducedMotion: 'reduce' });
@@ -1011,7 +1011,12 @@ async function exerciseOverviewTraffic() {
   const plot = page.getByRole('slider', { name: 'Inspect tunnel traffic history' });
   await plot.waitFor();
   const windowLabel = page.locator('#traffic-window');
-  assert.equal(await windowLabel.textContent(), 'Live · 4m window');
+  assert.equal(await windowLabel.textContent(), 'Live');
+  const range = page.getByRole('combobox', { name: 'Traffic history window' });
+  assert.equal(await range.inputValue(), '15');
+  const latest = page.locator('#traffic-latest');
+  assert.equal(await latest.getAttribute('datetime'), new Date(start + 24000).toISOString());
+  assert.match(await latest.textContent(), /2026.*[0-9]{2}:[0-9]{2}:[0-9]{2}/);
   const resources = page.getByRole('region', { name: 'System resources' });
   assert.deepEqual(await resources.locator('.m-head span').allTextContents(),
    ['Processor', 'Memory', 'Disk', 'Swap', 'Server download', 'Server upload']);
@@ -1110,7 +1115,7 @@ async function exerciseOverviewTraffic() {
   const [firstOffset, middleOffset, lastOffset] = motion.offsets;
   assert.ok(motion.duration > 0 && motion.duration <= 4000 &&
    firstOffset > middleOffset && middleOffset > 0 && Math.abs(lastOffset) < 0.1 &&
-   firstOffset <= motion.width * (4000 / 240000) + 0.1,
+   firstOffset <= motion.width * (4000 / 900000) + 0.1,
   `the wave must settle within one sampling step: ${JSON.stringify(motion)}`);
   if (process.env.CTUNNEL_CHART_MEASURE) {
    const cdp = await context.newCDPSession(page);
@@ -1157,12 +1162,12 @@ async function exerciseOverviewTraffic() {
   assert.equal(Date.parse(await page.locator('#traffic-time').getAttribute('datetime')), selected + 4000);
   await page.clock.setFixedTime(new Date(selected + 120000));
   await page.evaluate(() => refresh({ force: true }));
-  assert.equal(await windowLabel.textContent(), 'Stale · 4m window');
+  assert.equal(await windowLabel.textContent(), 'Stale');
   await page.evaluate(() => {
    Object.defineProperty(document, 'hidden', { configurable: true, get: () => true });
    document.dispatchEvent(new Event('visibilitychange'));
   });
-  assert.equal(await windowLabel.textContent(), 'Paused · 4m window');
+  assert.equal(await windowLabel.textContent(), 'Paused');
   await page.evaluate(() => {
    Object.defineProperty(document, 'hidden', { get: () => false });
    document.dispatchEvent(new Event('visibilitychange'));
@@ -1171,6 +1176,13 @@ async function exerciseOverviewTraffic() {
   await page.evaluate(() => refresh({ force: true }));
   assert.equal(await page.locator('#traffic-unit').textContent(), 'kb/s');
   assert.deepEqual(await page.locator('#traffic-ticks span').allTextContents(), ['1,000', '750', '500', '250', '0']);
+  for (const minutes of ['360', '720', '1440', '10080', '43200', '15']) {
+   const url = '/api/overview' + (minutes === '15' ? '' : '?traffic=' + minutes);
+   await Promise.all([page.waitForResponse(r => r.url().endsWith(url)), range.selectOption(minutes)]);
+   await latest.waitFor();
+   assert.equal(await page.evaluate(() => localStorage.getItem('ct-traffic-minutes')), minutes);
+   assert.equal(await latest.getAttribute('datetime'), new Date(selected).toISOString());
+  }
   state.trafficFixture = { sample_times_ms: [], rx_history: [], tx_history: [] };
   await page.evaluate(() => refresh({ force: true }));
   assert.equal(await windowLabel.textContent(), 'Awaiting samples');

@@ -181,35 +181,127 @@ func TestQUICDatagramSetup(t *testing.T) {
 	}
 }
 
-func TestRestoreChecksListenerIdentityBeforeAnyTunnel(t *testing.T) {
-	for _, missing := range []bool{false, true} {
-		dir := t.TempDir()
-		listener := iranTunnel("wssmux", "203.0.113.2")
-		listener.Name, listener.StreamTLS, listener.StreamPin = "pinned", true, strings.Repeat("f", 64)
-		other := iranTunnel("tcp", "203.0.113.8")
-		other.Name = "first"
-		if !missing {
-			if _, err := streamtls.EnsureIdentity(streamtls.IdentityPath(dir)); err != nil {
+func TestRestoreListenerOnAnotherServer(t *testing.T) {
+	for _, method := range []string{"wssmux", catalog.MethodAtlas} {
+		t.Run(method, func(t *testing.T) {
+			stubRunner(t)
+			withTempTrafficDir(t)
+			src, err := catalog.LoadStore(t.TempDir())
+			if err != nil {
 				t.Fatal(err)
 			}
-		}
-		data, err := json.Marshal(BackupFile{Format: BackupFormatV2, Tunnels: []catalog.TunnelConfig{other, listener}})
-		if err != nil {
-			t.Fatal(err)
-		}
-		_, err = RestoreBackup(dir, data, true)
-		if err == nil || !strings.Contains(err.Error(), "listener identity") {
-			t.Fatalf("missing=%v, error=%v", missing, err)
-		}
-		store, err := catalog.LoadStore(dir)
-		if err != nil || len(store.Tunnels) != 0 {
-			t.Fatalf("partially restored: %v, %v", store, err)
-		}
-		if missing {
-			if _, err := os.Stat(streamtls.IdentityPath(dir)); !errors.Is(err, os.ErrNotExist) {
-				t.Fatalf("generated identity during preflight: %v", err)
+			listener := iranTunnel(method, "203.0.113.2")
+			listener.Name, listener.StreamTLS, listener.Reverse = "ir-test", true, true
+			if err := Save(src, &listener); err != nil {
+				t.Fatal(err)
 			}
-		}
+			data, _, err := CreateBackup(src.Dir)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, existing := range []bool{false, true} {
+				dir := t.TempDir()
+				path := streamtls.IdentityPath(dir)
+				var original string
+				if existing {
+					original, err = streamtls.EnsureIdentity(path)
+					if err != nil {
+						t.Fatal(err)
+					}
+				}
+				res, err := RestoreBackup(dir, data, false)
+				if err != nil || len(res.Created) != 1 || len(res.Failed) != 0 || len(res.Warnings) != 1 || !strings.Contains(res.Warnings[0], listener.Name) {
+					t.Fatalf("existing identity=%v: result=%+v, err=%v", existing, res, err)
+				}
+				pin, err := streamtls.IdentityPin(path)
+				if err != nil || pin == listener.StreamPin || (existing && pin != original) {
+					t.Fatalf("unexpected destination identity: %v", err)
+				}
+				dst, err := catalog.LoadStore(dir)
+				if err != nil {
+					t.Fatal(err)
+				}
+				got, ok := dst.Find(listener.Name)
+				if !ok || !got.StreamTLS || got.StreamPin != pin || got.Token != listener.Token {
+					t.Fatal("listener did not keep protection and adopt local identity")
+				}
+				env, err := ParseEnv(EnvPath(dir, listener.Name))
+				if err != nil || env["STREAM_PIN"] != pin || env["STREAM_TLS"] != "1" {
+					t.Fatalf("wrong restored engine identity: %v", err)
+				}
+				// The remote side keeps its pin until the operator imports the new link.
+				peer, err := catalog.LoadStore(t.TempDir())
+				if err != nil {
+					t.Fatal(err)
+				}
+				oldPeer := streamSetupPeer(t, listener)
+				if err := Import(peer, &oldPeer); err != nil {
+					t.Fatal(err)
+				}
+				newPeer := streamSetupPeer(t, got)
+				if err := Import(peer, &newPeer); err != nil {
+					t.Fatal(err)
+				}
+				if len(peer.Tunnels) != 1 || peer.Tunnels[0].StreamPin != pin {
+					t.Fatal("new link did not update the peer")
+				}
+				again, err := RestoreBackup(dir, data, false)
+				if err != nil || len(again.Skipped) != 1 || len(again.Warnings) != 0 {
+					t.Fatalf("skip: %+v %v", again, err)
+				}
+			}
+		})
+	}
+}
+
+func TestRestoreDialerKeepsRemotePin(t *testing.T) {
+	stubRunner(t)
+	withTempTrafficDir(t)
+	dir := t.TempDir()
+	dial := iranTunnel("wssmux", "203.0.113.2")
+	dial.Name, dial.Role, dial.StreamTLS, dial.StreamPin = "kh-test", "kharej", true, strings.Repeat("f", 64)
+	raw, err := json.Marshal(BackupFile{Format: BackupFormatV1, Tunnels: []catalog.TunnelConfig{dial}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	res, err := RestoreBackup(dir, raw, false)
+	if err != nil || len(res.Created) != 1 || len(res.Failed)+len(res.Warnings) != 0 {
+		t.Fatalf("dialer: %+v %v", res, err)
+	}
+	env, err := ParseEnv(EnvPath(dir, dial.Name))
+	if err != nil || env["STREAM_PIN"] != dial.StreamPin {
+		t.Fatalf("dialer lost its peer pin: %v", err)
+	}
+	if _, err := os.Stat(streamtls.IdentityPath(dir)); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("unexpected listener identity: %v", err)
+	}
+}
+
+func TestRestoreRejectsBrokenLocalIdentityBeforeAnyTunnel(t *testing.T) {
+	stubRunner(t)
+	withTempTrafficDir(t)
+	dir := t.TempDir()
+	path := streamtls.IdentityPath(dir)
+	if err := os.WriteFile(path, []byte("corrupt"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	listener := iranTunnel("wssmux", "203.0.113.2")
+	listener.Name, listener.StreamTLS, listener.StreamPin = "pinned", true, strings.Repeat("f", 64)
+	other := iranTunnel("tcp", "203.0.113.8")
+	other.Name = "first"
+	data, err := json.Marshal(BackupFile{Format: BackupFormatV2, Tunnels: []catalog.TunnelConfig{other, listener}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := RestoreBackup(dir, data, true); err == nil || !strings.Contains(err.Error(), "listener identity") {
+		t.Fatalf("invalid identity: %v", err)
+	}
+	store, err := catalog.LoadStore(dir)
+	if err != nil || len(store.Tunnels) != 0 {
+		t.Fatalf("partial restore: %v", err)
+	}
+	if b, err := os.ReadFile(path); err != nil || string(b) != "corrupt" {
+		t.Fatal("replaced a damaged identity")
 	}
 }
 
@@ -229,7 +321,7 @@ func TestRestoreMatchingListenerPreservesPin(t *testing.T) {
 		t.Fatal(err)
 	}
 	res, err := RestoreBackup(dir, data, false)
-	if err != nil || len(res.Created) != 1 || len(res.Failed) != 0 {
+	if err != nil || len(res.Created) != 1 || len(res.Failed) != 0 || len(res.Warnings) != 0 {
 		t.Fatalf("restore failed: %+v, %v", res, err)
 	}
 	st, err := catalog.LoadStore(dir)

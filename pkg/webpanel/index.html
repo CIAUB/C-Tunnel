@@ -809,7 +809,19 @@ button.copy-block{display:block;width:100%;direction:ltr;text-align:left}
 @media(max-width:560px){
   .traffic-pills{justify-content:space-between;gap:8px}
 }
-.legend{align-items:center;direction:ltr}.legend small{margin-left:auto;font-size:inherit}
+.legend{align-items:center;gap:8px 16px}
+.traffic-tools,.traffic-stamp{display:flex;flex-wrap:wrap;align-items:center;gap:4px 12px}
+.traffic-tools{margin-inline-start:auto}
+.traffic-stamp{gap:4px 8px;font-variant-numeric:tabular-nums}
+.traffic-stamp bdi{white-space:nowrap}
+.traffic-stamp bdi:last-child{color:var(--tx);font-family:var(--mono)}
+#traffic-range{width:auto;min-height:36px;padding:4px 8px;color:var(--tx);font-size:13px}
+#traffic-window{font-size:inherit}
+@media(max-width:680px){
+  #traffic-window{margin-inline-start:auto}
+  .traffic-tools{width:100%;justify-content:space-between;border-top:1px solid var(--ln);padding-block-start:8px}
+  #traffic-range{min-height:44px}
+}
 .foot-links{padding-top:18px;border-top:1px solid var(--ln)}
 
 button,a,input,select,summary{touch-action:manipulation}
@@ -966,41 +978,26 @@ body::before{
   background-size:24px 24px;background-position:0 0;
 }
 .survey{position:fixed;inset:0;inline-size:100%;block-size:100%;color:var(--tx);opacity:.13;pointer-events:none;z-index:-1}
-.route-drawing{display:block;width:100%;stroke:var(--ln3);stroke-width:1.1;stroke-linejoin:round}
+.route-drawing{display:block;width:100%;height:auto;aspect-ratio:400/136;stroke:var(--ln3);stroke-width:1.1;stroke-linejoin:round}
 .node-side{fill:var(--field)}
 .node-top{fill:var(--s3)}
 .node-port{stroke:var(--focus);stroke-width:2}
-.route-wave{color:var(--focus);--trail:url(#out-trail);--route:url(#out-wave)}
-.route-wave.inbound{color:var(--wr);--trail:url(#in-trail);--route:url(#in-wave)}
+.route-wave{color:var(--focus);--trail:url(#out-trail)}
+.route-wave.inbound{color:var(--wr);--trail:url(#in-trail)}
 .route-wave>path{stroke:currentColor;stroke-width:1.5;opacity:.6}
 .route-wave .echo{opacity:.2;stroke-width:1}
 #out-trail stop{stop-color:var(--focus)}
 #in-trail stop{stop-color:var(--wr)}
+/* Follow the SVG bends at a constant speed, behind the server racks. */
 .route-packet{display:none}
 @media(prefers-reduced-motion:no-preference){
-  .route-wave{animation:wave-drift 3.7s ease-in-out infinite alternate}
+  .route-packet{display:inline}
+  .route-wave{transform-origin:0 0;animation:wave-drift 3.7s ease-in-out infinite alternate}
   .route-wave.inbound{animation-duration:4.9s;animation-delay:-3.3s}
-  .route-packet{
-    display:block;offset-path:var(--route);offset-anchor:0 0;
-    animation:packet-travel 1.72s linear -.66s infinite;
-  }
-  .route-packet:last-child{animation-duration:2.43s;animation-delay:-1.68s}
-  .inbound .route-packet{animation-duration:1.94s;animation-delay:-1.08s}
-  .inbound .route-packet:last-child{animation-duration:2.81s;animation-delay:-.42s}
-  @supports (animation-duration:random(1s,2s)){
-    .route-wave .route-packet{animation-duration:random(1.4s,1.85s);animation-delay:random(-1.16s,-.44s)}
-    .route-wave .route-packet:last-child{animation-duration:random(2.05s,2.62s);animation-delay:random(-2s,-1.28s)}
-  }
 }
 @keyframes wave-drift{
-  from{transform:translateY(-4px)}
-  to{transform:translateY(5px)}
-}
-/* Follow the SVG bends at a constant speed, behind the server racks. */
-@keyframes packet-travel{
-  from{offset-distance:0%;opacity:0}
-  11%,89%{opacity:1}
-  to{offset-distance:100%;opacity:0}
+  from{transform:scaleY(.88)}
+  to{transform:scaleY(1.12)}
 }
 .gate form{box-shadow:var(--lift);border-top-color:var(--ln2)}
 .gate .brand strong{font-size:18px}
@@ -1185,7 +1182,7 @@ dialog{--pad:24px;scrollbar-color:var(--ln2) var(--s1)}
 <main id="gate" class="gate" hidden>
   <form id="login-form" class="card" aria-labelledby="login-heading">
     <div class="brand"><div class="logo"><svg aria-hidden="true"><use href="#i-logo"/></svg></div><strong>C-Tunnel</strong><span id="login-version" class="version">v{{PANEL_VERSION}}</span></div>
-    <svg class="route-drawing" viewBox="0 0 400 136" aria-hidden="true" focusable="false">
+    <svg class="route-drawing" viewBox="0 0 400 136" preserveAspectRatio="xMidYMid meet" aria-hidden="true" focusable="false">
       <defs>
         <linearGradient id="out-trail"><stop stop-opacity="0"/><stop offset="1" stop-opacity=".88"/></linearGradient>
         <linearGradient id="in-trail"><stop stop-opacity="0"/><stop offset="1" stop-opacity=".88"/></linearGradient>
@@ -1208,17 +1205,33 @@ dialog{--pad:24px;scrollbar-color:var(--ln2) var(--s1)}
         <path d="m-8 60 139 72M18 8l113 59M0 102 180 8m40 120L400 34M270 4l136 71M270 69l114 59"/>
         <path stroke-dasharray="2 4" d="M72 0v136M328 0v136M0 68h87m226 0h87"/>
       </g>
-      <g class="route-wave">
-        <path class="echo" d="M102 58C148-12 209 141 301 52"/>
-        <path id="out-wave" d="M102 58C158-24 212 151 301 52"/>
-        <g class="route-packet"><use href="#route-pulse"/></g>
-        <g class="route-packet"><use href="#route-pulse" transform="scale(.72)"/></g>
-      </g>
-      <g class="route-wave inbound">
-        <path class="echo" d="M301 59C236 6 174 143 103 69"/>
-        <path id="in-wave" d="M301 59C230-8 180 154 103 69"/>
-        <g class="route-packet"><use href="#route-pulse"/></g>
-        <g class="route-packet"><use href="#route-pulse" transform="scale(.66)"/></g>
+      <!-- Rack centers (72,73) and (328,63) define the local y=0 line.
+           Its slope is -10/256. Scaling the wave height keeps both ends fixed. -->
+      <g transform="matrix(1 -.0390625 0 1 72 73)">
+        <g class="route-wave">
+          <path class="echo" d="M0 0C35 0 44-30 80-27S166 41 220 10Q237 0 256 0"/>
+          <path id="out-wave" d="M0 0C35 0 46-37 82-33S166 49 220 12Q237 0 256 0"/>
+          <g class="route-packet">
+            <animateMotion dur="1.72s" begin="-.66s" repeatCount="indefinite" rotate="auto"><mpath href="#out-wave"/></animateMotion>
+            <use href="#route-pulse"/>
+          </g>
+          <g class="route-packet">
+            <animateMotion dur="2.43s" begin="-1.68s" repeatCount="indefinite" rotate="auto"><mpath href="#out-wave"/></animateMotion>
+            <use href="#route-pulse" transform="scale(.72)"/>
+          </g>
+        </g>
+        <g class="route-wave inbound">
+          <path class="echo" d="M256 0C225 0 205-26 168-19S88 51 36 12Q19 0 0 0"/>
+          <path id="in-wave" d="M256 0C225 0 205-32 168-24S88 60 36 14Q19 0 0 0"/>
+          <g class="route-packet">
+            <animateMotion dur="1.94s" begin="-1.08s" repeatCount="indefinite" rotate="auto"><mpath href="#in-wave"/></animateMotion>
+            <use href="#route-pulse"/>
+          </g>
+          <g class="route-packet">
+            <animateMotion dur="2.81s" begin="-.42s" repeatCount="indefinite" rotate="auto"><mpath href="#in-wave"/></animateMotion>
+            <use href="#route-pulse" transform="scale(.66)"/>
+          </g>
+        </g>
       </g>
       <use href="#route-rack" x="72" y="54"/><use href="#route-rack" x="328" y="44"/>
     </svg>
@@ -1309,12 +1322,26 @@ dialog{--pad:24px;scrollbar-color:var(--ln2) var(--s1)}
             </div>
           </div>
           <div id="traffic-tooltip" class="traffic-tip" aria-hidden="true" hidden>
-            <time id="traffic-time"></time>
+            <time id="traffic-time" class="traffic-stamp"><bdi></bdi> <bdi dir="ltr"></bdi></time>
             <div class="traffic-reading traffic-rx"><span id="traffic-rx-label" dir="auto"></span><strong id="traffic-rx-value" dir="ltr"></strong></div>
             <div class="traffic-reading traffic-tx"><span id="traffic-tx-label" dir="auto"></span><strong id="traffic-tx-value" dir="ltr"></strong></div>
           </div>
         </div>
-        <div class="legend"><span data-traffic="download">↓ Download</span><span data-traffic="upload">↑ Upload</span><small id="traffic-window" dir="auto">Awaiting samples</small></div>
+        <div class="legend" id="traffic-legend">
+          <span data-traffic="download">↓ Download</span><span data-traffic="upload">↑ Upload</span>
+          <small id="traffic-window">Awaiting samples</small>
+          <div class="traffic-tools">
+            <time id="traffic-latest" class="traffic-stamp" hidden><bdi></bdi> <bdi dir="ltr"></bdi></time>
+            <select id="traffic-range" aria-label="Traffic history window">
+              <option value="15">15 minutes</option>
+              <option value="360">6 hours</option>
+              <option value="720">12 hours</option>
+              <option value="1440">24 hours</option>
+              <option value="10080">7 days</option>
+              <option value="43200">30 days</option>
+            </select>
+          </div>
+        </div>
       </article>
     <div id="ov-grid" class="ov-grid">
       <div class="card tiles">
@@ -2046,6 +2073,13 @@ if (persianLabels) {
   $("traffic-inspector").setAttribute("aria-label", "بررسی تاریخچهٔ ترافیک تونل");
   $("panel-sponsor").setAttribute("aria-label", "حامی مالی");
   setText($("traffic-window"), "در انتظار نمونه");
+  for (const id of ["traffic-legend", "traffic-time"]) {
+    $(id).lang = labelLang;
+    $(id).dir = "rtl";
+  }
+  $("traffic-range").setAttribute("aria-label", "بازهٔ نمودار ترافیک");
+  const ranges = ["۱۵ دقیقه", "۶ ساعت", "۱۲ ساعت", "۲۴ ساعت", "۷ روز", "۳۰ روز"];
+  for (const [i, option] of [...$("traffic-range").options].entries()) option.textContent = ranges[i];
   const search = $("t-search");
   search.lang = "fa";
   search.placeholder = "جست‌وجوی نام، روش، IP یا پورت";
@@ -2402,11 +2436,28 @@ function areaPath(values, max, width, height) {
 const trafficPlot = $("traffic-inspector"), trafficTip = $("traffic-tooltip");
 const trafficLayer = $("traffic-layer"), trafficFrame = $("traffic-frame");
 const trafficMotion = matchMedia("(prefers-reduced-motion: reduce)");
-const trafficTimeFormat = new Intl.DateTimeFormat(labelLang, {
-  year: "numeric", month: "short", day: "numeric", hour: "2-digit", minute: "2-digit",
-  second: "2-digit", fractionalSecondDigits: 3, timeZoneName: "short"
+const trafficDate = new Intl.DateTimeFormat(labelLang, {year: "numeric", month: "short", day: "numeric"});
+const trafficClock = new Intl.DateTimeFormat(labelLang, {
+  hour: "2-digit", minute: "2-digit", second: "2-digit", hourCycle: "h23"
 });
-const trafficWindowMs = 240_000;
+function trafficStamp(node, time) {
+  const date = trafficDate.format(time), clock = trafficClock.format(time);
+  node.dateTime = new Date(time).toISOString();
+  setText(node.firstElementChild, date);
+  setText(node.lastElementChild, clock);
+  return date + " · " + clock;
+}
+const trafficRange = $("traffic-range");
+const savedRange = stored("ct-traffic-minutes");
+if ([...trafficRange.options].some(option => option.value === savedRange)) trafficRange.value = savedRange;
+let trafficWindowMs = Number(trafficRange.value) * 60000;
+trafficRange.addEventListener("change", () => {
+  store("ct-traffic-minutes", trafficRange.value);
+  trafficWindowMs = Number(trafficRange.value) * 60000;
+  closeTrafficTip();
+  renderTrafficHistory(null);
+  refresh({force: true});
+});
 const trafficLeft = 12, trafficRight = 576, trafficBottom = 112, trafficTop = 8;
 const trafficDirections = [["rx", "download"], ["tx", "upload"]];
 let trafficSamples = [], trafficScale = 1, trafficIndex = 0, trafficAnimation = null, trafficInView = false;
@@ -2433,7 +2484,7 @@ function readTrafficSamples(aggregate, interval) {
   const times = aggregate?.sample_times_ms, rx = aggregate?.rx_history, tx = aggregate?.tx_history;
   if (!Array.isArray(times)) return [];
   const readRate = value => Number.isFinite(value) && value >= 0 ? value : null;
-  const maxSpacing = Math.min(6000, interval > 0 ? interval * 1500 : 6000);
+  const maxSpacing = interval > 0 ? interval * 1500 : 6000;
   const samples = [];
   let previous = 0, gap = false;
   for (const [index, time] of times.entries()) {
@@ -2498,15 +2549,13 @@ function closeTrafficTip() {
 function inspectTraffic(index, visible) {
   if (!trafficSamples.length) return;
   trafficIndex = Math.max(0, Math.min(trafficSamples.length - 1, index));
-  const sample = trafficSamples[trafficIndex], timestamp = new Date(sample.time);
-  const time = trafficTimeFormat.format(timestamp);
+  const sample = trafficSamples[trafficIndex];
+  const time = trafficStamp($("traffic-time"), sample.time);
   const lines = [time, ...trafficDirections.map(([dir, label]) => trafficLabel(label) + " " + sampleRate(sample[dir]))];
   setAttr(trafficPlot, "aria-valuenow", trafficIndex);
   setAttr(trafficPlot, "aria-valuetext", lines.join(", "));
   if (!visible) return;
   trafficAnimation?.pause();
-  $("traffic-time").dateTime = timestamp.toISOString();
-  setText($("traffic-time"), time);
   const x = sampleTrafficX(sample.time);
   for (const [dir, label] of trafficDirections) {
     const value = sample[dir], marker = $("traffic-" + dir + "-marker");
@@ -2561,18 +2610,18 @@ function renderTrafficPills(aggregate, tunnels) {
 }
 function renderTrafficStatus() {
   const end = trafficSamples.at(-1);
-  const labels = persianLabels ? ["در انتظار نمونه", "متوقف · پنجرهٔ ۴ دقیقه‌ای", "نمونه‌های قدیمی · پنجرهٔ ۴ دقیقه‌ای", "زنده · پنجرهٔ ۴ دقیقه‌ای"]
-    : ["Awaiting samples", "Paused · 4m window", "Stale · 4m window", "Live · 4m window"];
+  const labels = persianLabels ? ["در انتظار نمونه", "متوقف", "دادهٔ قدیمی", "زنده"]
+    : ["Awaiting samples", "Paused", "Stale", "Live"];
   const stale = end && (syncFailed || Math.abs(Date.now() - end.time) > Math.max(12000, trafficCadenceMs * 3));
   const label = labels[!end ? 0 : livePauseReason ? 1 : stale ? 2 : 3];
   setText($("traffic-window"), label);
-  setAttr($("master-chart"), "aria-label", [trafficWords.download, trafficWords.upload, label].join(" · "));
+  setAttr($("master-chart"), "aria-label", [trafficWords.download, trafficWords.upload, label, trafficRange.selectedOptions[0].textContent].join(" · "));
   if (!end) setAttr(trafficPlot, "aria-valuetext", label);
   if (stale) stopTrafficMotion();
 }
-function renderTrafficHistory(aggregate, interval) {
+function renderTrafficHistory(aggregate, interval, bucketSeconds) {
   trafficCadenceMs = Number.isFinite(interval) && interval > 0 ? interval * 1000 : 4000;
-  const samples = readTrafficSamples(aggregate, interval);
+  const samples = readTrafficSamples(aggregate, bucketSeconds || interval);
   if (trafficPlot.hasAttribute("aria-valuetext") && samples.length === trafficSamples.length &&
       samples.every(({time, rx, tx, gap}, i) => {
         const last = trafficSamples[i];
@@ -2595,6 +2644,9 @@ function renderTrafficHistory(aggregate, interval) {
   setAttr(trafficPlot, "aria-disabled", String(!samples.length));
   setAttr(trafficPlot, "aria-valuemax", Math.max(0, samples.length - 1));
   const end = samples.at(-1);
+  const latest = $("traffic-latest");
+  latest.hidden = !end;
+  if (end) trafficStamp(latest, end.time);
   renderTrafficStatus();
   if (!end) {
     closeTrafficTip();
@@ -3371,7 +3423,7 @@ function renderVisibleView() {
   if (currentView === "overview") {
     renderSystem(latestSystem);
     renderTrafficPills(telemetry?.aggregate, overviewTunnelsKnown ? allTunnels : null);
-    renderTrafficHistory(telemetry?.aggregate, telemetry?.sample_seconds);
+    renderTrafficHistory(telemetry?.aggregate, telemetry?.sample_seconds, telemetry?.bucket_seconds);
     renderAlerts(allTunnels);
   } else if (currentView === "tunnels") renderTunnels();
   else if (currentView === "manage") {
@@ -3396,7 +3448,10 @@ async function refresh({ force = false, reportErrors = false, generation = liveE
   overviewController = controller;
   const task = (async () => {
     // Up to 250 peers are verified in groups of 12. Slow engine probes can take four seconds per group.
-    const data = await api("/api/overview", { signal: controller?.signal, timeout: 120000 });
+    const minutes = trafficRange.value;
+    const path = minutes === "15" ? "/api/overview" : "/api/overview?traffic=" + minutes;
+    const data = await api(path, { signal: controller?.signal, timeout: 120000 });
+    if (minutes !== trafficRange.value) return;
     if (epoch !== sessionEpoch || (loaded && generation !== liveEpoch)) return;
     csrf = data.csrf_token;
     panel = data.panel || {};
