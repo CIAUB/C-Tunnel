@@ -25,14 +25,7 @@ Forward ports from a server in Iran to one or more servers abroad (Kharej). This
 
 ## Project sponsor
 
-Webdade (وبداده) sponsors C-Tunnel.
-
-<p align="center">
-  <a href="https://t.me/WebdadeBot?start=cb_cia"><img src="assets/sponsor.png" alt="Webdade (وبداده)" width="320"></a>
-</p>
-<p align="center">
-  <a href="https://t.me/WebdadeBot?start=cb_cia"><strong>Open Webdade on Telegram</strong></a> · <a href="assets/sponsor_promo.mp4">Watch the video (MP4, 12 s)</a>
-</p>
+[Webdade](https://t.me/WebdadeBot?start=cb_cia) sponsors C-Tunnel.
 
 ## Install
 

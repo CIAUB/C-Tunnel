@@ -25,14 +25,7 @@
 
 ## حامی پروژه
 
-وبداده (Webdade) حامی پروژهٔ C-Tunnel است.
-
-<p align="center">
-  <a href="https://t.me/WebdadeBot?start=cb_cia"><img src="assets/sponsor.png" alt="Webdade (وبداده)" width="320"></a>
-</p>
-<p align="center">
-  <a href="https://t.me/WebdadeBot?start=cb_cia"><strong>ورود به ربات وبداده در تلگرام</strong></a> · <a href="assets/sponsor_promo.mp4">تماشای ویدیو (MP4، ۱۲ ثانیه)</a>
-</p>
+[وبداده](https://t.me/WebdadeBot?start=cb_cia) حامی مالی این پروژه است.
 
 ## نصب
 
