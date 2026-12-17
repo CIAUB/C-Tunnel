@@ -8,6 +8,7 @@ import (
 	"os"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 )
 
@@ -233,6 +234,46 @@ func TestSetupAndQueuedDatagrams(t *testing.T) {
 	if _, err := io.ReadFull(y, d[:3]); err != nil || !bytes.Equal(d[:3], []byte{0, 1, 1}) {
 		t.Fatalf("expired frame corrupted next record: %v %v", d, err)
 	}
+}
+
+// The send queue owns only local waiting time. A slow link must not spend
+// the receiver's budget, and even an idle writer must release stale data.
+func TestDatagramQueueAge(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		s := &Session{udpLimit: udpLimit, streams: make(map[uint32]*Stream)}
+		tx, rx := s.addStream(1), s.addStream(2)
+		if err := rx.SetDatagramMode(); err != nil {
+			t.Fatal(err)
+		}
+		if err := tx.WriteDatagram([]byte("live")); err != nil {
+			t.Fatal(err)
+		}
+		time.Sleep(140 * time.Millisecond) // local writer stall
+		r := s.queue[0].packet.consume()
+		if r == nil || s.Stats().UDPQueuedBytes != 0 {
+			t.Fatal("short stall expired the packet or retained its credit")
+		}
+		time.Sleep(125 * time.Millisecond) // one way at 250 ms RTT
+		rx.receiveDatagram(frame{body: r.body, charge: r})
+		time.Sleep(125 * time.Millisecond)
+		rx.SetReadDeadline(time.Now().Add(time.Millisecond))
+		var buf [6]byte
+		if _, err := io.ReadFull(rx, buf[:]); err != nil || string(buf[:]) != "\x00\x04live" {
+			t.Fatalf("arrival did not start a fresh receive budget: %x, %v", buf, err)
+		}
+
+		if err := tx.WriteDatagram([]byte("stale")); err != nil {
+			t.Fatal(err)
+		}
+		time.Sleep(250 * time.Millisecond)
+		tx.expireMessages(time.Now())
+		if got := s.Stats(); got.UDPQueuedBytes != 0 || got.Expired != 1 {
+			t.Fatalf("stale datagram retained: %+v", got)
+		}
+		if s.queue[1].packet.consume() != nil || s.Stats().Expired != 1 {
+			t.Fatal("late dequeue must neither send nor expire the packet twice")
+		}
+	})
 }
 
 func TestPacketWindow(t *testing.T) {

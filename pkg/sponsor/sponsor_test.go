@@ -15,6 +15,23 @@ import (
 	"ctunnel/pkg/tgrelay"
 )
 
+func TestEmbeddedSponsorMatchesPublishedAssets(t *testing.T) {
+	for name, embedded := range map[string][]byte{
+		"sponsor.png":       defaultImage,
+		"sponsor_promo.mp4": defaultPromoVideo,
+		"sponlink.txt":      []byte(defaultSponlink),
+		"spontext.txt":      []byte(defaultSpontext),
+	} {
+		asset, err := os.ReadFile(filepath.Join("..", "..", "assets", name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !bytes.Equal(embedded, asset) {
+			t.Errorf("embedded sponsor differs from assets/%s", name)
+		}
+	}
+}
+
 func TestDefaultFallbackPresentOffline(t *testing.T) {
 	dir := t.TempDir()
 	st := Load(dir)
@@ -271,9 +288,10 @@ func TestMultiFormatDetectionMatchingAndRotation(t *testing.T) {
 		}
 	}
 
-	// Verify embedded defaults contain both PNG and lightweight MP4 (<400 KB) and rotate without back-to-back repeats.
-	if len(defaultPromoVideo) == 0 || len(defaultPromoVideo) > 400<<10 {
-		t.Fatalf("embedded promo video size=%d bytes, want 1..409600", len(defaultPromoVideo))
+	// Verify embedded defaults contain both PNG and lightweight MP4 (formerly <400 KB, now up to 512 KiB for Webdade) and rotate without back-to-back repeats.
+	const maxEmbeddedVideo = 512 << 10
+	if len(defaultPromoVideo) == 0 || len(defaultPromoVideo) > maxEmbeddedVideo {
+		t.Fatalf("embedded promo video size=%d bytes, want 1..%d", len(defaultPromoVideo), maxEmbeddedVideo)
 	}
 	if mime, kind, ok := DetectMediaMIME(defaultPromoVideo); !ok || mime != "video/mp4" || kind != KindVideo {
 		t.Fatalf("DetectMediaMIME(defaultPromoVideo) = (%q, %q, %v)", mime, kind, ok)

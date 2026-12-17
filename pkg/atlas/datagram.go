@@ -7,6 +7,10 @@ import (
 	"time"
 )
 
+// Only complete datagrams waiting for a local writer age against this limit.
+// No deadline travels on the wire. Assembly and receipt use their own clocks.
+const sendQueueTTL = 250 * time.Millisecond
+
 // Both sockets queue handles, not copies of the payload. A close or expiry
 // can reclaim a datagram even while a socket writer is blocked.
 type outgoing struct {
@@ -160,7 +164,7 @@ func (st *Stream) writeDatagrams(p []byte) int {
 func (st *Stream) queueDatagram(buf *reservation) {
 	s := st.s
 	m := handles.Get().(*outgoing)
-	*m = outgoing{owner: st, buf: buf, expires: time.Now().Add(datagramTTL)}
+	*m = outgoing{owner: st, buf: buf, expires: time.Now().Add(sendQueueTTL)}
 	st.out[m] = struct{}{}
 	f := frame{op: datagram, id: st.id, packet: m}
 	if s.stats.UDPActive && st.ready && len(buf.body) <= maxPayload {

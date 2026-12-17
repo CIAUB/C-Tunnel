@@ -23,6 +23,17 @@ Forward ports from a server in Iran to one or more servers abroad (Kharej). This
 6. [Install offline](#install-offline)
 7. [License and changes](#license-and-changes)
 
+## Project sponsor
+
+Webdade (وبداده) sponsors C-Tunnel.
+
+<p align="center">
+  <a href="https://t.me/WebdadeBot?start=cb_cia"><img src="assets/sponsor.png" alt="Webdade (وبداده)" width="320"></a>
+</p>
+<p align="center">
+  <a href="https://t.me/WebdadeBot?start=cb_cia"><strong>Open Webdade on Telegram</strong></a> · <a href="assets/sponsor_promo.mp4">Watch the video (MP4, 12 s)</a>
+</p>
+
 ## Install
 
 On **both servers**, use Linux with systemd and open a root Bash shell. Allow the ports or IP protocols required by the method you choose.

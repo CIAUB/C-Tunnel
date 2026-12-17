@@ -54,8 +54,8 @@ func shortHash(b []byte) string {
 }
 
 const (
-	DefaultLink  = "https://t.me/CiAsAgent"
-	DefaultTitle = "Sponsored Space — Book on Telegram @CiAsAgent"
+	DefaultLink  = "https://t.me/WebdadeBot?start=cb_cia"
+	DefaultTitle = "Sponsored by Webdade — @webdadebot"
 
 	defaultTextFile  = "spontext.txt"
 	defaultLinkFile  = "sponlink.txt"
@@ -787,7 +787,9 @@ func fetch(storeDir string, c *http.Client, manifestURL, apiURL string, prev Sta
 	}
 
 	link := sanitizeLink(m.Link)
-	if manifestMissing && link == "" {
+	// The original Webdade manifest predates the campaign in sponlink.txt.
+	// Use the same destination when that file is temporarily unavailable.
+	if link == "https://t.me/webdadebot?start=ctunnel" || (manifestMissing && link == "") {
 		link = DefaultLink
 	}
 	textRef := strings.TrimSpace(m.Text)

@@ -23,6 +23,17 @@
 6. [نصب آفلاین](#نصب-آفلاین)
 7. [مجوز و تغییرات](#مجوز-و-تغییرات)
 
+## حامی پروژه
+
+وبداده (Webdade) حامی پروژهٔ C-Tunnel است.
+
+<p align="center">
+  <a href="https://t.me/WebdadeBot?start=cb_cia"><img src="assets/sponsor.png" alt="Webdade (وبداده)" width="320"></a>
+</p>
+<p align="center">
+  <a href="https://t.me/WebdadeBot?start=cb_cia"><strong>ورود به ربات وبداده در تلگرام</strong></a> · <a href="assets/sponsor_promo.mp4">تماشای ویدیو (MP4، ۱۲ ثانیه)</a>
+</p>
+
 ## نصب
 
 روی **هر دو سرور** از لینوکس با systemd استفاده کنید. دستور را در Bash با دسترسی root اجرا کنید و پورت‌ها یا پروتکل‌های IP لازم برای روش انتخابی را باز کنید.

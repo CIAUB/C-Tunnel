@@ -23,6 +23,17 @@
 6. [Офлайн-установка](#офлайн-установка)
 7. [Лицензия и изменения](#лицензия-и-изменения)
 
+## Спонсор проекта
+
+Webdade (وبداده) поддерживает проект C-Tunnel.
+
+<p align="center">
+  <a href="https://t.me/WebdadeBot?start=cb_cia"><img src="assets/sponsor.png" alt="Webdade (وبداده)" width="320"></a>
+</p>
+<p align="center">
+  <a href="https://t.me/WebdadeBot?start=cb_cia"><strong>Открыть бота Webdade в Telegram</strong></a> · <a href="assets/sponsor_promo.mp4">Смотреть видео (MP4, 12 с)</a>
+</p>
+
 ## Установка
 
 На **обоих серверах** используйте Linux с systemd. Выполните команду в Bash от имени root. Разрешите порты или IP-протоколы, которые нужны выбранному методу.

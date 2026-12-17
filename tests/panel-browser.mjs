@@ -440,6 +440,7 @@ async function exerciseTunnelTelemetry() {
  for (let index = 0; index < 4; index++) state.tunnels.push(makeTunnel({ family: 'L3-Direct' }));
  const [first, second, third, waiting] = state.tunnels;
  first.port = 10000;
+ first.remote_ip = '2001:db8::8';
  second.port = 443;
  third.port = 9000;
  waiting.port = 10100;
@@ -451,7 +452,7 @@ async function exerciseTunnelTelemetry() {
  const observed = { rate_valid: true, rx_mbps: 0, tx_mbps: 22, ping_ok: true, rtt_ms: 10, jitter_ms: 0, loss_pct: 0 };
  let payload = { ...overview(), telemetry: {
   ...telemetry(), tunnels: {
-   [first.name]: observed,
+   [first.name]: { ...observed, tx_mbps: 22.049, tx_history: [10, 22.049, 25.568], rx_history: [0, 0.00021378, 0] },
    [second.name]: { ...observed, rx_mbps: 42, tx_mbps: 0, rtt_ms: 30, jitter_ms: 2 },
    [third.name]: { ...observed, rate_valid: false, ping_ok: false, rtt_ms: 100, jitter_ms: 100 },
    [waiting.name]: { ...observed, tx_mbps: 0, rtt_ms: 200, jitter_ms: 200 },
@@ -470,6 +471,10 @@ async function exerciseTunnelTelemetry() {
   const card = page.getByRole('article', { name: first.name, exact: true });
   assert.deepEqual(await card.locator('.tunnel-health dd').allTextContents(), ['10 ms', '0 ms', '0s']);
   assert.deepEqual(await card.locator('.rates b').allTextContents(), ['0', '22']);
+  assert.equal(await card.locator('figcaption').textContent(), 'Peak 25.6 Mb/s');
+  assert.equal(await card.locator('.kv .k').first().textContent(), 'Peer · IPv6');
+  assert.equal(await card.locator('.kv .v').first().textContent(), '[2001:db8::8]:10000');
+  assert.match(await card.locator('svg.tunnel-traffic-chart').getAttribute('aria-label'), /213\.8 b\/s/);
   assert.equal(await page.getByRole('article', { name: waiting.name, exact: true }).locator('.state').textContent(), 'Awaiting peer');
   assert.deepEqual(await page.getByRole('article', { name: second.name, exact: true }).locator('.tunnel-health dd').allTextContents(), ['30 ms', '2 ms', '1h 1m 1s']);
   assert.deepEqual(await page.getByRole('article', { name: third.name, exact: true }).locator('.tunnel-health dd').allTextContents(), ['—', '—', '—']);
@@ -1056,7 +1061,11 @@ async function exerciseOverviewTraffic() {
   };
   await assertRingsOnCurves();
   await page.keyboard.press('ArrowRight');
-  assert.equal(await page.locator('#traffic-rx-value').textContent(), '9.125 Mb/s');
+  assert.equal(await page.locator('#traffic-rx-value').textContent(), '9.1 Mb/s');
+  assert.match(await plot.getAttribute('aria-valuetext'), /9\.1 Mb\/s/);
+  await page.keyboard.press('ArrowRight');
+  assert.equal(await page.locator('#traffic-tx-value').textContent(), '4.3 Mb/s');
+  await page.keyboard.press('ArrowLeft');
   assert.equal(await page.locator('#traffic-tx-value').textContent(), '—');
   assert.equal(await page.locator('#traffic-tx-marker').isHidden(), true);
   await page.keyboard.press('Escape');
@@ -1158,6 +1167,10 @@ async function exerciseOverviewTraffic() {
    Object.defineProperty(document, 'hidden', { get: () => false });
    document.dispatchEvent(new Event('visibilitychange'));
   });
+  state.trafficFixture = { sample_times_ms: [selected], rx_history: [0.9], tx_history: [0.1] };
+  await page.evaluate(() => refresh({ force: true }));
+  assert.equal(await page.locator('#traffic-unit').textContent(), 'kb/s');
+  assert.deepEqual(await page.locator('#traffic-ticks span').allTextContents(), ['1,000', '750', '500', '250', '0']);
   state.trafficFixture = { sample_times_ms: [], rx_history: [], tx_history: [] };
   await page.evaluate(() => refresh({ force: true }));
   assert.equal(await windowLabel.textContent(), 'Awaiting samples');
@@ -1276,10 +1289,11 @@ async function exercisePageScroll() {
    await page.locator('#tunnels article').first().waitFor();
    await page.locator('#view-tunnels').evaluate(section =>
     Promise.allSettled(section.getAnimations().map(animation => animation.finished)));
+   await page.locator('#panel-sponsor .sc-media.ready').waitFor();
    const positions = () => page.evaluate(() => {
     const panelElements = {
      header: 'header', sidebar: '.rail', navigation: 'nav[role="tablist"]',
-     status: '#sync-status', toolbar: '#t-toolbar'
+     status: '#sync-status', sponsor: '#panel-sponsor .sc-card', toolbar: '#t-toolbar'
     };
     return Object.fromEntries(Object.entries(panelElements).map(([name, selector]) =>
      [name, document.querySelector(selector).getBoundingClientRect().bottom]));
@@ -1293,14 +1307,24 @@ async function exercisePageScroll() {
    }, target);
    assert.equal(distance, target, 'The tunnel list should extend beyond the controls');
    const after = await positions();
+   if (viewport.width > 850) {
+    const rail = await page.locator('.rail').evaluate(node => ({
+     top: node.getBoundingClientRect().top, overflow: node.scrollHeight - node.clientHeight
+    }));
+    assert.ok(rail.top >= 0 && rail.top < 24, 'desktop rail should stay near the top');
+    assert.equal(rail.overflow, 0, 'the sponsor must fit without an inner scrollbar');
+   }
    for (const [name, bottom] of Object.entries(after)) {
-    if (Math.abs(before[name] - distance - bottom) >= 1) {
+    if (viewport.width > 850 && ['sidebar', 'navigation', 'status', 'sponsor'].includes(name)) {
+     assert.ok(bottom > 0 && bottom <= viewport.height, name + ' should remain visible on desktop');
+     assert.ok(Math.abs((before.sidebar - before[name]) - (after.sidebar - bottom)) < 1);
+    } else if (Math.abs(before[name] - distance - bottom) >= 1) {
      failures.push(`${name} stayed in place at ${viewport.width}px (bottom after scroll: ${bottom}px)`);
     }
    }
   } finally { await page.close(); }
  }
- assert.deepEqual(failures, [], 'Panel controls should scroll with the page');
+ assert.deepEqual(failures, [], 'Header, toolbar and mobile navigation should scroll with the page');
 }
 
 try {
@@ -1530,6 +1554,13 @@ try {
   assert.equal(await streamPage.locator('#f-backup option[value="' + name + '"]').isDisabled(), true);
  }
  await streamPage.locator('[data-tmode="1"]').click();
+ const searchProtocol = streamPage.getByRole('searchbox', { name: 'Search protocol' });
+ const selectedProtocol = await streamPage.locator('#f-method').inputValue();
+ await searchProtocol.fill('not-a-protocol');
+ assert.equal(await streamPage.getByText('No matching protocols').isVisible(), true);
+ await streamPage.getByRole('button', { name: 'Clear protocol filters' }).click();
+ assert.equal(await searchProtocol.inputValue(), '');
+ assert.equal(await streamPage.locator('#f-method').inputValue(), selectedProtocol);
  assert.equal(await streamPage.locator('#proto-grid .proto-card').count(), 15);
  await streamPage.locator('.proto-card').filter({ has: streamPage.locator('code', { hasText: /^wss$/ }) }).click();
  assert.equal(await realClientIP.isChecked(), false);
@@ -1662,8 +1693,9 @@ try {
  await streamPage.locator('#dlg-link .dfoot [data-close]').click();
  const atlasRuntime = streamPage.locator('.tun').filter({ hasText: 'Atlas UDP' });
  await atlasRuntime.locator('.atlas-resources').waitFor();
+ assert.equal(await atlasRuntime.locator('.tun-protocol').textContent(), 'Atlas');
  assert.equal(await atlasRuntime.locator('.atlas-resources').textContent(),
-  'Atlas TCP buffer 2.0 MiB / 64.0 MiB · TCP peak 3.0 MiB · Backpressure 4 · UDP queued 512.0 KiB · Go memory target 512.0 MiB');
+  'Atlas TCP buffer 2 MiB / 64 MiB · TCP peak 3 MiB · Backpressure 4 · UDP queued 512 KiB · Go memory target 512 MiB');
  assert.ok(await atlasRuntime.evaluate(card => card.scrollWidth <= card.clientWidth));
  await streamPage.close();
  reset();
@@ -1672,10 +1704,20 @@ try {
  await login(ui);
  const sponsor = ui.locator('#panel-sponsor');
  await sponsor.locator('.sc-media.ready img').waitFor();
- assert.equal(await sponsor.locator('.sc-cta').getAttribute('href'), sponsorLink);
+ async function checkSponsorLinks() {
+  assert.equal(await sponsor.locator('.sc-cta').textContent(), sponsorLabel);
+  for (const selector of ['.sc-link', '.sc-cta']) {
+   const link = sponsor.locator(selector);
+   assert.equal(await link.getAttribute('href'), sponsorLink);
+   assert.equal(await link.getAttribute('target'), '_blank');
+   assert.equal(await link.getAttribute('rel'), 'noopener noreferrer');
+  }
+ }
+ await checkSponsorLinks();
  await sponsor.getByRole('button', { name: 'Switch sponsor preview' }).click();
  await sponsor.locator('.sc-media.ready video').waitFor();
  assert.ok(await sponsor.locator('video').evaluate(video => video.readyState >= 2 && video.videoWidth > 0));
+ await checkSponsorLinks();
  await ui.setViewportSize({ width: 360, height: 800 });
  assert.equal(await ui.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
  await sponsor.getByRole('button', { name: 'Switch sponsor preview' }).click();
@@ -1703,7 +1745,7 @@ try {
  await ui.locator('#view-test').waitFor();
  await ui.keyboard.press('ArrowRight');
  await ui.locator('#tunnels .state').filter({ hasText: 'Awaiting peer' }).waitFor();
- assert.equal(await ui.locator('#tunnels .traffic-totals bdi').first().textContent(), '2.0 MiB', 'opening Tunnels must use the latest poll');
+ assert.equal(await ui.locator('#tunnels .traffic-totals bdi').first().textContent(), '2 MiB', 'opening Tunnels must use the latest poll');
  await ui.keyboard.press('Home');
  await ui.locator('#view-overview').waitFor();
  await ui.locator('#theme-btn').click();
