@@ -615,9 +615,18 @@ button.copy-block{display:block;width:100%;direction:ltr;text-align:left}
 .mode-card span{font-size:12px;color:var(--mu);line-height:1.35}
 .proto-picker{display:grid;gap:12px;padding:16px;border:1px solid var(--ln);border-radius:var(--r);background:var(--field)}
 .proto-top{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.proto-subgroups{display:flex;gap:4px;max-width:100%;margin:2px 4px 8px;padding:3px;border:1px solid var(--ln);border-radius:var(--r);background:var(--s2)}
+.proto-subgroups button{min-width:0;flex:1;padding:7px 8px;font:inherit;font-weight:600;font-size:13px;background:transparent;color:var(--mu);border:1px solid transparent;border-radius:4px}
+.proto-subgroups button[aria-pressed=true]{color:var(--tx);background:var(--s1);border-color:var(--ln2)}
+.proto-subgroups button:focus-visible{outline:2px solid var(--focus)}
+.proto-divider{grid-column:1/-1;color:var(--mu);font-weight:600;font-size:12px;padding:6px 0 2px;border-top:1px solid var(--ln)}
+.proto-grid.originals{grid-template-columns:repeat(auto-fit,minmax(min(100%,180px),1fr))}
+.proto-grid.originals .proto-card-desc{display:block;overflow-wrap:anywhere}
+.proto-grid.originals .proto-card-head{flex-wrap:wrap}
 .proto-tabs{display:flex;gap:8px;flex-wrap:wrap;flex:1}
 .proto-tab{min-height:36px;padding:0 12px;border:1px solid var(--ln2);border-radius:var(--r);background:var(--s1);color:var(--mu);font-size:12px;font-weight:600;cursor:pointer}
 .proto-tab:hover{color:var(--tx);border-color:var(--ln3)}
+.proto-tab.original,.proto-tag.original{color:var(--focus);border-color:color-mix(in srgb,var(--focus) 42%,var(--ln));white-space:normal}
 .proto-tab[aria-pressed=true]{background:var(--ac);color:var(--ac-tx);border-color:var(--ac)}
 .proto-search{min-height:40px;font-size:13px}
 .proto-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(168px,1fr));gap:8px;max-height:280px;overflow:auto;padding:4px}
@@ -783,7 +792,7 @@ button.copy-block{display:block;width:100%;direction:ltr;text-align:left}
 .traffic-header{display:grid;gap:8px;text-align:start}
 .traffic-heading{font-size:14px;font-weight:600}
 #overview-traffic{padding:var(--view-space)}
-.traffic-plot{position:relative;display:grid;grid-template-columns:auto minmax(0,1fr);gap:8px;margin-top:auto;border-radius:6px;touch-action:pan-y pinch-zoom;direction:ltr}
+.traffic-plot{position:relative;min-width:0;display:grid;grid-template-columns:auto minmax(0,1fr);gap:8px;margin-top:auto;border-radius:6px;touch-action:pan-y pinch-zoom;direction:ltr}
 .traffic-axis{position:relative;display:grid;min-width:5ch;grid-template-rows:auto 1fr;justify-items:end;padding:0 4px 2px 0;color:var(--mu);font:11px/1 var(--mono)}
 .traffic-axis strong{font-weight:600;justify-self:end;transform:translateY(-1.15em)}
 #traffic-ticks{position:absolute;inset:6.6667% 4px 6.6667% 0;display:grid;grid-template-rows:repeat(4,1fr) 0;justify-items:end}
@@ -801,10 +810,7 @@ button.copy-block{display:block;width:100%;direction:ltr;text-align:left}
 .traffic-rx{--trace:var(--download)}
 .traffic-tx{--trace:var(--upload)}
 .traffic-tip{position:absolute;z-index:2;top:5px;display:grid;gap:5px;max-width:calc(100% - 20px);padding:9px 11px;border:1px solid var(--ln3);border-radius:var(--r);background:var(--s1);color:var(--tx);box-shadow:var(--lift);font:12px/1.4 var(--mono);pointer-events:none}
-.traffic-tip{left:var(--tip-x,50%);transform:translateX(calc(-1 * var(--tip-x,50%)))}
-@media(prefers-reduced-motion:no-preference){
-  .traffic-tip{transition:left 100ms ease-out,transform 100ms ease-out}
-}
+.traffic-tip{left:0;width:max-content;box-sizing:border-box;overflow-wrap:anywhere;transform:translateX(var(--tip-offset,0px))}
 .traffic-tip time{color:var(--mu);font-size:12px}
 .traffic-tip .traffic-reading{display:grid;grid-template-columns:7px auto 1fr;align-items:center;gap:6px;overflow-wrap:anywhere}
 .traffic-reading::before{content:"";width:6px;height:6px;border-radius:50%;background:var(--trace)}
@@ -892,7 +898,7 @@ dialog{overscroll-behavior:contain;scroll-padding-block:12px 80px}
 .dock button[aria-selected=true] .lbl{font-weight:600}
 
 .resource-grid .meter{min-inline-size:0}
-#overview-traffic{gap:16px}
+#overview-traffic{gap:16px;min-width:0;contain:layout;overflow:hidden}
 .traffic-heading{font-size:15px}
 .traffic-consumption{display:grid;gap:4px;color:var(--mu);font-size:13px}
 .traffic-consumption strong{color:var(--tx);font-size:clamp(24px,2.2vw,32px);font-weight:500;line-height:1.2;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
@@ -1438,6 +1444,7 @@ dialog{--pad:24px;scrollbar-color:var(--ln2) var(--s1)}
               <button type="button" class="chip-btn" data-pick-fam="all">Select all</button>
               <button type="button" class="chip-btn" data-pick-fam="none">Clear</button>
               <button type="button" class="chip-btn" data-pick-fam="Reverse-L4">Layer 4</button>
+              <button type="button" class="chip-btn" data-pick-fam="Core">Core Engines</button>
               <button type="button" class="chip-btn" data-pick-fam="Gaming">Gaming</button>
               <button type="button" class="chip-btn" data-pick-fam="Stealth">Stealth</button>
               <button type="button" class="chip-btn" data-pick-fam="L3-Direct">L3 Kernel</button>
@@ -1710,6 +1717,7 @@ dialog{--pad:24px;scrollbar-color:var(--ln2) var(--s1)}
         <div id="proto-tabs" class="proto-tabs" role="group" aria-label="Protocol family filter"></div>
         <input id="proto-search" class="proto-search" type="search" placeholder="Search protocols…" aria-label="Search protocol" autocomplete="off">
       </div>
+      <div id="proto-subgroups" class="proto-subgroups" role="group" hidden></div>
       <div id="proto-grid" class="proto-grid" role="listbox" aria-label="Protocols"></div>
       <div id="proto-empty" hidden>
         <p role="status">No matching protocols</p>
@@ -2695,10 +2703,28 @@ function inspectTraffic(index, visible) {
   // Avoid layout rounding on steep spans by moving the full-width overlay.
   markers.style.transform = "translateX(" + x / 6 + "%)";
   markers.hidden = false;
-  // Matching percentages on the plot and tip keep the readout within both edges.
-  trafficTip.style.setProperty("--tip-x", (x / 600 * 100) + "%");
   trafficTip.hidden = false;
+  positionTrafficTip(x);
 }
+function positionTrafficTip(x) {
+  // The axis is outside the frame. Convert the sample into plot coordinates
+  // before choosing a side, then clamp the entire readout to the visible plot.
+  const plot = trafficPlot.getBoundingClientRect();
+  const frame = trafficFrame.getBoundingClientRect();
+  const anchor = frame.left - plot.left + frame.width * x / 600;
+  const viewport = window.visualViewport;
+  const start = Math.max(0, (viewport?.offsetLeft || 0) - plot.left) + 4;
+  const end = Math.min(plot.width, (viewport?.offsetLeft || 0) + (viewport?.width || innerWidth) - plot.left) - 4;
+  const width = trafficTip.getBoundingClientRect().width;
+  const preferred = anchor + 12 + width <= end ? anchor + 12 : anchor - 12 - width;
+  const offset = Math.max(start, Math.min(preferred, end - width));
+  trafficTip.style.setProperty("--tip-offset", offset + "px");
+}
+function repositionTrafficTip() {
+  if (!trafficTip.hidden && trafficSamples[trafficIndex]) positionTrafficTip(sampleTrafficX(trafficSamples[trafficIndex].time));
+}
+new ResizeObserver(repositionTrafficTip).observe(trafficFrame);
+window.visualViewport?.addEventListener("resize", repositionTrafficTip);
 function pointAtTraffic(event) {
   if (!trafficSamples.length || (event.type === "pointermove" && event.pointerType !== "mouse" &&
       !event.buttons && trafficTip.hidden)) return;
@@ -2833,7 +2859,7 @@ function tunnelState(t) {
 function legacyDirectL4(t) { return t.legacy_direct_l4 ?? (!t.reverse && (t.direct_l4 || t.no_interface)); }
 function methodLabel(t) {
   if (legacyDirectL4(t)) return t.method + " (Legacy Direct L4)";
-  if (t.family === "Reverse-L4" || t.method === "atlas" || t.method === "game-kcp") return (t.family === "Gaming" ? "rev+" : "") + t.method;
+  if (t.family === "Reverse-L4" || isCoreEngine(t.method) || t.method === "game-kcp") return (t.family === "Gaming" ? "rev+" : "") + t.method;
   if (!t.reverse) return t.method;
   return (t.family === "UDP-Crypt" || t.family === "Stealth" || t.family === "Gaming" || t.method === "wireguard" ? "rev+" : "frp+") + t.method;
 }
@@ -3153,7 +3179,7 @@ function updateTunnel(c, t) {
   const onBackup = t.status && t.status.on_backup;
   updateAtlas(c, t.status || {});
   const method = onBackup ? t.status.active_method : methodLabel(t);
-  setText(c.protocol, method === "atlas" ? "Atlas" : method);
+  setText(c.protocol, method === "atlas" ? "Atlas" : method === "helios" ? "Helios" : method);
   setText(c.meth, [onBackup && legacyDirectL4(t) ? "Legacy Direct L4" : "", profileLabel(t), t.legacy ? "LEGACY" : "", t.family, t.role, t.reverse ? "reverse" : "direct",
     t.send_real_client_ip ? "Send Real Client IP (TCP)" : "",
     t.backup_method && !onBackup ? "backup " + t.backup_method : ""].filter(Boolean).join(" · "));
@@ -3267,7 +3293,7 @@ function encryptedTunnel(t) {
   const spec = methods.find(m => m.Name === name);
   const family = spec?.Family || (name === t.method ? t.family : "");
   if (["UDP-Crypt", "Stealth", "Gaming"].includes(family)) return true;
-  if (["wireguard", "xfrm-ipsec", "quic-datagram", "atlas", "wss", "wssmux", "udp", "udpmux", "pck", "game-kcp"].includes(name)) return true;
+  if (["wireguard", "xfrm-ipsec", "quic-datagram", "atlas", "helios", "wss", "wssmux", "udp", "udpmux", "pck", "game-kcp"].includes(name)) return true;
   // The reverse/direct kernel carrier encrypts payloads even without pinned TLS.
   if (spec?.SupportsFRP && (t.carrier || t.reverse)) return true;
   return !!t.stream_tls && ["tcp", "tcpmux", "ws", "wsmux"].includes(name);
@@ -3930,7 +3956,7 @@ function num(id) { const v = $(id).value.trim(); return v === "" ? 0 : Number(v)
 let protoFamFilter = "all", protoSearchQuery = "", tunnelProfile = "auto", editingTunnel = null;
 
 function requiresPinnedTLS(method) {
-  return method?.PinnedTLSRequired ?? ["quic-datagram", "atlas"].includes(method?.Name);
+  return method?.PinnedTLSRequired ?? ["quic-datagram", "atlas", "helios"].includes(method?.Name);
 }
 function testableMethods() {
   return methods.filter(m => m.StandaloneTestAvailable ?? (!m.Legacy && !m.IPv6Underlay));
@@ -3963,12 +3989,21 @@ function isCryptMethod(m) {
   return !!(m && (m.Family === "UDP-Crypt" || m.Family === "Stealth" || (m.Family === "Gaming" && m.Name !== "game-kcp")));
 }
 
-const websocketTitlesFA = {
+function isCoreEngine(name) { return name === "atlas" || name === "helios"; }
+function pickerFamily(m) { return isCoreEngine(m.Name) ? "Core" : m.Family; }
+function originalGroup(m) { return isCoreEngine(m.Name) || m.Family === "Gaming"; }
+let originalFilter = "Core";
+const protocolTitlesFA = {
+  "game-udp": "ارسال فوری بسته‌های بازی روی UDP برای مسیرهای کم‌اتلاف",
+  "game-fec": "بازیابی بسته‌های از دست‌رفته با دادهٔ افزونه",
+  "game-dup": "ارسال دو نسخه از بسته‌های کوچک برای مسیرهای ناپایدار",
+  atlas: "انتقال روی یک پورت با دو مسیر TCP و UDP و گواهی پین‌شده",
+  helios: "انتقال ترافیک TCP و UDP روی یک اتصال سبک TCP با TLS 1.3",
   ws: "وب‌سوکت", wsmux: "وب‌سوکت با چندگانه‌سازی",
   wss: "وب‌سوکت امن", wssmux: "وب‌سوکت امن با چندگانه‌سازی"
 };
 function protocolTitle(m) {
-  return (persianLabels && websocketTitlesFA[m.Name]) || m.Title;
+  return (persianLabels && protocolTitlesFA[m.Name]) || m.Title;
 }
 function protocolSearchText(value) {
   return value.toLowerCase().replace(/quicgram/g, "quic-datagram").replace(/وب[\s‌-]*سوکت/g, "وبسوکت");
@@ -3985,10 +4020,11 @@ function fillCreateMethods() {
     }
     const groups = {};
     for (const m of methods) {
-      if (!groups[m.Family]) { groups[m.Family] = el("optgroup"); groups[m.Family].label = familyLabel[m.Family] || m.Family; sel.appendChild(groups[m.Family]); }
+      const group = pickerFamily(m);
+      if (!groups[group]) { groups[group] = el("optgroup"); groups[group].label = (originalGroup(m) ? familyLabel.Originals + " / " : "") + (familyLabel[group] || group); sel.appendChild(groups[group]); }
       const o = el("option", "", m.Name + (m.Legacy ? " [legacy]" : "") + " — " + protocolTitle(m));
       o.value = m.Name;
-      groups[m.Family].appendChild(o);
+      groups[group].appendChild(o);
     }
     if (prev) sel.value = prev;
   }
@@ -3997,6 +4033,11 @@ let testMethodsReady = false;
 function fillTestMethods() {
   if (testMethodsReady || !methods.length) return;
   testMethodsReady = true;
+  for (const id of ["Core", "Gaming"]) {
+    const button = document.querySelector('[data-pick-fam="' + id + '"]');
+    button.textContent = familyLabel[id];
+    button.title = familyLabel.Originals;
+  }
   for (const method of testableMethods()) selectedTestMethods.add(method.Name);
   renderMethodPicker();
 }
@@ -4016,7 +4057,7 @@ function renderMethodPicker() {
       updatePickerCount();
     };
     const code = el("code", "", m.Name);
-    const family = familyLabel[m.Family] || m.Family;
+    const family = familyLabel[pickerFamily(m)] || m.Family;
     const fam = el("small", "", m.Name === "quic-datagram" ? family + " · quicgram" : family);
     lbl.append(cb, code, fam);
     lbl.title = protocolTitle(m);
@@ -4042,7 +4083,7 @@ document.querySelectorAll("[data-pick-fam]").forEach(b => {
     if (fam === "all") { for (const m of testable) selectedTestMethods.add(m.Name); }
     else if (fam === "none") { selectedTestMethods.clear(); }
     else {
-      const famList = testable.filter(m => m.Family === fam);
+      const famList = testable.filter(m => pickerFamily(m) === fam);
       const allIn = famList.every(m => selectedTestMethods.has(m.Name));
       for (const m of famList) {
         if (allIn) selectedTestMethods.delete(m.Name);
@@ -4053,7 +4094,9 @@ document.querySelectorAll("[data-pick-fam]").forEach(b => {
   };
 });
 const familyLabel = {
-  "Gaming": "Gaming",
+  "Originals": persianLabels ? "اختصاصی C-Tunnel" : "C-Tunnel Originals",
+  "Core": persianLabels ? "هستهٔ اختصاصی" : "Core Engines",
+  "Gaming": persianLabels ? "گیمینگ" : "Gaming",
   "Stealth": "Stealth",
   "Reverse-L4": "Layer 4",
   "L3-Direct": "L3 Kernel",
@@ -4138,8 +4181,8 @@ function renderProtoPicker() {
 
   const tabDefs = [
     ["all", rev ? "All Reverse" : "All Direct"],
+    ["Originals", familyLabel.Originals],
     rev ? ["Reverse-L4", persianLabels ? "لایهٔ ۴ (هدایت پورت)" : "Layer 4 (Port Fwd)"] : ["L2-Direct", "L2 Kernel (MikroTik)"],
-    ["Gaming", "Gaming"],
     ["Stealth", "Stealth (TCP / WS)"],
     ["L3-Direct", "L3 Kernel"],
   ];
@@ -4148,13 +4191,40 @@ function renderProtoPicker() {
   }
   tabsBox.replaceChildren();
   for (const [id, label] of tabDefs) {
-    const b = el("button", "proto-tab", label);
+    const b = el("button", id === "Originals" ? "proto-tab original" : "proto-tab", label);
     b.type = "button";
     b.setAttribute("aria-pressed", String(protoFamFilter === id));
-    b.onclick = () => { protoFamFilter = id; renderProtoPicker(); grid.scrollTop = 0; };
+    b.onclick = () => {
+      protoFamFilter = id;
+      if (id === "Originals") originalFilter = !rev || curGame ? "Gaming" : "Core";
+      renderProtoPicker();
+      grid.scrollTop = 0;
+    };
     tabsBox.appendChild(b);
   }
 
+  const originals = protoFamFilter === "Originals";
+  const sub = $("proto-subgroups");
+  sub.hidden = !originals;
+  sub.setAttribute("aria-label", familyLabel.Originals);
+  sub.replaceChildren();
+  if (originals) {
+    if (!rev) originalFilter = "Gaming";
+    for (const id of (rev ? ["Core", "Gaming"] : ["Gaming"])) {
+      const button = el("button", "", familyLabel[id]);
+      button.type = "button";
+      button.dataset.group = id;
+      button.setAttribute("aria-pressed", String(originalFilter === id));
+      button.onclick = () => {
+        originalFilter = id;
+        renderProtoPicker();
+        grid.scrollTop = 0;
+        sub.querySelector('[aria-pressed="true"]').focus({preventScroll:true});
+      };
+      sub.append(button);
+    }
+  }
+  grid.classList.toggle("originals", originals);
   const q = protocolSearchText(protoSearchQuery.trim());
   const layer4 = protoFamFilter === "Reverse-L4";
   grid.classList.toggle("layer4", layer4);
@@ -4163,23 +4233,34 @@ function renderProtoPicker() {
   for (const m of methods) {
     const keep = keepExistingMode(m, rev);
     if (locked ? !keep : (!methodAvailable(m, rev) && !keep) || !matchesFormAddressFamily(m)) continue;
-    if (protoFamFilter !== "all" && m.Family !== protoFamFilter && !keep) continue;
+    if (protoFamFilter !== "all" && pickerFamily(m) !== (originals ? originalFilter : protoFamFilter)) continue;
     const code = methodPickerLabel(m, rev);
     const legacy = !methodAvailable(m, rev);
-    const badge = legacy ? "LEGACY" : gameBadges[m.Name] || (m.MikroTik ? "MIKROTIK" : familyLabel[m.Family] || m.Family);
-    const badgeCls = legacy ? "legacy" : m.Family === "Gaming" ? "game" : "";
-    entries.push({ m, code, badge, badgeCls, desc: m.Summary || protocolTitle(m) });
+    const badge = legacy ? "LEGACY" : gameBadges[m.Name] || (m.MikroTik ? "MIKROTIK" : familyLabel[pickerFamily(m)] || m.Family);
+    const badgeCls = legacy ? "legacy" : isCoreEngine(m.Name) ? "original" : m.Family === "Gaming" ? "game" : "";
+    entries.push({ m, code, badge, badgeCls, desc: (persianLabels && protocolTitlesFA[m.Name]) || m.Summary || protocolTitle(m) });
   }
 
   // Keep the four WebSocket variants together in the Layer 4 picker.
   if (layer4) entries.sort((a, b) => Number(b.m.Name.startsWith("ws")) - Number(a.m.Name.startsWith("ws")));
+  // Keep the all-methods view grouped even when a search narrows the list.
+  const order = m => isCoreEngine(m.Name) ? 1 : m.Family === "Gaming" ? 2 : 0;
+  if (protoFamFilter === "all") entries.sort((a, b) => order(a.m) - order(b.m));
   const filtered = entries.filter(e => !q || protocolSearchText(
-    [e.code, e.m.Name, e.m.Family, e.desc, e.badge, e.m.Title, websocketTitlesFA[e.m.Name]].join(" ")
+    [e.code, e.m.Name, e.m.Family, e.desc, e.badge, e.m.Title, protocolTitlesFA[e.m.Name], originalGroup(e.m) ? familyLabel.Originals + " " + familyLabel[pickerFamily(e.m)] : ""].join(" ")
   ).includes(q));
   grid.hidden = !filtered.length;
   $("proto-empty").hidden = filtered.length > 0;
   grid.replaceChildren();
+  let previousGroup = "";
   for (const item of filtered) {
+    const group = pickerFamily(item.m);
+    if (protoFamFilter === "all" && originalGroup(item.m) && previousGroup !== group) {
+      const heading = el("div", "proto-divider", familyLabel.Originals + " / " + familyLabel[group]);
+      heading.setAttribute("role", "presentation");
+      grid.append(heading);
+    }
+    previousGroup = group;
     const selected = item.m.Name === curMethod;
     const card = el("button", "proto-card");
     card.type = "button";
@@ -4191,7 +4272,7 @@ function renderProtoPicker() {
       head.append(el("span", "proto-tag" + (item.badgeCls ? " " + item.badgeCls : ""), item.badge));
     }
     const desc = el("div", "proto-card-desc", item.desc);
-    if (persianLabels && websocketTitlesFA[item.m.Name]) {
+    if (persianLabels && protocolTitlesFA[item.m.Name]) {
       desc.lang = "fa";
       desc.dir = "rtl";
     }
@@ -5930,15 +6011,22 @@ function startJobPoll() {
   if (typeof EventSource === "undefined") { poll(); return; }
   const stream = new EventSource(BASE_PATH + path + "/stream");
   testES = stream;
-  stream.addEventListener("telemetry", ev => {
+  // Some reverse proxies buffer SSE without ever triggering an error.
+  const fallback = () => {
     if (testES !== stream) return;
-    try { applyJobPayload(JSON.parse(ev.data)); } catch (_) {}
-  });
-  stream.onerror = () => {
-    if (testES !== stream) return;
+    clearTimeout(testPoll);
     stream.close(); testES = null;
     poll();
   };
+  stream.onerror = fallback;
+  testPoll = setTimeout(fallback, 5000);
+  stream.addEventListener("telemetry", ev => {
+    if (testES !== stream) return;
+    try { applyJobPayload(JSON.parse(ev.data)); } catch { fallback(); return; }
+    if (testES !== stream) return;
+    clearTimeout(testPoll);
+    testPoll = setTimeout(fallback, 5000);
+  });
 }
 $("t-stop-job").onclick = async e => {
   const btn = e.currentTarget, id = testJobID, epoch = sessionEpoch;

@@ -490,8 +490,8 @@ func (s *server) admit(ctx context.Context, c net.Conn, ip string) {
 	}
 	s.pending.release(ip)
 	s.st.SetPeerIP(ip)
-	// A zero run ID is an authenticated status probe, not a new Atlas session.
-	if s.cfg.Transport == catalog.MethodAtlas && runID == [runIDLen]byte{} {
+	// A zero run ID is an authenticated status probe, not a new session.
+	if (s.cfg.Transport == catalog.MethodAtlas || s.cfg.Transport == catalog.MethodHelios) && runID == [runIDLen]byte{} {
 		c.Close()
 		return
 	}
@@ -726,7 +726,7 @@ func (s *server) stream(ctx context.Context, target streamTarget) (net.Conn, err
 			}
 			continue
 		}
-		if retry == nil && (s.cfg.Transport == catalog.MethodQUICDatagram || s.cfg.Transport == catalog.MethodAtlas) {
+		if retry == nil && (s.cfg.Transport == catalog.MethodQUICDatagram || s.cfg.Transport == catalog.MethodAtlas || s.cfg.Transport == catalog.MethodHelios) {
 			// Stream credit can replenish without changing the link set.
 			ticker := time.NewTicker(25 * time.Millisecond)
 			defer ticker.Stop()
@@ -856,8 +856,17 @@ func (s *server) serveUDP(ctx context.Context, pc *net.UDPConn, target int) {
 	var mu sync.Mutex
 	flows := map[netip.AddrPort]*udpFlow{}
 	pending := map[netip.AddrPort]bool{}
+	// A forward without datagram flows needs no periodic expiry scan.
+	const sweep = 30 * time.Second
+	t := time.NewTimer(sweep)
+	t.Stop()
+	register := func(addr netip.AddrPort, f *udpFlow) {
+		if len(flows) == 0 {
+			t.Reset(sweep)
+		}
+		flows[addr] = f
+	}
 	go func() {
-		t := time.NewTicker(30 * time.Second)
 		defer t.Stop()
 		for {
 			select {
@@ -880,6 +889,9 @@ func (s *server) serveUDP(ctx context.Context, pc *net.UDPConn, target int) {
 					delete(flows, k)
 					expired = append(expired, f)
 				}
+			}
+			if len(flows) > 0 {
+				t.Reset(sweep)
 			}
 			mu.Unlock()
 			for _, f := range expired {
@@ -910,7 +922,9 @@ func (s *server) serveUDP(ctx context.Context, pc *net.UDPConn, target int) {
 		}
 		mu.Unlock()
 	}
-	buf := make([]byte, 65535)
+	bp := dgramBufs.Get().(*[]byte)
+	defer dgramBufs.Put(bp)
+	buf := (*bp)[:65535]
 	for {
 		n, addr, err := pc.ReadFromUDPAddrPort(buf)
 		if err != nil {
@@ -960,7 +974,7 @@ func (s *server) serveUDP(ctx context.Context, pc *net.UDPConn, target int) {
 					stream.Close()
 					return
 				}
-				flows[addr] = f
+				register(addr, f)
 				mu.Unlock()
 				go receive(f, addr)
 				f.send(buf[:n], s.st)
@@ -983,7 +997,7 @@ func (s *server) serveUDP(ctx context.Context, pc *net.UDPConn, target int) {
 				}
 				f := &udpFlow{st: st, q: newDatagramBatch(s.cfg.tuning().udpQueue)}
 				f.send(first, s.st)
-				flows[addr] = f
+				register(addr, f)
 				mu.Unlock()
 				go f.runWriter(s.st)
 				receive(f, addr)

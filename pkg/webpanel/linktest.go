@@ -15,7 +15,6 @@ import (
 	"ctunnel/pkg/catalog"
 	"ctunnel/pkg/conntest"
 	"ctunnel/pkg/hostip"
-	"ctunnel/pkg/speedtest"
 )
 
 const (
@@ -94,7 +93,7 @@ func (s *Server) startTestResponder(host string) (*testResponder, error) {
 		cancel()
 		return nil, err
 	}
-	tcpAddr, stopTCP, err := speedtest.StartServer(conntest.BindAddress(host, 0))
+	tcpAddr, stopTCP, err := r.StartTCP(conntest.BindAddress(host, 0))
 	if err != nil {
 		cancel()
 		return nil, err

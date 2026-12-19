@@ -52,8 +52,11 @@ func TestProtectedPipeResetsTCPOnMissingFIN(t *testing.T) {
 }
 
 func TestStreamTLSForwardingAndHalfClose(t *testing.T) {
-	for _, transport := range []string{"tcp", "tcpmux", "ws", "wsmux", "wss", "wssmux", "stealth-tcp", "stealth-ws"} {
+	for _, transport := range []string{"tcp", "tcpmux", "ws", "wsmux", "wss", "wssmux", "stealth-tcp", "stealth-ws", "helios"} {
 		for _, direct := range []bool{false, true} {
+			if transport == "helios" && direct {
+				continue
+			}
 			mode := "reverse"
 			if direct {
 				mode = "direct"
@@ -83,7 +86,7 @@ func TestStreamTLSForwardingAndHalfClose(t *testing.T) {
 }
 
 func TestStreamTLSForwardsDatagrams(t *testing.T) {
-	for _, transport := range []string{"tcp", "tcpmux", "ws", "wsmux", "wss", "wssmux"} {
+	for _, transport := range []string{"tcp", "tcpmux", "ws", "wsmux", "wss", "wssmux", "helios"} {
 		t.Run(transport, func(t *testing.T) {
 			udpTrip(t, startSecureTunnel(t, transport, false, false, services(t)))
 		})
@@ -91,7 +94,7 @@ func TestStreamTLSForwardsDatagrams(t *testing.T) {
 }
 
 func TestStreamTLSWrongPinCarriesNothing(t *testing.T) {
-	for _, transport := range []string{"wss", "atlas"} {
+	for _, transport := range []string{"wss", "atlas", "helios"} {
 		t.Run(transport, func(t *testing.T) {
 			fwd := startSecureTunnel(t, transport, false, true, services(t))
 			conn, err := net.DialTimeout("tcp", loopbackAddress(fwd), 5*time.Second)
@@ -401,7 +404,7 @@ func startSecureTunnel(t *testing.T, transport string, direct, wrongPin bool, ta
 		Transport: transport, Direct: direct, Port: port, Token: testToken, Pool: 1, Conns: 1,
 		StreamTLS: true, StreamPadding: 32, StreamJitter: time.Millisecond,
 	}
-	if transport == "atlas" {
+	if transport == "atlas" || transport == "helios" {
 		base.StreamPadding, base.StreamJitter = 0, 0
 	}
 	iran, kharej := base, base

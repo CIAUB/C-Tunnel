@@ -26,6 +26,7 @@ var APIBase = "https://api.telegram.org"
 type APIError struct {
 	Code        int
 	Description string
+	RetryAfter  int
 }
 
 func (e *APIError) Error() string {
@@ -103,10 +104,13 @@ func (b *Bot) call(ctx context.Context, method string, params, out any) error {
 	}
 	defer res.Body.Close()
 	var r struct {
-		OK          bool            `json:"ok"`
-		ErrorCode   int             `json:"error_code"`
-		Description string          `json:"description"`
-		Result      json.RawMessage `json:"result"`
+		OK          bool   `json:"ok"`
+		ErrorCode   int    `json:"error_code"`
+		Description string `json:"description"`
+		Parameters  struct {
+			RetryAfter int `json:"retry_after"`
+		} `json:"parameters"`
+		Result json.RawMessage `json:"result"`
 	}
 	if err := json.NewDecoder(io.LimitReader(res.Body, 4<<20)).Decode(&r); err != nil {
 		if res.StatusCode >= 400 {
@@ -119,7 +123,7 @@ func (b *Bot) call(ctx context.Context, method string, params, out any) error {
 		if code == 0 {
 			code = res.StatusCode
 		}
-		return &APIError{Code: code, Description: r.Description}
+		return &APIError{Code: code, Description: strings.ReplaceAll(r.Description, b.token, "[redacted]"), RetryAfter: r.Parameters.RetryAfter}
 	}
 	if out != nil {
 		return json.Unmarshal(r.Result, out)
@@ -593,6 +597,8 @@ func (b *Bot) DownloadFile(ctx context.Context, fileID string, maxBytes int64) (
 
 // Updates long-polls for what was sent to the bot after offset.
 func (b *Bot) Updates(ctx context.Context, offset int64, wait time.Duration) ([]Update, error) {
+	ctx, cancel := context.WithTimeout(ctx, wait+8*time.Second)
+	defer cancel()
 	var out []Update
 	err := b.call(ctx, "getUpdates", map[string]any{
 		"offset": offset, "timeout": int(wait / time.Second), "allowed_updates": []string{"message", "callback_query"},

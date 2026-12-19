@@ -30,10 +30,16 @@ ok()   { printf '%b✓%b %s\n' "${C_GREEN}" "${C_RST}" "$*"; }
 warn() { printf '%b!%b %s\n' "${C_YELLOW}" "${C_RST}" "$*" >&2; }
 
 install_stage=preflight
+resume_agent=0
 failed_service=-
 installer_exit() {
     local rc="$1" disk_version
     if ((rc != 0)); then
+        # A failed upgrade must not strand a previously running notifier.
+        if ((resume_agent)); then
+            systemctl daemon-reload || true
+            systemctl start ctunnel-agent.service || warn "Could not restore ctunnel-agent.service"
+        fi
         disk_version="$(/usr/local/bin/ctunnel version 2>/dev/null | awk '$1 == "ctunnel" {print $2; exit}')" || disk_version=""
         printf 'CTUNNEL_FAILURE %s %s %s\n' "$install_stage" "${disk_version:-unknown}" "$failed_service" >&2
     fi
@@ -386,6 +392,17 @@ else
     fetch_release
 fi
 
+# Only pause the agent after every artifact has passed verification. A
+# synchronous stop also cancels the old Telegram long poll before replacement.
+if systemctl is-active --quiet ctunnel-agent.service; then
+    resume_agent=1
+fi
+if ((resume_agent)) || [[ -f /etc/systemd/system/ctunnel-agent.service ]]; then
+    install_stage=stop-service
+    failed_service=ctunnel-agent.service
+    systemctl stop "$failed_service" || die "cannot stop $failed_service before update"
+    failed_service=-
+fi
 install_stage=install-files
 # Rename on the same filesystem: running executables remain intact until restart.
 atomic_binary() {
@@ -416,6 +433,13 @@ if command -v restorecon >/dev/null 2>&1; then
 fi
 install_stage=reload-systemd
 systemctl daemon-reload
+failed_service=ctunnel-agent.service
+install_stage=enable-service
+systemctl enable "$failed_service" >/dev/null 2>&1 || die "cannot enable $failed_service"
+install_stage=restart-service
+systemctl restart "$failed_service" || die "files installed, but agent did not start; inspect journalctl -u $failed_service"
+failed_service=-
+resume_agent=0
 
 # Pick up the new engine and panel binaries on update.
 install_stage=list-engines
@@ -432,12 +456,6 @@ if [[ -f /etc/systemd/system/ctunnel-proxy.service ]]; then
     failed_service=ctunnel-proxy.service
     systemctl try-restart "$failed_service" || die "files installed, but proxy restart failed; inspect journalctl -u $failed_service"
 fi
-failed_service=ctunnel-agent.service
-install_stage=enable-service
-systemctl enable "$failed_service" >/dev/null 2>&1 || die "cannot enable $failed_service"
-install_stage=restart-service
-systemctl restart "$failed_service" || die "files installed, but agent did not start; inspect journalctl -u $failed_service"
-failed_service=-
 install_stage=read-version
 
 echo

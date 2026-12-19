@@ -62,6 +62,7 @@ func (s *Server) background(ctx context.Context) {
 	if st, err := s.store(); err == nil {
 		samplePings(st.Tunnels, tunnel.GetStatuses(st.Tunnels))
 	}
+	var views []tunnelView
 	tick := 0
 	for {
 		select {
@@ -77,11 +78,18 @@ func (s *Server) background(ctx context.Context) {
 			if tick%2 == 1 {
 				samplePings(st.Tunnels, statuses)
 			}
-			views := make([]tunnelView, len(st.Tunnels))
-			for i, tc := range st.Tunnels {
-				views[i] = tunnelView{TunnelConfig: tc, Status: statuses[i]}
+			// Keep only the sample fields. No need to copy the tunnel configs or
+			// retain their credentials between ticks.
+			if cap(views) < len(st.Tunnels) {
+				views = make([]tunnelView, len(st.Tunnels))
 			}
-			s.observeTelemetry(views, now)
+			views = views[:len(st.Tunnels)]
+			for i := range st.Tunnels {
+				views[i].Name = st.Tunnels[i].Name
+				views[i].Status = statuses[i]
+			}
+			s.recordTelemetry(views, now, false)
+			clear(views)
 			if now.Sub(lastHistory) >= 5*time.Minute {
 				s.saveTrafficHistory()
 				lastHistory = now

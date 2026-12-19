@@ -18,9 +18,9 @@ func (c *Config) streamOptions() streamtls.Options {
 }
 
 func (c *Config) prepareStreamTLS() error {
-	if c.Transport == "atlas" {
+	if c.Transport == "atlas" || c.Transport == "helios" {
 		if c.Direct || c.StreamEdge != "" || c.StreamPadding != 0 || c.StreamJitter != 0 || c.FECMode != "" {
-			return errors.New("Atlas requires Reverse mode without stream customization or FEC")
+			return fmt.Errorf("%s requires Reverse mode without stream customization or FEC", c.Transport)
 		}
 		c.StreamTLS = true
 	}
@@ -51,7 +51,7 @@ func (c *Config) prepareStreamTLS() error {
 		return nil
 	}
 	switch c.Transport {
-	case "tcp", "tcpmux", "ws", "wsmux", "wss", "wssmux", "stealth-tcp", "stealth-ws", "quic-datagram", "atlas":
+	case "tcp", "tcpmux", "ws", "wsmux", "wss", "wssmux", "stealth-tcp", "stealth-ws", "quic-datagram", "atlas", "helios":
 	default:
 		return fmt.Errorf("stream TLS does not support transport %q", c.Transport)
 	}

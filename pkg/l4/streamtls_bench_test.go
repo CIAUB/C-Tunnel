@@ -25,7 +25,7 @@ func BenchmarkStreamCarrierRoundTrip(b *testing.B) {
 					}
 					port := probe.Addr().(*net.TCPAddr).Port
 					_ = probe.Close()
-					server := Config{Role: "kharej", Direct: true, Transport: method, Port: port, Token: "benchmark-token", StreamTLS: secure}
+					server := Config{Role: "kharej", Direct: true, Transport: method, Port: port, Token: "benchmark-token-for-stream-tests", StreamTLS: secure}
 					client := server
 					client.Role, client.RemoteIP = "iran", "127.0.0.1"
 					if secure {

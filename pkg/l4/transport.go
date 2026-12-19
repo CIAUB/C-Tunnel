@@ -36,7 +36,7 @@ type listener interface {
 func listen(cfg *Config) (listener, error) {
 	addr := net.JoinHostPort(cfg.Path.LocalHost(), strconv.Itoa(cfg.Port))
 	switch cfg.Transport {
-	case "tcp", "tcpmux", "atlas":
+	case "tcp", "tcpmux", "atlas", "helios":
 		return tcpmss.Listen(addr)
 	case "ws", "wsmux", "wss", "wssmux":
 		return listenWS(cfg, addr)
@@ -67,7 +67,7 @@ func listen(cfg *Config) (listener, error) {
 func dial(ctx context.Context, cfg *Config) (net.Conn, error) {
 	addr := net.JoinHostPort(cfg.RemoteIP, strconv.Itoa(cfg.Port))
 	switch cfg.Transport {
-	case "tcp", "tcpmux", "atlas":
+	case "tcp", "tcpmux", "atlas", "helios":
 		return cfg.dialCarrierTCP(ctx, "tcp", addr)
 	case "ws", "wsmux", "wss", "wssmux":
 		return dialWS(ctx, cfg, addr)

@@ -50,12 +50,25 @@ flowchart LR
 
 | Direction | Methods available for new tunnels |
 |---|---|
-| Direct, with a tunnel interface | `ipip`, `gre`, `xgre`, `wireguard`, `eoip`, `vxlan`, `stealth-tcp`, `stealth-ws`, `game-udp`, `game-fec`, `game-dup` |
-| Reverse | `ipip`, `gre`, `xgre`, `stealth-tcp`, `stealth-ws`, `game-udp`, `game-fec`, `game-dup`, `tcp`, `tcpmux`, `wss`, `wssmux`, `udp`, `quic-datagram` |
+| Direct, with a tunnel interface | `ipip`, `gre`, `xgre`, `wireguard`, `eoip`, `vxlan`, `stealth-tcp`, `stealth-ws` |
+| Reverse | `ipip`, `gre`, `xgre`, `stealth-tcp`, `stealth-ws`, `tcp`, `tcpmux`, `ws`, `wsmux`, `wss`, `wssmux`, `udp`, `quic-datagram` |
+| **C-Tunnel Originals / Core Engines** (Reverse) | `atlas`, `helios` |
+| **C-Tunnel Originals / Gaming** (Direct and Reverse) | `game-udp`, `game-fec`, `game-dup` |
+
+The two Originals submenus are a presentation choice. Gaming retains its existing interface and forwarding options. Both Core Engines authenticate the peer over pinned TLS 1.3 and check the tunnel token.
+
+- **Atlas** multiplexes streams on a TLS control connection and a validated UDP path. The listener uses the same port number for both. Byte ranges without delivery receipts can be repaired over TLS. Expired UDP datagrams are discarded.
+- **Helios** sends a four-byte version header and opens smux v2 streams over that single TCP connection. UDP forwards use length-prefixed messages. This works with TCP alone, but retransmission of a lost TCP segment can stall unrelated flows.
 
 Retired methods keep their catalog IDs for saved configurations and backup restore.
 Existing Legacy Direct L4 tunnels retain their connection direction when restored.
 The restore result warns when it restores one of these tunnels.
+
+## Telegram agent recovery
+
+`ctunnel-agent.service` runs the bot. Use one polling agent per token. On boot the agent reads the saved settings before polling. Changing tokens cancels the previous long poll and resets the update cursor. Transient errors trigger retries with increasing delays. Persistent HTTP 409 errors indicate a competing poller or an active webhook. Stop the competing instance or remove the webhook if polling is intended. Check `journalctl -u ctunnel-agent.service -b` for service startup errors.
+
+The installer verifies the offline files, stops the old agent, replaces the files, reloads systemd and restarts the agent before restarting the engines.
 
 ## One iran, many kharej
 

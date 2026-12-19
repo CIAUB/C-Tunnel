@@ -135,6 +135,7 @@ type MethodSpec struct {
 const (
 	MethodQUICDatagram = "quic-datagram"
 	MethodAtlas        = "atlas"
+	MethodHelios       = "helios"
 )
 
 const (
@@ -195,6 +196,7 @@ var Methods = []MethodSpec{
 	{ID: 43, Name: "udpmux", Title: "UDP + MUX (streams over a few KCP sessions, AES)", Family: FamilyReverseL4, NeedsPort: true, Userspace: true, Legacy: true},
 	{ID: 52, Name: MethodQUICDatagram, Title: "QUIC DATAGRAM (UDP over QUIC)", Summary: "TCP streams and unreliable UDP datagrams share a QUIC connection secured by pinned TLS 1.3.", Family: FamilyReverseL4, NeedsPort: true, Userspace: true},
 	{ID: 53, Name: MethodAtlas, Title: "Atlas (TCP and UDP on one port)", Summary: "Reverse port forwarding with a pinned TLS 1.3 listener and one tunnel port for TCP and UDP.", Family: FamilyReverseL4, NeedsPort: true, Userspace: true},
+	{ID: 54, Name: MethodHelios, Title: "Helios (single TCP carrier)", Summary: "Forward TCP and UDP over one pinned TLS 1.3 connection with bounded stream buffers.", Family: FamilyReverseL4, NeedsPort: true, Userspace: true},
 
 	{ID: 46, Name: "game-udp", Title: "Gaming UDP (Ultra-Low Ping · 4B header, DSCP EF, zero-batch)", Summary: "Best for lowest possible ping & jitter on clean links (FPS / competitive). Immediate UDP flush, DSCP EF QoS, no head-of-line blocking.", Family: FamilyGaming, Overhead: 57, NeedsPort: true, Userspace: true},
 	{ID: 47, Name: "game-fec", Title: "Gaming FEC (Packet-Loss Shield · 2+1 XOR-FEC + DSCP EF)", Summary: "Best for unstable or lossy links (2-15% packet loss). Recovers dropped packets in 0-RTT without retransmission ping spikes.", Family: FamilyGaming, Overhead: 65, NeedsPort: true, Userspace: true},
@@ -207,9 +209,16 @@ var Methods = []MethodSpec{
 // interface or tunnel IP; forwarded ports served by the engine itself).
 func (m MethodSpec) L4() bool { return m.Family == FamilyReverseL4 || m.Name == "game-kcp" }
 
+// CoreEngine identifies the native reverse transports without changing their L4 routing.
+func (m MethodSpec) CoreEngine() bool { return m.Name == MethodAtlas || m.Name == MethodHelios }
+
+// Original groups custom protocols for presentation only. Gaming retains
+// its existing modes, packet format and optional network interface.
+func (m MethodSpec) Original() bool { return m.CoreEngine() || m.Gaming() }
+
 // RequiresPinnedTLS reports whether the transport always uses a pinned listener.
 func (m MethodSpec) RequiresPinnedTLS() bool {
-	return m.Name == MethodQUICDatagram || m.Name == MethodAtlas
+	return m.Name == MethodQUICDatagram || m.CoreEngine()
 }
 
 // SupportsIPv6Endpoint reports whether this method can use IPv6 between peers.
@@ -492,8 +501,8 @@ func EncodeSetupLink(tc TunnelConfig) (string, error) {
 		if m.Name == MethodQUICDatagram {
 			peer.Method = m.Name
 		}
-		if m.Name == MethodAtlas && (!peer.Reverse || peer.DirectL4) {
-			return "", errors.New("Atlas setup link requires Reverse mode")
+		if m.CoreEngine() && (!peer.Reverse || peer.DirectL4) {
+			return "", fmt.Errorf("%s setup link requires Reverse mode", m.Name)
 		}
 		if m.RequiresPinnedTLS() {
 			peer.StreamTLS = true
@@ -582,8 +591,8 @@ func DecodeSetupLink(link string) (TunnelConfig, error) {
 		if !tc.StreamTLS {
 			return TunnelConfig{}, fmt.Errorf("setup link for %s requires pinned TLS", m.Name)
 		}
-		if m.Name == MethodAtlas && (!tc.Reverse || tc.DirectL4) {
-			return TunnelConfig{}, errors.New("Atlas setup link requires Reverse mode")
+		if m.CoreEngine() && (!tc.Reverse || tc.DirectL4) {
+			return TunnelConfig{}, fmt.Errorf("%s setup link requires Reverse mode", m.Name)
 		}
 	}
 	if tc.PathCount() > 1 && payload.MultiPathV1 == nil {

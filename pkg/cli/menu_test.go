@@ -15,7 +15,11 @@ func TestMethodMenuListsEveryActiveMethodOnceAndHidesLegacy(t *testing.T) {
 		for _, g := range f.groups {
 			for _, n := range g.methods {
 				m, ok := catalog.LookupMethod(n)
-				if !ok || m.Family != f.family || m.Legacy {
+				matches := m.Family == f.family && !m.Original()
+				if f.family == originalsFamily {
+					matches = m.Original()
+				}
+				if !ok || !matches || m.Legacy {
 					t.Fatalf("%s in %s/%s: unknown, legacy, or in the wrong family", n, f.title, g.title)
 				}
 				seen[n]++
@@ -93,9 +97,9 @@ func TestChooseMethodForIPv6(t *testing.T) {
 func TestConnectionTestReverseSelection(t *testing.T) {
 	originalReader := reader
 	t.Cleanup(func() { reader = originalReader })
-	reader = bufio.NewReader(strings.NewReader("ws,wsmux,wss,wssmux,atlas,quicgram\n\n"))
+	reader = bufio.NewReader(strings.NewReader("ws,wsmux,wss,wssmux,atlas,helios,quicgram\n\n"))
 	got, ok := selectTestMethods()
-	if !ok || strings.Join(got, ",") != "ws,wsmux,wss,wssmux,quic-datagram,atlas" {
+	if !ok || strings.Join(got, ",") != "ws,wsmux,wss,wssmux,quic-datagram,atlas,helios" {
 		t.Fatalf("unexpected selection %v (ok=%t)", got, ok)
 	}
 }
@@ -107,9 +111,14 @@ func TestChooseReverseLayer4InBothAddressFamilies(t *testing.T) {
 		for _, tc := range []struct{ choice, method string }{
 			{"2\n1", "ws"}, {"2\n2", "wsmux"},
 			{"3\n1", "wss"}, {"3\n2", "wssmux"},
-			{"6", catalog.MethodAtlas},
+			{"@1", catalog.MethodAtlas}, {"@2", catalog.MethodHelios},
 		} {
-			reader = bufio.NewReader(strings.NewReader("1\n1\n" + tc.choice + "\n"))
+			family := "1"
+			if strings.HasPrefix(tc.choice, "@") {
+				family = "2"
+				tc.choice = "1\n" + tc.choice[1:]
+			}
+			reader = bufio.NewReader(strings.NewReader("1\n" + family + "\n" + tc.choice + "\n"))
 			method, reverse, ok := chooseMethod(ipv6)
 			if !ok || !reverse || method.Name != tc.method {
 				t.Errorf("chooseMethod(IPv6=%t) = %q, Reverse=%t, selected=%t, want %s", ipv6, method.Name, reverse, ok, tc.method)
@@ -118,6 +127,19 @@ func TestChooseReverseLayer4InBothAddressFamilies(t *testing.T) {
 	}
 }
 
+func TestChooseOriginalGaming(t *testing.T) {
+	old := reader
+	defer func() { reader = old }()
+	for _, mode := range []string{"1\n2\n2\n", "2\n1\n"} {
+		for i, name := range []string{"game-udp", "game-fec", "game-dup"} {
+			reader = bufio.NewReader(strings.NewReader(mode + string(rune('1'+i)) + "\n"))
+			got, reverse, ok := chooseMethod(false)
+			if !ok || got.Name != name || reverse != (mode[0] == '1') {
+				t.Fatalf("mode %q: wanted %s, got %s", mode, name, got.Name)
+			}
+		}
+	}
+}
 func TestRestoreArchiveAcceptsLegacyDirectL4(t *testing.T) {
 	raw := []byte(`{"panel_code":"saved","panel_port":8443,"tunnels":[{"name":"old","method":"tcp","role":"iran","direct_l4":true,"local_ip":"192.0.2.1","remote_ip":"192.0.2.2","index":1,"token":"00000000000000000000000000000000"}]}`)
 	data, legacy, err := restoreArchive(raw)

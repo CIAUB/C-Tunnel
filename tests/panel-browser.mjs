@@ -103,7 +103,7 @@ const methodFixtures = [
  { Name: 'game-udp', Title: 'Gaming UDP', Family: 'Gaming' },
  { Name: 'game-fec', Title: 'Gaming FEC', Family: 'Gaming', Overhead: 65 },
  { Name: 'game-dup', Title: 'Gaming Dual-Send', Family: 'Gaming' },
- ...['tcp', 'tcpmux', 'ws', 'wsmux', 'wss', 'wssmux', 'udp', 'quic-datagram', 'atlas'].map(Name => ({
+ ...['tcp', 'tcpmux', 'ws', 'wsmux', 'wss', 'wssmux', 'udp', 'quic-datagram', 'atlas', 'helios'].map(Name => ({
   Name, Title: ({ws:'WebSocket', wsmux:'WebSocket + MUX', wss:'WebSocket Secure (TLS)', wssmux:'WebSocket Secure (TLS) + MUX'})[Name] || Name.toUpperCase(), Family: 'Reverse-L4', DirectAvailable: false
  })),
  { Name: 'game-dtls', Title: 'Gaming DTLS', Family: 'Gaming', Legacy: true },
@@ -1077,7 +1077,16 @@ async function exerciseOverviewTraffic() {
   assert.equal(await page.locator('#traffic-tooltip').isHidden(), true);
   await plot.blur();
   const bounds = await page.locator('#traffic-frame').boundingBox();
-  await page.mouse.move(bounds.x + bounds.width * .96, bounds.y + bounds.height * .5);
+  const card = page.locator('#overview-traffic');
+  const before = await card.boundingBox();
+  for (const fraction of [.90, .96, .99, 1]) {
+   const x = bounds.x + (bounds.width - 1) * fraction;
+   await page.mouse.move(x, bounds.y + bounds.height * .5);
+   const tip = await page.locator('#traffic-tooltip').boundingBox();
+   assert.ok(tip && tip.x >= before.x && tip.x + tip.width <= x, 'tooltip must flip inside the plot');
+   assert.equal((await card.boundingBox()).width, before.width);
+   assert.ok(await card.evaluate(node => node.scrollWidth <= node.clientWidth));
+  }
   assert.equal(await page.locator('#traffic-time').getAttribute('datetime'), new Date(start + 24000).toISOString());
   assert.equal(await page.locator('#traffic-cursor').isVisible(), true);
   await assertRingsOnCurves();
@@ -1573,7 +1582,9 @@ try {
  await streamPage.getByRole('button', { name: 'Clear protocol filters' }).click();
  assert.equal(await searchProtocol.inputValue(), '');
  assert.equal(await streamPage.locator('#f-method').inputValue(), selectedProtocol);
- assert.equal(await streamPage.locator('#proto-grid .proto-card').count(), 17);
+ assert.equal(await streamPage.locator('#proto-grid .proto-card').count(), 18);
+ await streamPage.locator('#proto-tabs .original').click();
+ assert.deepEqual(await streamPage.locator('#proto-grid code').allTextContents(), ['atlas','helios']);
  await streamPage.getByRole('button', {name:'Layer 4 (Port Fwd)', exact:true}).click();
  for (const term of ['WebSocket', 'وب‌سوکت', 'وب سوکت']) {
   await searchProtocol.fill(term);

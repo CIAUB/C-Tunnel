@@ -2,6 +2,7 @@ package notify
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"math"
 	"os"
@@ -264,7 +265,9 @@ func (n *Notifier) Handle(ctx context.Context, bot *Bot, u Update) {
 			bot.ResetCustomEmojiBlocked()
 		}
 	}
-	n.observeUserPremium(ctx, bot, m.From)
+	emojiCtx, stopEmoji := context.WithTimeout(ctx, 2*time.Second)
+	n.observeUserPremium(emojiCtx, bot, m.From)
+	stopEmoji()
 
 	actor := fromID
 	if actor == 0 {
@@ -296,8 +299,7 @@ func (n *Notifier) Handle(ctx context.Context, bot *Bot, u Update) {
 
 	switch cmd {
 	case "/start", "/help", "/menu":
-		v := n.mainView(fromID)
-		_, _ = n.botSendView(ctx, bot, chat, v)
+		n.replyMenu(ctx, bot, chat, fromID)
 	case "/panel":
 		v := n.panelDirectView(fromID)
 		_, _ = n.botSendView(ctx, bot, chat, v)
@@ -356,6 +358,62 @@ func (n *Notifier) Handle(ctx context.Context, bot *Bot, u Update) {
 	case "/server":
 		v := n.serverView()
 		_, _ = n.botSendView(ctx, bot, chat, v)
+	}
+}
+
+// Do not hold the Telegram poller behind a stalled status or RTT probe.
+// Limit background probes to one menu at a time even under repeated /start.
+func (n *Notifier) startView(ctx context.Context, actor int64) View {
+	n.mu.Lock()
+	busy := n.startBusy
+	n.startBusy = true
+	n.mu.Unlock()
+	if !busy {
+		ready := make(chan View, 1)
+		go func() {
+			v := n.mainView(actor)
+			n.mu.Lock()
+			n.startBusy = false
+			n.mu.Unlock()
+			ready <- v
+		}()
+		select {
+		case v := <-ready:
+			return v
+		case <-ctx.Done():
+			return View{}
+		case <-time.After(1500 * time.Millisecond):
+		}
+	}
+	lang := n.lang()
+	text := "Checking tunnel status. Refresh for live measurements."
+	if lang == "fa" {
+		text = "وضعیت تونل‌ها در حال بررسی است. برای دریافت آمار زنده، تازه‌سازی را بزنید."
+	}
+	return View{Text: text, Rows: [][]Button{{n.btn("refresh", tr(lang, "l.refresh"), "primary", "m:"), n.btn("manage", tr(lang, "l.manage"), "", "mg:")}}}
+}
+
+// Retry only the menu delivery. Replaying a whole update can repeat an
+// administrative action. A lost acknowledgement can duplicate a menu.
+func (n *Notifier) replyMenu(ctx context.Context, bot *Bot, chat string, actor int64) {
+	v := n.startView(ctx, actor)
+	for attempt := 0; attempt < 3 && ctx.Err() == nil; attempt++ {
+		sendCtx, cancel := context.WithTimeout(ctx, 12*time.Second)
+		_, err := n.botSendView(sendCtx, bot, chat, v)
+		cancel()
+		if err == nil {
+			return
+		}
+		n.setButtons(err.Error())
+		var api *APIError
+		if errors.As(err, &api) && api.Code < 500 && api.Code != 429 {
+			return
+		}
+		bot.hc.CloseIdleConnections()
+		delay := retryDelay(err, time.Second<<attempt)
+		if attempt == 2 || delay > maxPollBackoff || !sleep(ctx, delay) {
+			return
+		}
 	}
 }
 
@@ -520,7 +578,8 @@ func (n *Notifier) press(data string, fromID int64) (v View, toast string) {
 	op, arg, _ := strings.Cut(data, ":")
 	switch op {
 	case "m", "home":
-		v = n.mainView(fromID)
+		// Refreshing a pending menu must use the same bounded probe.
+		v = n.startView(context.Background(), fromID)
 	case "st", "status":
 		v = n.statusView()
 	case "rp", "report":

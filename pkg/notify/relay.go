@@ -30,7 +30,11 @@ func (b *Bot) Via(routes func() []tgrelay.Route) *Bot {
 
 	base := http.DefaultTransport.(*http.Transport).Clone()
 	base.Proxy = nil
+	base.TLSHandshakeTimeout = 6 * time.Second
+	base.IdleConnTimeout = 60 * time.Second
 	base.DialContext = func(ctx context.Context, network, addr string) (net.Conn, error) {
+		ctx, cancel := context.WithTimeout(ctx, 13*time.Second)
+		defer cancel()
 		list := routes()
 		if len(list) == 0 {
 			return (&net.Dialer{Timeout: 10 * time.Second}).DialContext(ctx, network, addr)
@@ -38,10 +42,12 @@ func (b *Bot) Via(routes func() []tgrelay.Route) *Bot {
 		mu.Lock()
 		cached := good
 		mu.Unlock()
+		relayCtx, stop := context.WithTimeout(ctx, 8*time.Second)
+		defer stop()
 		if cached.Addr != "" {
 			for _, r := range list {
 				if r == cached {
-					if c, err := tgrelay.Dial(ctx, cached); err == nil {
+					if c, err := tgrelay.Dial(relayCtx, cached); err == nil {
 						return c, nil
 					}
 					break
@@ -50,7 +56,13 @@ func (b *Bot) Via(routes func() []tgrelay.Route) *Bot {
 		}
 		var lastErr error
 		for _, r := range list {
-			c, err := tgrelay.Dial(ctx, r)
+			if relayCtx.Err() != nil {
+				break
+			}
+			if r == cached {
+				continue
+			}
+			c, err := tgrelay.Dial(relayCtx, r)
 			if err == nil {
 				mu.Lock()
 				good = r

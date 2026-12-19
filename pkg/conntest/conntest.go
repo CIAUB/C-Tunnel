@@ -144,6 +144,7 @@ type Report struct {
 // Responder echoes probes that carry the token, counts uploads and streams downloads.
 // Stop it by cancelling ctx.
 type Responder struct {
+	l4ControlMu            sync.Mutex
 	UDPAddr                string
 	RawOpen                []int // protocols with a working raw socket
 	RawError               error
@@ -591,25 +592,10 @@ func (r *Responder) control(pkt []byte, from *net.UDPAddr) {
 				}
 			}
 		}
-		cb := r.onReport
 		r.mu.Unlock()
 		ack(0)
 		if done != nil {
-			var rep Report
-			if zr, err := zlib.NewReader(bytes.NewReader(done)); err == nil {
-				raw, _ := io.ReadAll(io.LimitReader(zr, 1<<20))
-				_ = zr.Close()
-				if json.Unmarshal(raw, &rep) == nil && validReport(rep) && cb != nil {
-					rep.Best = BestSettings(rep.Rows, 0)
-					rep.Peer = from.IP.String()
-					r.callbackMu.Lock()
-					r.mu.Lock()
-					r.onUpdate = nil
-					r.mu.Unlock()
-					cb(rep)
-					r.callbackMu.Unlock()
-				}
-			}
+			r.deliverReport(done, from.IP.String())
 		}
 		return
 	}
@@ -865,6 +851,33 @@ func validResult(r Result) bool {
 	return true
 }
 
+// Both control transports apply the same size, row and recommendation checks.
+func (r *Responder) deliverReport(compressed []byte, peer string) {
+	zr, err := zlib.NewReader(bytes.NewReader(compressed))
+	if err != nil {
+		return
+	}
+	defer zr.Close()
+	raw, err := io.ReadAll(io.LimitReader(zr, (1<<20)+1))
+	var rep Report
+	if err != nil || len(raw) > 1<<20 || json.Unmarshal(raw, &rep) != nil || !validReport(rep) {
+		return
+	}
+	rep.Best = BestSettings(rep.Rows, 0)
+	rep.Peer = peer
+	r.callbackMu.Lock()
+	defer r.callbackMu.Unlock()
+	r.mu.Lock()
+	cb := r.onReport
+	if cb != nil {
+		r.onUpdate = nil
+	}
+	r.mu.Unlock()
+	if cb != nil {
+		cb(rep)
+	}
+}
+
 func validReport(rep Report) bool {
 	if len(rep.Rows) > 4*len(catalog.Methods) {
 		return false
@@ -1042,19 +1055,23 @@ func probes() []probe {
 
 // session holds the sockets of one test run on the kharej side.
 type session struct {
-	host    net.IP
-	token   []byte
-	udp     *net.UDPConn
-	udpDst  *net.UDPAddr
-	raw     map[int]net.PacketConn
-	ping    *net.UDPConn // where iran's DIRECT probes arrive
-	ps      []probe
-	mu      sync.Mutex
-	handler func(kind byte, idx int, seq uint16, sentNs int64, size int)
-	ctl     chan []byte
+	fallback net.Conn
+	host     net.IP
+	token    []byte
+	udp      *net.UDPConn
+	udpDst   *net.UDPAddr
+	raw      map[int]net.PacketConn
+	ping     *net.UDPConn // where iran's DIRECT probes arrive
+	ps       []probe
+	mu       sync.Mutex
+	handler  func(kind byte, idx int, seq uint16, sentNs int64, size int)
+	ctl      chan []byte
 }
 
 func (s *session) close() {
+	if s.fallback != nil {
+		s.fallback.Close()
+	}
 	_ = s.udp.Close()
 	if s.ping != nil {
 		_ = s.ping.Close()
@@ -1358,11 +1375,17 @@ func RunOnly(ctx context.Context, l Link, progress Progress, only []string) ([]R
 			return nil, ctx.Err()
 		}
 		udpOpen = false
+		for _, row := range rows {
+			if wanted(row.Method) && catalog.IsL4(row.Method) && row.Skipped == "" {
+				s.fallback = dialTestControl(ctx, l, s.token)
+				break
+			}
+		}
 		why := "UDP " + strconv.Itoa(l.UDPPort) + " closed on the iran server"
 		for i := range rows {
 			mName := rows[i].Method
 			isTCPCarrier := strings.HasPrefix(mName, "frp+") || mName == "stealth-tcp" || mName == "rev+stealth-tcp"
-			if !isTCPCarrier && rows[i].Skipped == "" {
+			if !isTCPCarrier && !(s.fallback != nil && catalog.IsL4(mName)) && rows[i].Skipped == "" {
 				set(i, func(r *Result) { r.Skipped, r.Phase = why, "" })
 			}
 		}
@@ -1612,14 +1635,15 @@ func RunOnly(ctx context.Context, l Link, progress Progress, only []string) ([]R
 		if ctx.Err() != nil {
 			return nil, ctx.Err()
 		}
+		m, _ := catalog.LookupMethod(mName)
 		switch {
-		case (mName == catalog.MethodAtlas || mName == catalog.MethodQUICDatagram) && l.Pin == "":
+		case m.RequiresPinnedTLS() && l.Pin == "":
 			set(ci, func(r *Result) { r.Skipped, r.Phase = "generate a new test link with a pinned listener on Iran", "" })
 		case l.L4Port == 0 && mName != "stealth-ws":
 			set(ci, func(r *Result) {
 				r.Skipped, r.Phase = "the Iran server runs an older C-Tunnel; update it to test layer 4", ""
 			})
-		case !udpOpen:
+		case !udpOpen && s.fallback == nil:
 			set(ci, func(r *Result) { r.Skipped, r.Phase = "UDP "+strconv.Itoa(l.UDPPort)+" closed on the iran server", "" })
 		default:
 			set(ci, func(r *Result) { r.Phase = "echo" })
@@ -1771,6 +1795,9 @@ func (s *session) directPingResult(ctx context.Context, idx int, until time.Time
 // controlMsg sends one control message with an optional payload and waits for the
 // reply that echoes its nonce and index, retrying on loss.
 func (s *session) controlMsg(ctx context.Context, cmd byte, idx int, arg uint16, nonce [4]byte, payload []byte) (int64, bool) {
+	if s.fallback != nil {
+		return sendTestControl(ctx, s.fallback, cmd, arg, nonce, payload)
+	}
 	switch cmd {
 	case ctlPingRead, ctlCountStart, ctlCountRead, ctlSend:
 		idx = int(s.ps[idx].wireID)
@@ -2092,6 +2119,7 @@ func SendReport(ctx context.Context, l Link, rows []Result, best Best) {
 			}
 		}
 		if !acked {
+			sendTCPReport(ctx, l, token, nonce, data)
 			return
 		}
 	}

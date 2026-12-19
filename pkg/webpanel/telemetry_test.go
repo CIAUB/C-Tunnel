@@ -172,3 +172,24 @@ func BenchmarkOverviewPeerStatus(b *testing.B) {
 		}
 	})
 }
+
+func TestTelemetryWrapAndSnapshotIsolation(t *testing.T) {
+	var s Server
+	views := []tunnelView{{TunnelConfig: catalog.TunnelConfig{Name: "t1"}}}
+	start := time.Unix(1000, 0)
+	var saved telemetryView
+	for i := 0; i <= 3*telemetrySamples; i++ {
+		views[0].Status.RxBytes += uint64(i) * 125000
+		save := i == 2*telemetrySamples+7
+		v := s.recordTelemetry(views, start.Add(time.Duration(i)*time.Second), save)
+		if save {
+			saved = v
+		}
+	}
+	for i, rate := range saved.Tunnels["t1"].RXHistory {
+		sample := telemetrySamples + 8 + i
+		if rate != float64(sample) || saved.Aggregate.RXHistory[i] != rate || saved.Aggregate.SampleTimesMS[i] != start.Add(time.Duration(sample)*time.Second).UnixMilli() {
+			t.Fatalf("misaligned history at %d: rate=%v want %d", i, rate, sample)
+		}
+	}
+}

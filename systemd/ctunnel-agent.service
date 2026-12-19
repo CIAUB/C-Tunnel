@@ -1,5 +1,5 @@
 [Unit]
-Description=C-Tunnel agent (tunnel benchmark responder and failover)
+Description=C-Tunnel agent (Telegram bot, tunnel benchmark responder and failover)
 After=network-online.target
 Wants=network-online.target
 
@@ -10,6 +10,7 @@ Type=simple
 ExecStart=/usr/local/bin/ctunnel agent
 Restart=always
 RestartSec=5
+KillMode=control-group
 TimeoutStopSec=30
 
 [Install]

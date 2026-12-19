@@ -39,15 +39,23 @@ The installer on public `main` downloads the [latest public stable release](http
 
 ## Choose a method
 
-This source tree offers **20 active methods**, with **11 in Direct** and **17 in Reverse**. All 20 support IPv4 and IPv6 peer addresses.
+This source tree offers **21 active methods**, with **11 in Direct** and **18 in Reverse**. All 21 support IPv4 and IPv6 peer addresses.
 
 | Available in | Methods |
 | --- | --- |
-| Direct and Reverse | `ipip`, `gre`, `xgre`, `stealth-tcp`, `stealth-ws`, `game-udp`, `game-fec`, `game-dup` |
+| Direct and Reverse | `ipip`, `gre`, `xgre`, `stealth-tcp`, `stealth-ws` |
 | Direct only | `wireguard`, `eoip`, `vxlan` |
-| Reverse only | `tcp`, `tcpmux`, `ws`, `wsmux`, `wss`, `wssmux`, `udp`, `quic-datagram`, `atlas` |
+| Reverse only | `tcp`, `tcpmux`, `ws`, `wsmux`, `wss`, `wssmux`, `udp`, `quic-datagram` |
+| **C-Tunnel Originals · Core Engines** (Reverse) | `atlas`, `helios` |
+| **C-Tunnel Originals · Gaming** (Direct and Reverse) | `game-udp`, `game-fec`, `game-dup` |
 
-In **Direct**, Iran connects to Kharej and the tunnel uses a network interface. In **Reverse**, Kharej connects to Iran. Reverse L4 forwards TCP and UDP ports without a tunnel interface. Reverse Stealth and Gaming also offer optional zero-interface forwarding. Atlas uses the same port for TCP and UDP, with a pinned TLS 1.3 listener.
+Choose **C-Tunnel Originals** in the CLI or web panel. **Core Engines** groups Atlas and Helios for Reverse tunnels. Under **Gaming**, use `game-udp` for direct delivery, `game-fec` for loss recovery or `game-dup` for redundant delivery.
+
+**Reverse WebSocket** is back under **Layer 4**. Choose `ws` or `wsmux` for WebSocket, or `wss` or `wssmux` for WebSocket over TLS. The `mux` variants share a connection across streams.
+
+**Atlas** uses TCP and UDP on the same port. **Helios** needs only TCP between the servers. It carries TCP streams and UDP forwards over one pinned TLS 1.3 connection. Packet loss can delay all streams. Update both peers before pairing Helios with a new setup link.
+
+In **Direct**, Iran connects to Kharej and the tunnel uses a network interface. In **Reverse**, Kharej connects to Iran. Reverse L4 forwards TCP and UDP ports without a tunnel interface. Reverse Stealth and Gaming also offer optional zero-interface forwarding.
 
 Existing **Legacy Direct L4** tunnels keep their direction and remain manageable. Backup restore warns that Iran still connects to Kharej. To migrate, set up and test a separate Reverse tunnel on both peers, then retire the old tunnel.
 
@@ -58,9 +66,17 @@ Existing **Legacy Direct L4** tunnels keep their direction and remain manageable
 3. For pinned stream encryption, start at the listener when possible and import its link on the dialer. A dialer created first needs the listener’s return link. Check that the listener fingerprint comes from the intended peer.
 4. Run `sudo ctunnel status` and send traffic through an actual forwarded port.
 
-To compare transports, start **Connection Test** on Iran and paste its test link on Kharej. Choose **All Methods** or **Select Methods**. All 20 methods support IPv4 and IPv6 tests. Generate a fresh link for each address family and keep it private. Atlas and QUIC DATAGRAM use a temporary pinned listener, UDP echo for latency and loss, and TCP streams for throughput. Raw IP probes need raw socket privileges.
+New setup links start with `ctunnel://v1_`. Update the receiving server before importing one. Older links still work. In the web panel, **Copy** copies the entire link, including the part outside the visible field.
+
+To compare transports, start **Connection Test** on Iran and paste its test link on Kharej. Choose **All Methods** or **Select Methods**. All 21 methods support IPv4 and IPv6 tests. Generate a fresh link for each address family and keep it private. Atlas, Helios and QUIC DATAGRAM use a temporary pinned listener, UDP echo for latency and loss, and TCP streams for throughput. Raw IP probes need raw socket privileges.
+
+If the control UDP port does not answer, updated peers can coordinate Layer 4 tests and return the final report over the pinned TCP test listener. Keep the TCP test port and the transport’s own tunnel port reachable. A UDP transport still needs its UDP path.
 
 For a TCP measurement through a paired Atlas tunnel, use a private Iran-side test forward such as `17711=7711` with **Send Real Client IP** off. On Kharej run `ctunnel speedtest-server -listen 127.0.0.1 -port 7711`, then on Iran run `ctunnel linktest -port 17711 127.0.0.1`.
+
+### Resource usage
+
+WSMux reuses buffers and avoids copying received frames into an intermediate buffer. Atlas checks healthy idle paths less often. The panel stores recent samples in a ring buffer. The supplied systemd units set soft Go memory limits of 512 MiB per engine and 192 MiB for the panel.
 
 For Atlas, `GOMEMLIMIT` sets a soft memory target for each Go engine process. Atlas defaults to 512 MiB when unset. The TCP buffer and UDP queue have separate hard caps. For example, run `sudo systemctl edit ctunnel-engine@NAME.service` on a peer and set:
 

@@ -20,12 +20,12 @@ func legacySetup(t *testing.T, data any) string {
 }
 
 func TestCompactSetupProtocols(t *testing.T) {
-	for _, name := range []string{"ws", "wsmux", "wss", "wssmux", MethodAtlas, MethodQUICDatagram} {
+	for _, name := range []string{"ws", "wsmux", "wss", "wssmux", MethodAtlas, MethodHelios, MethodQUICDatagram} {
 		t.Run(name, func(t *testing.T) {
 			tc := TunnelConfig{Name: "demo", Role: "iran", Method: name, Index: 1, LocalIP: "192.0.2.1", RemoteIP: "198.51.100.2", Port: 443, MTU: 1420, Token: GenerateToken(), Reverse: true, Profile: ProfileEco, Ports: []string{"8443", "8080=80"}}
 			want := PeerConfig(tc)
 			var old any = want
-			if name == MethodAtlas || name == MethodQUICDatagram {
+			if name == MethodAtlas || name == MethodHelios || name == MethodQUICDatagram {
 				tc.StreamPin = GenerateToken()
 				want.StreamTLS, want.StreamPin = true, tc.StreamPin
 				old = map[string]TunnelConfig{"stream_v1": want}

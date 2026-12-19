@@ -258,11 +258,11 @@ func loadConfigWithOverrides(path string, overrides map[string]string) (config, 
 		*setting.value = value
 	}
 	streamTLSSetting := env["STREAM_TLS"]
-	if m.Name == catalog.MethodAtlas {
+	if m.CoreEngine() {
 		if !rev || directL4 || car || env["QUIC_CONGESTION"] != "" || env["QUIC_OBFUSCATE"] != "" || env["FEC_MODE"] != "" {
-			return config{}, fmt.Errorf("%s: Atlas requires Reverse mode without QUIC or FEC options", path)
+			return config{}, fmt.Errorf("%s: %s requires Reverse mode without QUIC or FEC options", path, m.Name)
 		}
-		// NormalizeFECMode defaults to fixed for KCP. Atlas has no FEC layer.
+		// NormalizeFECMode defaults to fixed for KCP. Neither original has a FEC layer.
 		cfg.fecMode = ""
 	}
 	if m.RequiresPinnedTLS() {

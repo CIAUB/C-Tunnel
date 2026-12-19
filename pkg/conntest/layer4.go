@@ -124,6 +124,8 @@ type l4Responder struct {
 }
 
 func (r *Responder) controlL4(cmd byte, arg uint16, nonce uint32, body []byte, remoteIP string) uint64 {
+	r.l4ControlMu.Lock()
+	defer r.l4ControlMu.Unlock()
 	t := &r.l4
 	switch cmd {
 	case ctlL4Start, ctlStealthWS, ctlCarrierDirect:
@@ -223,7 +225,7 @@ func (r *Responder) startStealthWS(remoteIP string, body []byte, target int) err
 
 func (r *Responder) launchL4(cfg l4.Config, target int) error {
 	r.stopL4()
-	fwd, err := freePort()
+	fwd, err := freeForwardPort()
 	if err != nil {
 		return err
 	}
@@ -410,13 +412,20 @@ func validL4(transport string) bool {
 func (r *Responder) SetL4Port(port int) { r.l4Port.Store(int32(port)) }
 
 func FreeL4Port() int {
+	if p, err := freeForwardPort(); err == nil {
+		return p
+	}
+	return DefaultL4Port
+}
+
+func freeForwardPort() (int, error) {
 	for i := 0; i < 20; i++ {
 		p, err := freePort()
 		if err == nil && portFree("udp4", p) {
-			return p
+			return p, nil
 		}
 	}
-	return DefaultL4Port
+	return 0, errors.New("no free TCP/UDP forward port")
 }
 
 func Ports() (udp, tcp, l4 int) { return PortsFor("127.0.0.1") }
@@ -471,6 +480,26 @@ func freePort() (int, error) {
 	return ln.Addr().(*net.TCPAddr).Port, nil
 }
 
+// Hold both sockets while choosing the port. A free TCP port may already
+// be occupied by an unrelated UDP service.
+func listenTestTarget(datagrams bool) (net.Listener, *net.UDPConn, error) {
+	for range 20 {
+		ln, err := net.Listen("tcp4", "127.0.0.1:0")
+		if err != nil {
+			return nil, nil, err
+		}
+		if !datagrams {
+			return ln, nil, nil
+		}
+		echo, err := net.ListenUDP("udp4", &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1), Port: ln.Addr().(*net.TCPAddr).Port})
+		if err == nil {
+			return ln, echo, nil
+		}
+		ln.Close()
+	}
+	return nil, nil, errors.New("no local port for the TCP/UDP echo server")
+}
+
 func (s *session) measureL4(ctx context.Context, l Link, transport string) Result {
 	return s.measureL4Live(ctx, l, transport, nil)
 }
@@ -493,10 +522,13 @@ func (s *session) measureL4Live(ctx context.Context, l Link, method string, onLi
 			return row
 		}
 	}
-	ln, err := net.Listen("tcp4", "127.0.0.1:0")
+	ln, echo, err := listenTestTarget(m.RequiresPinnedTLS())
 	if err != nil {
-		row.Error = "no local port for the speed server"
+		row.Error = err.Error()
 		return row
+	}
+	if echo != nil {
+		defer echo.Close()
 	}
 	_, stopSpeed := speedtest.ServeListener(ln)
 	defer stopSpeed()
@@ -530,13 +562,6 @@ func (s *session) measureL4Live(ctx context.Context, l Link, method string, onLi
 			return row
 		}
 		cfg.StreamPin, cfg.Token = l.Pin, l.PairKey
-		echo, err := net.ListenUDP("udp4", &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1), Port: target})
-		if err != nil {
-			cancel()
-			row.Error = "cannot bind local datagram echo"
-			return row
-		}
-		defer echo.Close()
 		go serveDatagramEcho(echo)
 	}
 	startKharej := func() {

@@ -108,14 +108,15 @@ type Snapshot struct {
 // Session owns the two sockets. The reliable channel carries stream lifecycle,
 // receipt confirmations, byte credits and repairs independently of UDP health.
 type Session struct {
-	conn         net.Conn
-	udp          *net.UDPConn
-	seal, open   cipher.AEAD
-	done, closed chan struct{}
-	accept       chan *Stream
-	wake         chan struct{}
-	packets      chan frame
-	probes       chan frame
+	conn            net.Conn
+	udp             *net.UDPConn
+	seal, open      cipher.AEAD
+	done, closed    chan struct{}
+	accept          chan *Stream
+	wake            chan struct{}
+	packets         chan frame
+	probes          chan frame
+	maintenanceWake chan struct{}
 
 	// mu protects all stream and path state. Never perform socket I/O while held.
 	mu                        sync.Mutex
@@ -127,6 +128,7 @@ type Session struct {
 	queue                     []frame
 	txLimit, udpLimit, rxUsed int
 	enabled                   bool
+	maintenanceIdle           bool
 	peer                      netip.AddrPort
 	peerIP                    netip.Addr
 	since, lastPong           time.Time
@@ -155,7 +157,7 @@ func New(conn net.Conn, dialer bool, udp *net.UDPConn, key []byte) (*Session, er
 		conn: conn, udp: udp, seal: send, open: recv,
 		txLimit: tcpLimit, udpLimit: udpLimit,
 		done: make(chan struct{}), closed: make(chan struct{}), accept: make(chan *Stream, maxStreams),
-		wake: make(chan struct{}, 1), packets: make(chan frame, 2048), probes: make(chan frame, 16),
+		wake: make(chan struct{}, 1), packets: make(chan frame, 2048), probes: make(chan frame, 16), maintenanceWake: make(chan struct{}, 1),
 		streams: make(map[uint32]*Stream), waiting: make(map[*Stream]bool),
 		next: 2, remote: 1, enabled: true, since: time.Now(),
 		peerIP: remote.Addr().Unmap(), cwnd: initialFlight,

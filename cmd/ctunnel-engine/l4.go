@@ -69,7 +69,7 @@ func runL4Context(ctx context.Context, cfg config) error {
 	err = l4.Run(ctx, carrier, st)
 	close(done)
 	<-finished
-	writeL4Counters(cfg, st, l4Key)
+	writeL4Counters(cfg, st, l4Key, nil)
 	return err
 }
 
@@ -130,8 +130,14 @@ var l4Key = func() string {
 func publishL4(cfg config, st *l4.Stats, done <-chan struct{}) {
 	t := time.NewTicker(2 * time.Second)
 	defer t.Stop()
-	for {
-		writeL4Counters(cfg, st, l4Key)
+	// Only cache successful writes. Republish once a minute to repair a
+	// runtime directory removed by an administrator or cleanup job.
+	last := make(map[string]string, 6)
+	for tick := 0; ; tick++ {
+		if tick%30 == 0 {
+			clear(last)
+		}
+		writeL4Counters(cfg, st, l4Key, last)
 		select {
 		case <-done:
 			return
@@ -140,10 +146,12 @@ func publishL4(cfg config, st *l4.Stats, done <-chan struct{}) {
 	}
 }
 
-func writeL4Counters(cfg config, st *l4.Stats, key string) {
+func writeL4Counters(cfg config, st *l4.Stats, key string, last map[string]string) {
 	dir := filepath.Join(tunnel.L4Dir, cfg.dev)
-	if err := os.MkdirAll(filepath.Join(dir, "statistics"), 0o755); err != nil {
-		return
+	if len(last) == 0 {
+		if err := os.MkdirAll(filepath.Join(dir, "statistics"), 0o755); err != nil {
+			return
+		}
 	}
 	rx, tx := st.Up.Load(), st.Down.Load()
 	if cfg.role == "kharej" {
@@ -167,16 +175,23 @@ func writeL4Counters(cfg config, st *l4.Stats, key string) {
 		files["peer_ip"] = peer
 	}
 	for name, v := range files {
-		writeFileAtomic(filepath.Join(dir, name), v+"\n")
+		if prev, ok := last[name]; ok && prev == v {
+			continue
+		}
+		if writeFileAtomic(filepath.Join(dir, name), v+"\n") && last != nil {
+			last[name] = v
+		}
 	}
 }
 
-func writeFileAtomic(path, text string) {
+func writeFileAtomic(path, text string) bool {
 	tmp := path + ".tmp"
 	if err := os.WriteFile(tmp, []byte(text), 0o644); err != nil {
-		return
+		return false
 	}
 	if atomicfile.Replace(tmp, path) != nil {
 		_ = os.Remove(tmp)
+		return false
 	}
+	return true
 }

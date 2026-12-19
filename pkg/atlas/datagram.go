@@ -27,6 +27,7 @@ func (st *Stream) reserveUDP(n int) bool {
 	}
 	st.msgBytes += n
 	s.stats.UDPQueuedBytes += uint64(n)
+	s.wakeMaintenance()
 	return true
 }
 

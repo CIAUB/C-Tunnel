@@ -46,6 +46,8 @@ func TestAtlasServiceStartup(t *testing.T) {
 	testReverseServiceStartup(t, catalog.MethodAtlas, true)
 }
 
+func TestHeliosServiceStartup(t *testing.T) { testReverseServiceStartup(t, catalog.MethodHelios, true) }
+
 func TestWebSocketServiceStartup(t *testing.T) {
 	for _, method := range []string{"ws", "wsmux", "wss", "wssmux"} {
 		t.Run(method, func(t *testing.T) { testReverseServiceStartup(t, method, false) })
@@ -68,7 +70,7 @@ func testReverseServiceStartup(t *testing.T, method string, protected bool) {
 		port = pathTestPort(t)
 	}
 	ir := catalog.TunnelConfig{
-		Name: "ir-" + method, Role: "iran", Method: method, Reverse: true, StreamTLS: protected && method != catalog.MethodAtlas,
+		Name: "ir-" + method, Role: "iran", Method: method, Reverse: true, StreamTLS: protected && method != catalog.MethodAtlas && method != catalog.MethodHelios,
 		LocalIP: "127.0.0.11", RemoteIP: "127.0.0.12", Port: port, SendRealClientIP: true,
 		Ports: []string{fmt.Sprintf("%d=%d", forward, backend.Addr().(*net.TCPAddr).Port)},
 	}

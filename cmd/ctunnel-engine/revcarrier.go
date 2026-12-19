@@ -402,13 +402,13 @@ func (r *revCarrier) writer(st *revStream) {
 	}
 	flushAt := bufSize * 3 / 4
 	bw := bufio.NewWriterSize(st.c, bufSize)
-	sealBuf := make([]byte, 0, maxPacket+256)
+	// Reserve the frame header in front of the sealed record.
 	wireBuf := make([]byte, 5+maxPacket+256)
 	hb := time.NewTicker(revHeartbeat)
 	defer hb.Stop()
 	sent := false
 	send := func(p []byte) bool {
-		ct := st.tx.Seal(sealBuf[:0], p, r.cfg.padding)
+		ct := st.tx.Seal(wireBuf[5:5], p, r.cfg.padding)
 		_ = st.c.SetWriteDeadline(time.Now().Add(10 * time.Second))
 		return writeFrame(bw, ct, wireBuf) == nil
 	}

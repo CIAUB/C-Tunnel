@@ -102,6 +102,16 @@ type methodFamily struct {
 	groups          []methodGroup
 }
 
+const originalsFamily catalog.Family = "Originals"
+
+// Keep transport families intact in configs, links and runtime routing.
+func testFamily(m catalog.MethodSpec) catalog.Family {
+	if m.CoreEngine() {
+		return originalsFamily
+	}
+	return m.Family
+}
+
 var methodMenu = []methodFamily{
 	{catalog.FamilyReverseL4, "Layer 4",
 		"",
@@ -112,15 +122,11 @@ var methodMenu = []methodFamily{
 			{"WSS", "WebSocket Secure (TLS) · wss, wssmux", []string{"wss", "wssmux"}},
 			{"UDP (KCP)", "KCP over UDP with AES", []string{"udp"}},
 			{"QUIC", "TCP streams and UDP datagrams with pinned TLS 1.3", []string{catalog.MethodQUICDatagram}},
-			{"Atlas", "TCP and UDP port forwarding with a pinned TLS 1.3 listener", []string{catalog.MethodAtlas}},
 		}},
-	{catalog.FamilyGaming, "Gaming",
-		"Dedicated low-ping Direct gaming tunnels",
-		"Dedicated low-ping Reverse gaming tunnels",
-		[]methodGroup{
-			{"Ultra-Low Ping", "game-udp: lowest ping and jitter", []string{"game-udp"}},
-			{"Loss-Resilient", "game-fec (0-RTT 2+1 XOR-FEC) and game-dup (dual-send small game packets)", []string{"game-fec", "game-dup"}},
-		}},
+	{originalsFamily, "C-Tunnel Originals", "اختصاصی C-Tunnel · Gaming", "اختصاصی C-Tunnel · Core Engines and Gaming", []methodGroup{
+		{"Core Engines · هستهٔ اختصاصی", "Reverse forwarding over pinned TLS 1.3", []string{catalog.MethodAtlas, catalog.MethodHelios}},
+		{"Gaming · گیمینگ", "Low latency, loss recovery or duplicate delivery", []string{"game-udp", "game-fec", "game-dup"}},
+	}},
 	{catalog.FamilyStealth, "Stealth",
 		"Encrypted Direct L3 tunnels over TCP and WebSocket",
 		"Encrypted Reverse L3 tunnels over TCP and WebSocket",
@@ -188,7 +194,7 @@ func chooseMethod(useIPv6 bool) (catalog.MethodSpec, bool, bool) {
 		if reverse {
 			desc = f.reverse
 		}
-		if useIPv6 && desc != "" {
+		if useIPv6 && desc != "" && f.family != originalsFamily {
 			desc = "Methods that support IPv6 endpoints"
 		}
 		if desc == "" {
@@ -529,6 +535,11 @@ func askRealClientIP(tc *catalog.TunnelConfig) {
 }
 
 func askStreamTLS(tc *catalog.TunnelConfig) {
+	if tc.Method == catalog.MethodHelios {
+		tc.StreamTLS = true
+		Subtle("Helios uses pinned TLS 1.3. Allow TCP on the tunnel port.")
+		return
+	}
 	if tc.Method == catalog.MethodAtlas {
 		tc.StreamTLS = true
 		Subtle("Atlas uses pinned TLS 1.3. Allow both TCP and UDP on the tunnel port.")
@@ -987,7 +998,7 @@ func connTestIran() {
 	}
 	r.SetL4Port(l4Port)
 	link := r.TestLink(host, tcpPort)
-	_, stop, err := speedtest.StartServer(conntest.BindAddress(host, link.TCPPort))
+	_, stop, err := r.StartTCP(conntest.BindAddress(host, link.TCPPort))
 	if err != nil {
 		Err(err.Error())
 		Pause()
@@ -1086,7 +1097,7 @@ func selectTestMethods() ([]string, bool) {
 	for {
 		Header()
 		Title("Select Methods To Test")
-		Subtle("Enter numbers to toggle (e.g. 1,3,5), F1-F5 for a whole family, A=all, N=none, or type method names.")
+		Subtle("Enter numbers to toggle (e.g. 1,3,5), F1-F6 for a whole family, A=all, N=none, or type method names.")
 		Subtle("QUIC DATAGRAM also accepts quicgram. Press Enter to start (0 = cancel).\n")
 
 		families := []struct {
@@ -1095,7 +1106,8 @@ func selectTestMethods() ([]string, bool) {
 			name string
 		}{
 			{"F1", catalog.FamilyReverseL4, "Layer 4"},
-			{"F2", catalog.FamilyGaming, "Gaming"},
+			{"F6", originalsFamily, "C-Tunnel Originals / Core Engines · هستهٔ اختصاصی"},
+			{"F2", catalog.FamilyGaming, "C-Tunnel Originals / Gaming · گیمینگ"},
 			{"F3", catalog.FamilyStealth, "Stealth"},
 			{"F4", catalog.FamilyKernelL3, "L3 Kernel"},
 			{"F5", catalog.FamilyKernelL2, "L2 Kernel"},
@@ -1104,7 +1116,7 @@ func selectTestMethods() ([]string, bool) {
 			var members []int
 			selCount := 0
 			for i, m := range all {
-				if m.Family == fg.fam {
+				if testFamily(m) == fg.fam {
 					members = append(members, i)
 					if selected[m.Name] {
 						selCount++
@@ -1172,13 +1184,13 @@ func selectTestMethods() ([]string, bool) {
 					matchedFam = true
 					anyOff := false
 					for _, m := range all {
-						if m.Family == fg.fam && !selected[m.Name] {
+						if testFamily(m) == fg.fam && !selected[m.Name] {
 							anyOff = true
 							break
 						}
 					}
 					for _, m := range all {
-						if m.Family == fg.fam {
+						if testFamily(m) == fg.fam {
 							selected[m.Name] = anyOff
 						}
 					}
@@ -1599,7 +1611,7 @@ func ConnTestServer(host string) {
 	}
 	r.SetL4Port(l4Port)
 	link := r.TestLink(host, tcpPort)
-	_, stop, err := speedtest.StartServer(conntest.BindAddress(host, link.TCPPort))
+	_, stop, err := r.StartTCP(conntest.BindAddress(host, link.TCPPort))
 	if err != nil {
 		cancel()
 		<-r.Done()

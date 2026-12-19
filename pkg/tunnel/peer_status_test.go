@@ -112,7 +112,7 @@ func TestCatalogPeerEvidence(t *testing.T) {
 		if method.IPv6Underlay {
 			tc.LocalIP, tc.RemoteIP = "2001:db8::1", "2001:db8::2"
 		}
-		tc.Reverse = method.Name == catalog.MethodAtlas
+		tc.Reverse = method.CoreEngine()
 		variants := map[string]catalog.TunnelConfig{"default": tc}
 		if method.SupportsFRP || ((method.Crypt() || method.Name == "wireguard") && !method.L4() && !method.IPv6Underlay) {
 			reverse := tc
@@ -129,7 +129,7 @@ func TestCatalogPeerEvidence(t *testing.T) {
 			fou.Port = 24081
 			variants["fou"] = fou
 		}
-		if method.L4() && method.Name != catalog.MethodAtlas {
+		if method.L4() && !method.CoreEngine() {
 			direct := tc
 			direct.DirectL4 = true
 			variants["direct"] = direct

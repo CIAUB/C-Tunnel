@@ -257,6 +257,15 @@ func (s *Session) setActive(active bool) {
 	}
 }
 
+// Called with mu held on enqueue. Only the first outstanding packet
+// needs to rearm maintenance after the session went idle.
+func (s *Session) wakeMaintenance() {
+	if s.maintenanceIdle {
+		s.maintenanceIdle = false
+		signal(s.maintenanceWake)
+	}
+}
+
 func (s *Session) maintain() {
 	defer close(s.closed)
 	defer func() {
@@ -264,14 +273,19 @@ func (s *Session) maintain() {
 		_ = s.conn.SetDeadline(time.Now())
 		_ = s.conn.Close()
 	}()
-	tick := time.NewTicker(10 * time.Millisecond)
+	const repairEvery = 10 * time.Millisecond
+	tick := time.NewTimer(repairEvery)
 	defer tick.Stop()
 	var next time.Time
+	var previousBytes uint64
 	for {
 		select {
 		case <-s.done:
 			return
-		case now := <-tick.C:
+		case <-s.maintenanceWake:
+			tick.Reset(repairEvery)
+		case <-tick.C:
+			now := time.Now()
 			s.mu.Lock()
 			if s.stats.UDPQueuedBytes != 0 {
 				for _, st := range s.streams {
@@ -279,12 +293,21 @@ func (s *Session) maintain() {
 				}
 			}
 			if s.enabled && s.err == nil {
-				if now.After(next) && s.peer.IsValid() {
+				if !now.Before(next) && s.peer.IsValid() {
 					select {
 					case s.probes <- frame{op: ping, off: uint64(now.Sub(s.since))}:
 					default:
 					}
-					next = now.Add(probeEvery)
+					// Skip alternate probes only on a quiet, responsive path.
+					// Missing replies or traffic restore the normal cadence.
+					total := s.stats.UDPBytes + s.stats.TCPBytes
+					interval := probeEvery
+					if s.stats.UDPActive && total == previousBytes && s.flight == 0 &&
+						s.stats.UDPQueuedBytes == 0 && now.Sub(s.lastPong) < 2*probeEvery {
+						interval = 2 * probeEvery
+					}
+					previousBytes = total
+					next = now.Add(interval)
 				}
 				if now.Sub(s.lastPong) >= pathTimeout {
 					s.replies = 0
@@ -294,7 +317,20 @@ func (s *Session) maintain() {
 					s.repair(now)
 				}
 			}
+			delay := repairEvery
+			s.maintenanceIdle = s.flight == 0 && s.stats.UDPQueuedBytes == 0
+			if s.maintenanceIdle {
+				delay = probeEvery
+				if next.After(now) {
+					delay = next.Sub(now)
+				}
+				// Slower probes must never delay failover to TLS.
+				if s.stats.UDPActive {
+					delay = min(delay, pathTimeout-now.Sub(s.lastPong))
+				}
+			}
 			s.mu.Unlock()
+			tick.Reset(delay)
 		}
 	}
 }

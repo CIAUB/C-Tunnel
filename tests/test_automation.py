@@ -308,6 +308,32 @@ fi''')
             (fixture/'SHA256SUMS').write_text(content)
             r=subprocess.run(['bash','-c',code],env=env,capture_output=True,text=True)
             self.assertEqual(r.returncode,expected,r.stderr)
+    def test_offline_agent_upgrade_order_and_recovery(self):
+        script = (ROOT / 'install.sh').read_text()
+        unit = (ROOT / 'systemd/ctunnel-agent.service').read_text().splitlines()
+        for setting in ('After=network-online.target','Wants=network-online.target',
+                        'Restart=always','RestartSec=5','StartLimitIntervalSec=0','KillMode=control-group'):
+            self.assertIn(setting, unit)
+        self.assertLess(script.index('use_offline "$'),script.index('# Only pause the agent'))
+        cleanup = script[script.index('install_stage=preflight'):script.index('# bash -c SCRIPT VERSION')]
+        pause = script[script.index('# Only pause the agent'):script.index('install_stage=install-files')]
+        resume = script[script.index('install_stage=reload-systemd'):script.index('install_stage=list-engines')]
+        self.assertLess(script.index('# Only pause the agent'),script.index('atomic_binary "$'))
+        self.assertLess(script.index('atomic_binary "$'),script.index('install_stage=reload-systemd'))
+        self.tool('systemctl','echo "$*" >>"$TRACE"')
+        for fail in (True,False):
+            trace=self.d / 'agent.log'
+            trace.write_text('')
+            code='set -euo pipefail\ndie() { exit 1; }\nwarn() { :; }\n'
+            code+=cleanup.replace('/usr/local/bin/ctunnel version', 'echo ctunnel 2.2.1') +pause
+            code+='echo replace >>"$TRACE"\n'+('false\n' if fail else '')+resume
+            res=subprocess.run(['bash','-c',code],env=dict(self.env,TRACE=str(trace)),capture_output=True,text=True)
+            self.assertEqual(res.returncode, int(fail),res.stderr)
+            steps=trace.read_text().splitlines()
+            self.assertEqual(steps[1:4],['stop ctunnel-agent.service','replace','daemon-reload'])
+            self.assertEqual(steps[4:], ['start ctunnel-agent.service'] if fail else
+                             ['enable ctunnel-agent.service','restart ctunnel-agent.service'])
+
     def test_failed_engine_after_binary_replacement_identifies_stage_and_disk_version(self):
         script = (ROOT/'install.sh').read_text()
         cleanup = script[script.index('install_stage=preflight'):script.index('# bash -c SCRIPT VERSION')]

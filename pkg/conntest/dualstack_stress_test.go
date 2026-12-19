@@ -50,8 +50,8 @@ func TestAllMethodsDualStack(t *testing.T) {
 				}
 				methods[stripMethodPrefix(row.Method)] = true
 			}
-			if len(methods) != 20 {
-				t.Errorf("tested %d/20", len(methods))
+			if len(methods) != 21 {
+				t.Errorf("tested %d/21", len(methods))
 			}
 			SendReport(ctx, link, rows, BestSettings(rows, 1500))
 			select {

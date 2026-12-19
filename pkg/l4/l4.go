@@ -33,14 +33,14 @@ import (
 )
 
 // Transports lists the transport names in the order the panel offers them.
-var Transports = []string{"tcp", "tcpmux", "pck", "ws", "wsmux", "wss", "wssmux", "udp", "udpmux", "game-kcp", catalog.MethodQUICDatagram, catalog.MethodAtlas}
+var Transports = []string{"tcp", "tcpmux", "pck", "ws", "wsmux", "wss", "wssmux", "udp", "udpmux", "game-kcp", catalog.MethodQUICDatagram, catalog.MethodAtlas, catalog.MethodHelios}
 
 // Mux reports whether transport multiplexes streams over a few connections.
 func Mux(transport string) bool {
 	if m, ok := catalog.LookupMethod(transport); ok && m.SupportsNoInterface() {
 		return true
 	}
-	return transport == "tcpmux" || transport == "wsmux" || transport == "wssmux" || transport == "pck" || transport == "udpmux" || transport == "game-kcp" || transport == catalog.MethodQUICDatagram || transport == catalog.MethodAtlas
+	return transport == "tcpmux" || transport == "wsmux" || transport == "wssmux" || transport == "pck" || transport == "udpmux" || transport == "game-kcp" || transport == catalog.MethodQUICDatagram || transport == catalog.MethodAtlas || transport == catalog.MethodHelios
 }
 
 func validTransport(t string) bool {
@@ -183,7 +183,13 @@ func profileTuning(profile string) profileSpec {
 	}
 }
 
-func (c *Config) tuning() profileSpec { return profileTuning(c.Profile) }
+func (c *Config) tuning() profileSpec {
+	p := profileTuning(c.Profile)
+	if c.Transport == catalog.MethodHelios {
+		p.udpQueue = 32
+	}
+	return p
+}
 
 func (c *Config) isDialer() bool {
 	if c.Direct {
@@ -232,7 +238,7 @@ func (c *Config) check() error {
 	// The FEC packet listener has one shard group for the remote peer.
 	// Multiplex all user streams on one KCP carrier so the group cannot
 	// combine shards from independent UDP sockets.
-	if c.isDialer() && (hasDPIKCPFEC(c.Transport) || c.Transport == catalog.MethodAtlas) {
+	if c.isDialer() && (hasDPIKCPFEC(c.Transport) || c.Transport == catalog.MethodAtlas || c.Transport == catalog.MethodHelios) {
 		c.Conns = 1
 	}
 	// Legacy stream sockets share a directional key, so they must allocate
@@ -439,6 +445,9 @@ const (
 	copyChunk     = 64 << 10
 )
 
+const smallCopySize = 8 << 10
+
+var smallCopyBufs = sync.Pool{New: func() any { b := make([]byte, smallCopySize); return &b }}
 var copyBufs = sync.Pool{New: func() any { b := make([]byte, 64<<10); return &b }}
 
 func pipe(ctx context.Context, a, b net.Conn, ab, ba *atomic.Int64, limAB, limBA *rateLimiter, protected bool) {
@@ -482,8 +491,48 @@ func pipe(ctx context.Context, a, b net.Conn, ab, ba *atomic.Int64, limAB, limBA
 	_ = b.Close()
 }
 
+// An unframed smux stream can deliver its receive buffers straight to TCP.
+// Keep one stream timer instead of arming a fresh smux timer on every read.
+// The reverse pump can still shorten the read deadline on half-close.
+type muxTCPWriter struct {
+	dst      *net.TCPConn
+	count    *atomic.Int64
+	idle     *time.Timer
+	progress int
+}
+
+func (w *muxTCPWriter) Write(p []byte) (int, error) {
+	n, err := w.dst.Write(p)
+	w.count.Add(int64(n))
+	w.progress += n
+	if w.progress >= copyChunk {
+		w.progress = 0
+		w.idle.Reset(streamIdle)
+	}
+	return n, err
+}
+
 func copyCounted(dst net.Conn, src net.Conn, n *atomic.Int64, lim *rateLimiter, protected bool) error {
+	if stream, ok := src.(muxStream); ok && !protected && lim == nil {
+		if tcp, ok := dst.(*net.TCPConn); ok {
+			idle := time.AfterFunc(streamIdle, func() { _ = stream.SetReadDeadline(time.Now()) })
+			defer idle.Stop()
+			_, err := stream.s.WriteTo(&muxTCPWriter{dst: tcp, count: n, idle: idle})
+			if err == io.EOF {
+				return nil
+			}
+			return err
+		}
+	}
 	var w io.Writer = dst
+	// This pump owns its TCP read buffer. Pass it to smux directly and
+	// retire it on failure, since an interrupted frame can still be queued.
+	stream, muxDst := dst.(muxStream)
+	_, tcpSrc := src.(*net.TCPConn)
+	directMux := muxDst && tcpSrc
+	if directMux {
+		w = stream.s
+	}
 	if _, tcp := dst.(*net.TCPConn); tcp {
 		switch src.(type) {
 		case *net.TCPConn, *net.UnixConn:
@@ -494,17 +543,42 @@ func copyCounted(dst net.Conn, src net.Conn, n *atomic.Int64, lim *rateLimiter, 
 			w = struct{ io.Writer }{dst}
 		}
 	}
+	// Keep short and idle flows small. Promote after a sustained chunk.
+	// Socket-to-socket transfers still use the kernel's ReaderFrom fast path.
 	var buf []byte
+	var bp *[]byte
 	if _, fast := w.(io.ReaderFrom); !fast {
-		bp := copyBufs.Get().(*[]byte)
-		defer copyBufs.Put(bp)
+		bp = smallCopyBufs.Get().(*[]byte)
 		buf = *bp
+		defer func() {
+			if bp == nil {
+				return
+			}
+			if len(*bp) == copyChunk {
+				copyBufs.Put(bp)
+			} else {
+				smallCopyBufs.Put(bp)
+			}
+		}()
+	}
+	// A TLS-framed smux stream must still validate each record and FIN.
+	// Only change its timer: smux allocates a timer on every blocked Read
+	// when a nonzero deadline is set. Keep the half-close deadline intact.
+	var idle *time.Timer
+	if _, mux := carrierSocket(src).(muxStream); mux {
+		idle = time.AfterFunc(streamIdle, func() { _ = src.SetReadDeadline(time.Now()) })
+		defer idle.Stop()
 	}
 	lr := &io.LimitedReader{R: src}
 	for {
-		_ = src.SetReadDeadline(time.Now().Add(streamIdle))
+		if idle == nil {
+			_ = src.SetReadDeadline(time.Now().Add(streamIdle))
+		}
 		lr.N = copyChunk
 		m, err := io.CopyBuffer(w, lr, buf)
+		if directMux && err != nil {
+			bp = nil
+		}
 		if m > 0 {
 			n.Add(m)
 			if err == nil || !protected {
@@ -513,6 +587,14 @@ func copyCounted(dst net.Conn, src net.Conn, n *atomic.Int64, lim *rateLimiter, 
 		}
 		if err != nil || m < copyChunk {
 			return err
+		}
+		if idle != nil {
+			idle.Reset(streamIdle)
+		}
+		if bp != nil && len(buf) < copyChunk {
+			smallCopyBufs.Put(bp)
+			bp = copyBufs.Get().(*[]byte)
+			buf = *bp
 		}
 	}
 }
@@ -547,7 +629,11 @@ func (m muxStream) Write(p []byte) (int, error) {
 	}
 	// smux can return on a deadline or session close while its send loop
 	// still holds a queued frame. Only a successful write releases the copy.
-	buf := copyBufs.Get().(*[]byte)
+	pool := &copyBufs
+	if len(p) <= smallCopySize {
+		pool = &smallCopyBufs
+	}
+	buf := pool.Get().(*[]byte)
 	var total int
 	for len(p) > 0 {
 		n := copy(*buf, p)
@@ -561,7 +647,7 @@ func (m muxStream) Write(p []byte) (int, error) {
 		}
 		p = p[n:]
 	}
-	copyBufs.Put(buf)
+	pool.Put(buf)
 	return total, nil
 }
 

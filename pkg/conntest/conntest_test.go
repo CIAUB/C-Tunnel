@@ -432,13 +432,13 @@ func TestPinnedConnTest(t *testing.T) {
 			if _, err := DecodeLink(EncodeLink(invalid)); err == nil {
 				t.Fatal("accepted invalid pin")
 			}
-			methods := []string{catalog.MethodQUICDatagram, catalog.MethodAtlas}
+			methods := []string{catalog.MethodQUICDatagram, catalog.MethodAtlas, catalog.MethodHelios}
 			// Exercise the custom picker as one run, using the QUIC alias on IPv4.
 			// The listener must measure each selected transport exactly once.
 			selected := methods
 			if host == "127.0.0.1" {
 				methods = append([]string{"ws", "wsmux", "wss", "wssmux"}, methods...)
-				selected = []string{"quicgram", "atlas", "wssmux", "ws", "wsmux", "wss"}
+				selected = []string{"quicgram", "atlas", "helios", "wssmux", "ws", "wsmux", "wss"}
 			}
 			rows, err := RunOnly(ctx, link, nil, selected)
 			if err != nil || len(rows) != len(methods) || !validReport(Report{Rows: rows}) {
@@ -554,4 +554,47 @@ func TestResponderRejectsUnavailableSelections(t *testing.T) {
 	if err := r.startStealthWS("127.0.0.1", []byte("1234|tcp"), 4321); err == nil {
 		t.Fatal("accepted a direct L4 payload")
 	}
+}
+
+func TestLayer4WhenControlUDPBlocked(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 45*time.Second)
+	defer cancel()
+	r, err := ServeHost(ctx, "127.0.0.1", 0, NewToken())
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.SetL4Port(FreeL4Port())
+	addr, stop, err := r.StartTCP("127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer stop()
+	_, port, _ := net.SplitHostPort(addr)
+	link := r.TestLink("127.0.0.1", atoi(port))
+	sink, err := net.ListenPacket("udp4", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer sink.Close()
+	link.UDPPort = sink.LocalAddr().(*net.UDPAddr).Port
+	if c := dialTestControl(ctx, link, make([]byte, tokenLen)); c != nil {
+		c.Close()
+		t.Fatal("wrong control token accepted")
+	}
+	rows, err := RunOnly(ctx, link, nil, []string{"ws", "helios"})
+	if err != nil || len(rows) != 2 || !rows[0].Valid() || !rows[1].Valid() {
+		t.Fatalf("rows=%+v err=%v", rows, err)
+	}
+	reported := make(chan Report, 1)
+	r.SetCallbacks(nil, func(rep Report) { reported <- rep })
+	SendReport(ctx, link, rows, BestSettings(rows, 1500))
+	select {
+	case rep := <-reported:
+		if len(rep.Rows) != len(rows) || rep.Peer != "127.0.0.1" {
+			t.Fatal("incomplete report")
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("report missing after lost UDP control")
+	}
+
 }

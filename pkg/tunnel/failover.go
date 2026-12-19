@@ -113,7 +113,7 @@ func BackupConfig(tc catalog.TunnelConfig) (catalog.TunnelConfig, error) {
 		return tc, fmt.Errorf("%s forwards ports without a tunnel IP; the backup of a %s tunnel must carry packets too", bm.Name, tc.Method)
 	}
 	if bm.RequiresPinnedTLS() {
-		if bm.Name == catalog.MethodAtlas {
+		if bm.CoreEngine() {
 			b.QUICCongestion, b.QUICObfuscate, b.FECMode = "", false, ""
 		}
 		if !tc.StreamTLS {

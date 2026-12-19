@@ -21,9 +21,10 @@ func TestPinnedPanelConnectionTest(t *testing.T) {
 				t.Fatalf("start: %d", res.StatusCode)
 			}
 			defer client.do("POST", "/api/linktest/server/stop", nil)
+			methods := []string{"ws", "wsmux", "wss", "wssmux", "quic-datagram", "atlas", "helios"}
 			res, out := client.do("POST", "/api/linktest/jobs", map[string]any{
 				"link": listener["link"], "role": "kharej", "local_ip": host,
-				"mode": "custom", "methods": []string{"atlas", "quic-datagram"},
+				"mode": "custom", "methods": []string{"ws", "wsmux", "wss", "wssmux", "atlas", "helios", "quicgram"},
 			})
 			if res.StatusCode != http.StatusAccepted {
 				t.Fatalf("job: %d", res.StatusCode)
@@ -41,11 +42,11 @@ func TestPinnedPanelConnectionTest(t *testing.T) {
 					t.Fatal(err)
 				}
 				var rows []conntest.Result
-				if err := json.Unmarshal(data, &rows); err != nil || len(rows) != 2 {
+				if err := json.Unmarshal(data, &rows); err != nil || len(rows) != len(methods) {
 					t.Fatalf("invalid rows: %s", data)
 				}
 				for i, row := range rows {
-					if row.Method != []string{"quic-datagram", "atlas"}[i] || row.Status() != "ok" || row.UpMbps <= 0 || row.DownMbps <= 0 {
+					if row.Method != methods[i] || row.Status() != "ok" || row.UpMbps <= 0 || row.DownMbps <= 0 {
 						t.Errorf("bad row %+v", row)
 					}
 					t.Logf("%s received=%d down=%.1f up=%.1f", row.Method, row.Received, row.DownMbps, row.UpMbps)

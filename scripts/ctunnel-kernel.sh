@@ -82,7 +82,7 @@ uses_fou() {
 is_l4() {
     [[ "${NO_INTERFACE:-0}" == "1" ]] && return 0
     case "${KIND}" in
-        tcp|tcpmux|pck|ws|wsmux|wss|wssmux|udp|udpmux|game-kcp|quic-datagram|atlas) return 0 ;;
+        tcp|tcpmux|pck|ws|wsmux|wss|wssmux|udp|udpmux|game-kcp|quic-datagram|atlas|helios) return 0 ;;
     esac
     return 1
 }
@@ -472,8 +472,13 @@ traffic_checkpoint() {
     # A layer-4 tunnel's engine keeps the same files under CT_L4_DIR.
     [[ -r "${dir}/ifindex" ]] || dir="${CT_L4_DIR}/${DEV}"
     [[ -r "${dir}/ifindex" ]] || return 0
-    key="$(tr -d '[:space:]' < "${CT_BOOT_ID}" 2>/dev/null || true):$(tr -d '[:space:]' < "${dir}/ifindex")"
-    rx="$(cat "${dir}/statistics/rx_bytes")"; tx="$(cat "${dir}/statistics/tx_bytes")"
+    local boot="" index
+    if [[ -r "$CT_BOOT_ID" ]]; then boot="$(<"$CT_BOOT_ID")"; fi
+    index="$(<"${dir}/ifindex")" || return 0
+    key="${boot//[[:space:]]/}:${index//[[:space:]]/}"
+    rx="$(<"${dir}/statistics/rx_bytes")" || return 0
+    tx="$(<"${dir}/statistics/tx_bytes")" || return 0
+    [[ "$rx" =~ ^[0-9]+$ && "$tx" =~ ^[0-9]+$ ]] || return 0
     if [[ -f "${f}" ]]; then read -r brx btx skey srx stx < "${f}" || true; fi
     [[ "${brx}${btx}${srx}${stx}" =~ ^[0-9]+$ ]] || { brx=0 btx=0 skey="" srx=0 stx=0; }
     if [[ "${skey}" == "${key}" ]]; then

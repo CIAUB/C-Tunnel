@@ -181,7 +181,7 @@ func TestQUICDatagramSetup(t *testing.T) {
 }
 
 func TestRestoreListenerOnAnotherServer(t *testing.T) {
-	for _, method := range []string{"ws", "wsmux", "wss", "wssmux", catalog.MethodAtlas} {
+	for _, method := range []string{"ws", "wsmux", "wss", "wssmux", catalog.MethodAtlas, catalog.MethodHelios} {
 		t.Run(method, func(t *testing.T) {
 			stubRunner(t)
 			withTempTrafficDir(t)

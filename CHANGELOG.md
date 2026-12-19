@@ -4,10 +4,13 @@
 
 ### Changed
 
+- C-Tunnel Originals now separates Core Engines (Atlas and Helios, Reverse only) from Gaming (Direct and Reverse). Helios multiplexes TCP streams and UDP forwards over one pinned TLS 1.3 connection. Both peers need Helios support.
+- The Telegram agent retries polling after network failures and refreshes the update offset on token changes. Offline upgrades stop the previous agent before replacing its binary.
+- Layer 4 tests can use the pinned TCP listener for control if the UDP control port is unavailable. The web panel polls the same job when live events stall.
 - Setup links now use the compact `ctunnel://v1_` format. Update the receiving server before importing a new link. Existing links still work. The web panel shows the full link on one scrollable line with one-click copying.
 - Connection Test accepts `quicgram` as an alias for `quic-datagram` and reports a single result for QUIC DATAGRAM.
-- Reverse Layer 4 again offers `ws` and `wsmux` alongside `wss` and `wssmux`. New tunnels use 20 active methods, with 11 in Direct and 17 in Reverse. Direct requires an interface. Native port forwarding and optional zero-interface transports are Reverse-only. Existing Legacy Direct L4 configurations retain their direction and backup restoration reports a warning.
-- Connection Test offers All Methods and Select Methods across all 20 active methods over IPv4 and IPv6. Fresh test links pair Atlas and QUIC DATAGRAM with a temporary pinned listener for datagram echo and bidirectional throughput tests. The WebSocket carrier is measured independently for Stealth WS. Probe numbers stay stable across catalog changes and recommendations use eligible measured methods.
+- Reverse Layer 4 again offers `ws` and `wsmux` alongside `wss` and `wssmux`. New tunnels use 21 active methods, with 11 in Direct and 18 in Reverse. Direct requires an interface. Native port forwarding and optional zero-interface transports are Reverse-only. Existing Legacy Direct L4 configurations retain their direction and backup restoration reports a warning.
+- Connection Test offers All Methods and Select Methods across all 21 active methods over IPv4 and IPv6. Fresh test links pair Atlas, Helios and QUIC DATAGRAM with a temporary pinned listener for datagram echo and bidirectional throughput tests. The WebSocket carrier is measured independently for Stealth WS. Probe numbers stay stable across catalog changes and recommendations use eligible measured methods.
 
 - The web panel sorts tunnels by ascending port by default. Live traffic sorting uses the combined receive and transmit rates, with missing samples last.
 

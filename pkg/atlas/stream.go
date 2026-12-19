@@ -268,6 +268,7 @@ func (st *Stream) write(p []byte, setup bool) (int, error) {
 			case s.packets <- frame{op: data, id: f.id, off: f.off}:
 				st.pending[f.off] = piece{f, time.Now()}
 				s.flight++
+				s.wakeMaintenance()
 			default:
 				s.enqueue(f)
 			}

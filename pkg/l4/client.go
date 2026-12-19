@@ -33,6 +33,7 @@ type client struct {
 	idle     atomic.Int64
 	busy     atomic.Int64
 	workers  atomic.Int32
+	demand   chan struct{}
 	lastPeer atomic.Int64
 }
 
@@ -92,20 +93,32 @@ func (c *client) runPool(ctx context.Context) error {
 			}()
 		}
 	}
+	// A handoff wakes the burst controller. Idle pools have no polling timer.
+	c.demand = make(chan struct{}, 1)
 	spawn(base, false)
 	lowWater := int64(max(2, base/2))
-	tk := time.NewTicker(500 * time.Millisecond)
-	defer tk.Stop()
+	timer := time.NewTimer(500 * time.Millisecond)
+	timer.Stop()
+	defer timer.Stop()
+	var check <-chan time.Time
 	for {
 		select {
 		case <-ctx.Done():
 			wg.Wait()
 			return nil
-		case <-tk.C:
+		case <-c.demand:
+			if check == nil {
+				timer.Reset(500 * time.Millisecond)
+				check = timer.C
+			}
+		case <-check:
+			check = nil
 			cur := int(c.workers.Load())
 			if c.busy.Load() > 0 && c.idle.Load() < lowWater && cur < maxBurst {
 				add := min(max(4, base/2), maxBurst-cur)
 				spawn(add, true)
+				timer.Reset(500 * time.Millisecond)
+				check = timer.C
 			}
 		}
 	}
@@ -403,6 +416,10 @@ func (c *client) poolWorker(ctx context.Context, burst bool) {
 			handed = true
 			c.idle.Add(-1)
 			c.busy.Add(1)
+			select {
+			case c.demand <- struct{}{}:
+			default:
+			}
 			go func() {
 				c.serve(ctx, conn, target)
 				c.busy.Add(-1)
@@ -622,7 +639,9 @@ func (c *client) serve(ctx context.Context, st net.Conn, target streamTarget) {
 			}
 			local.Close()
 		}()
-		buf := make([]byte, 65535)
+		bp := dgramBufs.Get().(*[]byte)
+		defer dgramBufs.Put(bp)
+		buf := (*bp)[:65535]
 		for {
 			_ = local.SetReadDeadline(time.Now().Add(udpIdle))
 			n, err := local.Read(buf)

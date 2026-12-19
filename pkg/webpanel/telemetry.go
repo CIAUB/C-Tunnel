@@ -36,17 +36,19 @@ type telemetryView struct {
 }
 
 type telemetryState struct {
-	history   trafficHistory
-	last      time.Time
-	aggregate telemetrySeries
-	tunnels   map[string]*telemetryTunnel
-	pings     map[string]tunnel.PingResult
+	generation uint64
+	history    trafficHistory
+	last       time.Time
+	aggregate  telemetrySeries
+	tunnels    map[string]*telemetryTunnel
+	pings      map[string]tunnel.PingResult
 }
 
 type telemetryTunnel struct {
-	rx     uint64
-	tx     uint64
-	series telemetrySeries
+	generation uint64
+	rx         uint64
+	tx         uint64
+	series     telemetrySeries
 }
 
 func newSeries() telemetrySeries {
@@ -80,16 +82,13 @@ func (s *Server) setPingResult(name string, pr tunnel.PingResult) {
 	s.telemetryMu.Unlock()
 }
 
-func appendSample[T float64 | int64](history []T, value T) []T {
-	if len(history) >= telemetrySamples {
-		copy(history, history[len(history)-telemetrySamples+1:])
-		history[telemetrySamples-1] = value
-		return history
-	}
-	return append(history, value)
+func (s *Server) observeTelemetry(views []tunnelView, now time.Time) telemetryView {
+	return s.recordTelemetry(views, now, true)
 }
 
-func (s *Server) observeTelemetry(views []tunnelView, now time.Time) telemetryView {
+// Background sampling mutates the owned series under the lock. Only callers
+// sending a response need a detached copy of the complete history.
+func (s *Server) recordTelemetry(views []tunnelView, now time.Time, snapshot bool) telemetryView {
 	s.telemetryMu.Lock()
 	defer s.telemetryMu.Unlock()
 	st := s.telemetry
@@ -106,13 +105,14 @@ func (s *Server) observeTelemetry(views []tunnelView, now time.Time) telemetryVi
 	}
 	st.last = now
 
-	seen := make(map[string]bool, len(views))
-	next := make(map[string]*telemetryTunnel, len(views))
+	st.generation++
+	// The next write replaces the oldest sample in every fixed-size series.
+	slot := int((st.generation - 1) % telemetrySamples)
 	aggregateValid := dt > 0
 	var aggRX, aggTX float64
 	var totalRX, totalTX uint64
-	for _, view := range views {
-		seen[view.Name] = true
+	for i := range views {
+		view := &views[i]
 		t := st.tunnels[view.Name]
 		existing := t != nil
 		if !existing {
@@ -128,37 +128,38 @@ func (s *Server) observeTelemetry(views []tunnelView, now time.Time) telemetryVi
 		t.rx, t.tx = view.Status.RxBytes, view.Status.TxBytes
 		t.series.RXMbps, t.series.TXMbps = rx, tx
 		t.series.RXTotal, t.series.TXTotal = view.Status.RxBytes, view.Status.TxBytes
-		t.series.RXHistory = appendSample(t.series.RXHistory, rx)
-		t.series.TXHistory = appendSample(t.series.TXHistory, tx)
+		t.series.RXHistory[slot] = rx
+		t.series.TXHistory[slot] = tx
 		if pr, ok := st.pings[view.Name]; ok && view.Status.Service == "active" {
 			t.series.PingOK = pr.OK
 			t.series.RTTMs = pr.RTTMs
 			t.series.JitterMs = pr.JitterMs
 			t.series.LossPct = pr.LossPct
 			t.series.PingProbe = pr.Probe
-			t.series.RTTHistory = appendSample(t.series.RTTHistory, pr.RTTMs)
+			t.series.RTTHistory[slot] = pr.RTTMs
 		} else {
 			t.series.PingOK = false
 			t.series.RTTMs = 0
 			t.series.JitterMs = 0
 			t.series.LossPct = 0
-			t.series.RTTHistory = appendSample(t.series.RTTHistory, 0)
+			t.series.RTTHistory[slot] = 0
 		}
 		aggRX += rx
 		aggTX += tx
 		totalRX += view.Status.RxBytes
 		totalTX += view.Status.TxBytes
-		next[view.Name] = t
+		t.generation = st.generation
+		if !existing {
+			st.tunnels[view.Name] = t
+		}
 	}
-	for name := range st.tunnels {
-		if !seen[name] {
+	for name, t := range st.tunnels {
+		if t.generation != st.generation {
 			delete(st.tunnels, name)
 			delete(st.pings, name)
 		}
 	}
-	for name, t := range next {
-		st.tunnels[name] = t
-	}
+
 	// Zero timestamps mark slots without a measured aggregate rate. They
 	// preserve history alignment without drawing the initialized or reset counters.
 	var sampleTime int64
@@ -167,28 +168,43 @@ func (s *Server) observeTelemetry(views []tunnelView, now time.Time) telemetryVi
 		st.history.record(now, dt, aggRX, aggTX)
 	}
 	st.aggregate.RateValid = aggregateValid
-	st.aggregate.SampleTimesMS = appendSample(st.aggregate.SampleTimesMS, sampleTime)
+	st.aggregate.SampleTimesMS[slot] = sampleTime
 	st.aggregate.RXMbps, st.aggregate.TXMbps = aggRX, aggTX
 	st.aggregate.RXTotal, st.aggregate.TXTotal = totalRX, totalTX
-	st.aggregate.RXHistory = appendSample(st.aggregate.RXHistory, aggRX)
-	st.aggregate.TXHistory = appendSample(st.aggregate.TXHistory, aggTX)
+	st.aggregate.RXHistory[slot] = aggRX
+	st.aggregate.TXHistory[slot] = aggTX
 
+	if !snapshot {
+		return telemetryView{}
+	}
 	out := telemetryView{
 		SampleSeconds: dt,
-		Aggregate:     copyTelemetrySeries(st.aggregate),
-		Tunnels:       make(map[string]telemetrySeries, len(next)),
+		Aggregate:     copyTelemetrySeries(st.aggregate, st.generation),
+		Tunnels:       make(map[string]telemetrySeries, len(st.tunnels)),
 	}
-	for name, t := range next {
-		out.Tunnels[name] = copyTelemetrySeries(t.series)
+	for name, t := range st.tunnels {
+		out.Tunnels[name] = copyTelemetrySeries(t.series, st.generation)
 	}
 	return out
 }
 
-func copyTelemetrySeries(s telemetrySeries) telemetrySeries {
-	s.SampleTimesMS = append([]int64(nil), s.SampleTimesMS...)
-	s.RXHistory = append([]float64(nil), s.RXHistory...)
-	s.TXHistory = append([]float64(nil), s.TXHistory...)
-	s.RTTHistory = append([]float64(nil), s.RTTHistory...)
+// Copy both halves in chronological order only when a consumer needs them.
+func chronological[T float64 | int64](history []T, next int) []T {
+	if len(history) == 0 {
+		return nil
+	}
+	out := make([]T, len(history))
+	n := copy(out, history[next:])
+	copy(out[n:], history[:next])
+	return out
+}
+
+func copyTelemetrySeries(s telemetrySeries, generation uint64) telemetrySeries {
+	next := int(generation % telemetrySamples)
+	s.SampleTimesMS = chronological(s.SampleTimesMS, next)
+	s.RXHistory = chronological(s.RXHistory, next)
+	s.TXHistory = chronological(s.TXHistory, next)
+	s.RTTHistory = chronological(s.RTTHistory, next)
 	return s
 }
 
@@ -206,10 +222,11 @@ func (s *Server) currentTelemetry(views []tunnelView, now time.Time) telemetryVi
 	if st == nil {
 		return out
 	}
-	out.Aggregate = copyTelemetrySeries(st.aggregate)
-	for _, v := range views {
+	out.Aggregate = copyTelemetrySeries(st.aggregate, st.generation)
+	for i := range views {
+		v := &views[i]
 		if t := st.tunnels[v.Name]; t != nil {
-			out.Tunnels[v.Name] = copyTelemetrySeries(t.series)
+			out.Tunnels[v.Name] = copyTelemetrySeries(t.series, st.generation)
 		}
 	}
 	return out

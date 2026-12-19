@@ -12,6 +12,9 @@ import (
 // Both sides reach this point only after pinned TLS and token authentication.
 // A fresh exporter also separates UDP keys across TCP reconnects.
 func (cfg *Config) authenticatedMux(conn net.Conn, dialer bool, st *Stats) (carrierMux, error) {
+	if cfg.Transport == catalog.MethodHelios {
+		return newHeliosMux(conn, dialer)
+	}
 	if cfg.Transport != catalog.MethodAtlas {
 		return newCarrierMux(conn, dialer, cfg.Profile)
 	}

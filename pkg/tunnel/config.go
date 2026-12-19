@@ -192,12 +192,12 @@ func Normalize(tc *catalog.TunnelConfig, others []catalog.TunnelConfig) error {
 		return fmt.Errorf("unknown method %q", tc.Method)
 	}
 	tc.Method = m.Name
-	if m.Name == catalog.MethodAtlas {
+	if m.CoreEngine() {
 		if tc.DirectL4 || !tc.Reverse {
-			return fmt.Errorf("Atlas requires Reverse mode")
+			return fmt.Errorf("%s requires Reverse mode", m.Name)
 		}
 		if tc.QUICObfuscate || tc.QUICCongestion != "" || tc.FECMode != "" || tc.StreamPadding != 0 || tc.StreamJitterMS != 0 || tc.StreamEdge != "" {
-			return fmt.Errorf("Atlas does not support QUIC, FEC or stream customization")
+			return fmt.Errorf("%s does not support QUIC, FEC or stream customization", m.Name)
 		}
 	}
 	if m.RequiresPinnedTLS() {

@@ -42,17 +42,28 @@ var ctSpeedStages = []int{4, 16}
 
 // StartServer starts the echo + speed responder on addr with BBR requested on Linux.
 func StartServer(addr string) (string, func(), error) {
+	return StartWithControl(addr, nil)
+}
+
+// ControlHello is the fixed-width selector on a shared test listener.
+const ControlHello = "CT-PROBE/1\n"
+
+// StartWithControl keeps echo, carrier and optional test control on one bounded listener.
+func StartWithControl(addr string, control func(net.Conn)) (string, func(), error) {
 	ln, err := tcpmss.ListenBBR(addr)
 	if err != nil {
 		return "", nil, err
 	}
-	addr, stop := ServeListener(ln)
+	addr, stop := serveListener(ln, control)
 	return addr, stop, nil
 }
 
 // ServeListener runs the echo + speed responder on a listener the caller
 // opened, until stop is called.
 func ServeListener(ln net.Listener) (string, func()) {
+	return serveListener(ln, nil)
+}
+func serveListener(ln net.Listener, control func(net.Conn)) (string, func()) {
 	// Bound unauthenticated sessions, including peers that never finish a hello.
 	var mu sync.Mutex
 	active := map[net.Conn]bool{}
@@ -74,7 +85,7 @@ func ServeListener(ln net.Listener) (string, func()) {
 			mu.Unlock()
 			go func() {
 				defer func() { mu.Lock(); delete(active, conn); mu.Unlock() }()
-				serveSpeedOrEcho(conn)
+				serveRequest(conn, control)
 			}()
 		}
 	}()
@@ -93,7 +104,8 @@ func ServeListener(ln net.Listener) (string, func()) {
 	return ln.Addr().String(), stop
 }
 
-func serveSpeedOrEcho(c net.Conn) {
+func serveSpeedOrEcho(c net.Conn) { serveRequest(c, nil) }
+func serveRequest(c net.Conn, control func(net.Conn)) {
 	defer c.Close()
 	if tc, ok := c.(*net.TCPConn); ok {
 		_ = tc.SetNoDelay(true)
@@ -122,6 +134,10 @@ func serveSpeedOrEcho(c net.Conn) {
 				return
 			}
 		}
+	}
+	if string(head) == ControlHello && control != nil {
+		control(c)
+		return
 	}
 	if string(head) != ctSpeedMagic {
 		return

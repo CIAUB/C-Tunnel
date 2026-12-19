@@ -3,6 +3,7 @@ package notify
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"html"
 	"log"
@@ -18,10 +19,10 @@ import (
 )
 
 const (
-	tick         = 5 * time.Second
-	downAfter    = 45 * time.Second
-	pollWait     = 25 * time.Second
-	conflictWait = 5 * time.Minute
+	tick           = 5 * time.Second
+	downAfter      = 45 * time.Second
+	pollWait       = 25 * time.Second
+	maxPollBackoff = 30 * time.Second
 )
 
 // Notifier is the alerting and bot-admin side of the agent. Its hooks are replaced in tests.
@@ -54,6 +55,9 @@ type Notifier struct {
 	cfgTime      time.Time
 	bot          *Bot
 	cmdKey       string
+	pollCancel   context.CancelFunc
+	pollWake     chan struct{}
+	startBusy    bool
 	status       Status
 	watch        map[string]*tunnelWatch
 	restoreWait  map[int64]restorePrompt
@@ -128,11 +132,13 @@ func New(storeDir string, alive func(catalog.TunnelConfig) bool, enabled func(ca
 		adminWait:   map[int64]adminPrompt{},
 		packWait:    map[int64]packPrompt{},
 		out:         make(chan outMsg, 64),
+		pollWake:    make(chan struct{}, 1),
 	}
 }
 
 // Run watches the tunnels and talks to Telegram until ctx ends.
 func (n *Notifier) Run(ctx context.Context) {
+	n.reload()
 	go n.sender(ctx)
 	go n.poller(ctx)
 	go n.runSponsor(ctx)
@@ -181,11 +187,26 @@ func (n *Notifier) reload() {
 	if err != nil {
 		log.Printf("telegram: %v", err)
 	}
-	if fi != nil {
+	if err == nil && fi != nil {
 		n.cfgTime = fi.ModTime()
+	} else {
+		n.cfgTime = time.Time{}
+	}
+	if cfg.Token != n.cfg.Token || cfg.Configured() != n.cfg.Configured() {
+		if n.pollCancel != nil {
+			n.pollCancel()
+		}
+		select {
+		case n.pollWake <- struct{}{}:
+		default:
+		}
 	}
 	if cfg.Token != n.cfg.Token || n.bot == nil {
 		dir := n.StoreDir
+		if n.bot != nil {
+			n.bot.hc.CloseIdleConnections()
+		}
+		n.cmdKey = ""
 		n.bot = NewBot(cfg.Token).Via(func() []tgrelay.Route { return RelayRoutes(dir) })
 	}
 	n.cfg = cfg
@@ -650,41 +671,98 @@ func (n *Notifier) loadState() state {
 
 func (n *Notifier) saveState(s state) { _ = writeJSON(StatePath, s, 0o600) }
 
+func retryDelay(err error, delay time.Duration) time.Duration {
+	var api *APIError
+	if errors.As(err, &api) && api.RetryAfter > 0 {
+		return max(delay, time.Duration(min(api.RetryAfter, 86400))*time.Second)
+	}
+	return delay
+}
+
+// Only one request may own the update cursor. A replacement bot must never
+// inherit the previous bot's offset or its retry delay.
 func (n *Notifier) poller(ctx context.Context) {
+	var owner *Bot
 	var offset int64
+	var advanced time.Time
+	backoff := time.Second
 	for ctx.Err() == nil {
 		n.mu.Lock()
-		bot, cfg, st := n.bot, n.cfg, n.status.State
-		n.mu.Unlock()
-		if bot == nil || cfg.Token == "" || st != "on" {
-			if !sleep(ctx, tick) {
+		bot, enabled := n.bot, n.cfg.Configured()
+		select {
+		case <-n.pollWake:
+		default:
+		}
+		if bot == nil || !enabled {
+			n.mu.Unlock()
+			select {
+			case <-ctx.Done():
 				return
+			case <-n.pollWake:
+			case <-time.After(tick):
 			}
 			continue
 		}
-		ups, err := bot.Updates(ctx, offset, pollWait)
+		pollCtx, cancel := context.WithCancel(ctx)
+		n.pollCancel = cancel
+		n.mu.Unlock()
+		if owner != bot {
+			owner, offset, backoff = bot, 0, time.Second
+		}
+		// Telegram can choose a new sequence after a long inactive period.
+		if offset != 0 && n.Now().Sub(advanced) >= 6*24*time.Hour {
+			offset = 0
+		}
+		ups, err := bot.Updates(pollCtx, offset, pollWait)
+		cancelled := pollCtx.Err() != nil
+		cancel()
+		n.mu.Lock()
+		n.pollCancel = nil
+		stale := bot != n.bot || !n.cfg.Configured()
+		n.mu.Unlock()
+		if cancelled || stale {
+			continue
+		}
 		if err != nil {
+			bot.hc.CloseIdleConnections()
+			message := err.Error()
+			if Conflict(err) {
+				message = "another getUpdates request or webhook is active; retrying automatically"
+			}
+			n.setButtons(message)
+			delay := retryDelay(err, backoff)
+			backoff = min(maxPollBackoff, backoff*2)
+			select {
+			case <-ctx.Done():
+				return
+			case <-n.pollWake:
+			case <-time.After(delay):
+			}
+			continue
+		}
+		backoff = time.Second
+		n.setButtons("ok")
+		for _, u := range ups {
 			if ctx.Err() != nil {
 				return
 			}
-			wait := 30 * time.Second
-			buttons := err.Error()
-			if Conflict(err) {
-				wait = conflictWait
-				buttons = "another server reads this bot's messages; give each server its own bot for the buttons"
+			n.mu.Lock()
+			active := bot == n.bot && n.cfg.Configured()
+			n.mu.Unlock()
+			if !active {
+				break
 			}
-			n.setButtons(buttons)
-			if !sleep(ctx, wait) {
-				return
+			if u.UpdateID < offset {
+				continue
 			}
-			continue
-		}
-		n.setButtons("ok")
-		n.setCommands(ctx, bot)
-		for _, u := range ups {
-			offset = u.UpdateID + 1
 			n.Handle(ctx, bot, u)
+			offset = u.UpdateID + 1
+			advanced = n.Now()
 		}
+		// Command registration is optional and must not delay the first reply.
+		cmdCtx, stop := context.WithTimeout(ctx, 4*time.Second)
+		n.setCommands(cmdCtx, bot)
+		stop()
 	}
 }
 

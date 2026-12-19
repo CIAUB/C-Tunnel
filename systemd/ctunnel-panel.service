@@ -6,6 +6,8 @@ Wants=network-online.target
 StartLimitIntervalSec=0
 
 [Service]
+# Soft runtime targets per process. Override with a systemd drop-in.
+Environment=GOGC=80 GOMEMLIMIT=192MiB
 Type=simple
 ExecStart=/usr/local/bin/ctunnel panel
 Restart=always
