@@ -11,24 +11,13 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"ctunnel/internal/testport"
 )
 
 const testToken = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
 
-func freePort(t *testing.T) int {
-	t.Helper()
-	l, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer l.Close()
-	u, err := net.ListenUDP("udp", &net.UDPAddr{Port: l.Addr().(*net.TCPAddr).Port})
-	if err != nil {
-		return freePort(t)
-	}
-	u.Close()
-	return l.Addr().(*net.TCPAddr).Port
-}
+var freePort = testport.Pool(20000)
 
 // services starts a TCP echo and a UDP echo on one port of the loopback and
 // returns that port.

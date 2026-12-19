@@ -14,21 +14,14 @@ import (
 	"testing"
 	"time"
 
+	"ctunnel/internal/testport"
 	"ctunnel/pkg/catalog"
 	"ctunnel/pkg/hostip"
 	"ctunnel/pkg/l4"
 	"ctunnel/pkg/tunnel"
 )
 
-func pathTestPort(t *testing.T) int {
-	t.Helper()
-	l, err := net.Listen("tcp4", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer l.Close()
-	return l.Addr().(*net.TCPAddr).Port
-}
+var pathTestPort = testport.Pool(25000)
 
 func loadPathEnd(t *testing.T, active catalog.TunnelConfig) l4.Config {
 	t.Helper()
