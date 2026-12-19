@@ -11,7 +11,7 @@ import (
 )
 
 // Each overview window contains at most 361 points, independent of tunnel
-// count. Keep the live four-second readings for the shortest window.
+// count. The two shortest windows share the same four-second readings.
 var trafficSteps = map[int]time.Duration{
 	15: telemetryEvery, 360: time.Minute, 720: 2 * time.Minute,
 	1440: 4 * time.Minute, 10080: 30 * time.Minute, 43200: 2 * time.Hour,
@@ -62,16 +62,20 @@ func (h trafficHistory) record(now time.Time, seconds, rx, tx float64) {
 // Only replace the overview curves. Live rates, cumulative counters and the
 // individual tunnel sparklines continue to use the original sampler.
 func (s *Server) trafficWindow(view *telemetryView, minutes int, now time.Time) {
-	step, ok := trafficSteps[minutes]
-	if !ok {
-		minutes, step = 15, telemetryEvery
+	// Slice the existing full-resolution series, including pre-upgrade snapshots.
+	series := minutes
+	if minutes == 5 {
+		series = 15
+	} else if _, ok := trafficSteps[minutes]; !ok {
+		minutes, series = 15, 15
 	}
+	step := trafficSteps[series]
 	s.telemetryMu.Lock()
 	defer s.telemetryMu.Unlock()
 	if s.telemetry == nil {
 		return
 	}
-	rows := s.telemetry.history[minutes]
+	rows := s.telemetry.history[series]
 	view.BucketSeconds = step.Seconds()
 	a := &view.Aggregate
 	a.SampleTimesMS = make([]int64, 0, len(rows))

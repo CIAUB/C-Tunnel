@@ -39,6 +39,17 @@ func TestTrafficHistoryWindows(t *testing.T) {
 			}
 		}
 	}
+	// Add a fresh point after checking the larger, coarser windows.
+	h.record(now.Add(-2*time.Minute), 4, 11, 3)
+	res, data := c.do("GET", "/api/overview?traffic=5", nil)
+	if res.StatusCode != 200 {
+		t.Fatalf("5m: %v", data)
+	}
+	view := data["telemetry"].(map[string]any)
+	a := view["aggregate"].(map[string]any)
+	if view["bucket_seconds"] != float64(4) || !slices.Equal(a["rx_history"].([]any), []any{float64(11)}) {
+		t.Fatalf("5m did not isolate the latest full-resolution reading: %v", a["rx_history"])
+	}
 }
 
 func TestTrafficHistoryRestart(t *testing.T) {
@@ -86,6 +97,41 @@ func TestTrafficHistoryBounded(t *testing.T) {
 		n := int(time.Duration(minutes) * time.Minute / step)
 		if got := len(h[minutes]); got < n || got > n+1 {
 			t.Fatalf("%d minutes: %d buckets, want %d or %d", minutes, got, n, n+1)
+		}
+	}
+}
+
+func TestFiveMinuteTrafficUsesPersistedRawSamples(t *testing.T) {
+	dir := t.TempDir()
+	s := NewServer(dir, "")
+	now := time.Now().Truncate(telemetryEvery)
+	for i := 0; i <= 225; i++ {
+		s.telemetry.history.record(now.Add(time.Duration(i-225)*telemetryEvery), 4, float64(i), float64(225-i))
+	}
+	s.saveTrafficHistory()
+	// Read the snapshot at the same instant so the exact 15m boundary is deterministic.
+	saved, err := loadTrafficHistory(dir, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fresh := &Server{telemetry: newTelemetryState()}
+	fresh.telemetry.history = saved
+	var view telemetryView
+	for _, minutes := range []int{5, 15, 5, 0} {
+		fresh.trafficWindow(&view, minutes, now)
+		count := 226
+		if minutes == 5 {
+			count = 76
+		}
+		a := view.Aggregate
+		if view.BucketSeconds != 4 || len(a.SampleTimesMS) != count || len(a.RXHistory) != count || len(a.TXHistory) != count {
+			t.Fatalf("%dm: got %d samples at %gs", minutes, len(a.SampleTimesMS), view.BucketSeconds)
+		}
+		for i, ms := range a.SampleTimesMS {
+			age := count - 1 - i
+			if ms != now.Add(-time.Duration(age)*telemetryEvery).UnixMilli() || a.RXHistory[i] != float64(225-age) || a.TXHistory[i] != float64(age) {
+				t.Fatalf("%dm: changed reading at %d", minutes, i)
+			}
 		}
 	}
 }

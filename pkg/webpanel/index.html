@@ -138,6 +138,9 @@ button.chip{cursor:pointer}
 .chart-line{stroke-linejoin:round;stroke-linecap:round}
 .chart-line.rx{stroke:var(--download)}.chart-line.tx{stroke:var(--upload);stroke-dasharray:5 3}
 #master-rx-gradient stop{stop-color:var(--download)}
+#master-tx-gradient stop{stop-color:var(--upload)}
+#master-chart .chart-line{stroke-width:2}
+#master-chart .tx{stroke-width:1.75;stroke-dasharray:6 3}
 .legend{display:flex;gap:16px;flex-wrap:wrap;font-size:12px;color:var(--mu)}
 .legend span::before{content:"";display:inline-block;width:14px;border-top:2px solid var(--download);margin-inline-end:5px;vertical-align:middle}
 .legend span+span::before{border-color:var(--upload);border-top-style:dashed}
@@ -785,20 +788,23 @@ button.copy-block{display:block;width:100%;direction:ltr;text-align:left}
 .traffic-axis strong{font-weight:600;justify-self:end;transform:translateY(-1.15em)}
 #traffic-ticks{position:absolute;inset:6.6667% 4px 6.6667% 0;display:grid;grid-template-rows:repeat(4,1fr) 0;justify-items:end}
 #traffic-ticks span{transform:translateY(-.5em);white-space:nowrap}
-#traffic-frame{position:relative;min-width:0;height:clamp(144px,16vw,224px);overflow:hidden;isolation:isolate}
+#traffic-frame{position:relative;contain:layout paint;min-width:0;height:clamp(144px,16vw,224px);overflow:hidden;isolation:isolate}
 #traffic-grid,#traffic-layer{position:absolute;inset:0;width:100%;height:100%}
 #traffic-grid{stroke:var(--ln);stroke-width:1;fill:none}
 #traffic-grid path{vector-effect:non-scaling-stroke}
 #traffic-layer{will-change:transform;pointer-events:none}
 #master-chart{width:100%;height:100%}
-#traffic-markers{position:absolute;inset-block:0;width:0}
-.traffic-cursor{position:absolute;inset-block:6.6667%;border-left:1px dashed var(--dim);opacity:.7}
+#traffic-markers{position:absolute;inset:0}
+.traffic-cursor{position:absolute;left:0;inset-block:6.6667%;border-left:1px dashed var(--dim);opacity:.7}
 .traffic-ring{position:absolute;left:0;width:9px;height:9px;transform:translate(-50%,-50%);border:1px solid var(--trace);border-radius:50%;background:var(--s1)}
 .traffic-ring.traffic-tx{width:12px;height:12px;background:transparent}
 .traffic-rx{--trace:var(--download)}
 .traffic-tx{--trace:var(--upload)}
-.traffic-tip{position:absolute;z-index:2;top:5px;right:6px;display:grid;gap:5px;max-width:calc(100% - 20px);padding:9px 11px;border:1px solid var(--ln3);border-radius:var(--r);background:var(--s1);color:var(--tx);box-shadow:var(--lift);font:12px/1.4 var(--mono);pointer-events:none}
-.traffic-tip.at-left{right:auto;left:6px}
+.traffic-tip{position:absolute;z-index:2;top:5px;display:grid;gap:5px;max-width:calc(100% - 20px);padding:9px 11px;border:1px solid var(--ln3);border-radius:var(--r);background:var(--s1);color:var(--tx);box-shadow:var(--lift);font:12px/1.4 var(--mono);pointer-events:none}
+.traffic-tip{left:var(--tip-x,50%);transform:translateX(calc(-1 * var(--tip-x,50%)))}
+@media(prefers-reduced-motion:no-preference){
+  .traffic-tip{transition:left 100ms ease-out,transform 100ms ease-out}
+}
 .traffic-tip time{color:var(--mu);font-size:12px}
 .traffic-tip .traffic-reading{display:grid;grid-template-columns:7px auto 1fr;align-items:center;gap:6px;overflow-wrap:anywhere}
 .traffic-reading::before{content:"";width:6px;height:6px;border-radius:50%;background:var(--trace)}
@@ -1319,10 +1325,23 @@ dialog{--pad:24px;scrollbar-color:var(--ln2) var(--s1)}
             <div id="traffic-layer">
               <svg id="master-chart" class="chart" viewBox="0 0 600 120" preserveAspectRatio="none" role="img" aria-label="Tunnel download and upload history">
                 <defs>
-                  <linearGradient id="master-rx-gradient" x2="0" y2="1"><stop stop-opacity=".23"/><stop offset="1" stop-opacity=".025"/></linearGradient>
+                  <linearGradient id="master-rx-gradient" gradientUnits="userSpaceOnUse" x2="0" y1="8" y2="112">
+                    <stop stop-opacity=".26"/><stop offset=".55" stop-opacity=".10"/><stop offset="1" stop-opacity=".015"/>
+                  </linearGradient>
+                  <linearGradient id="master-tx-gradient" gradientUnits="userSpaceOnUse" x2="0" y1="8" y2="112">
+                    <stop stop-opacity=".16"/><stop offset=".65" stop-opacity=".05"/><stop offset="1" stop-opacity="0"/>
+                  </linearGradient>
                 </defs>
-                <path id="master-rx-area" fill="url(#master-rx-gradient)"></path>
-                <path id="master-rx-line" class="chart-line rx"></path><path id="master-tx-line" class="chart-line tx"></path>
+                <g id="traffic-waves">
+                  <path id="master-rx-area" fill="url(#master-rx-gradient)"></path>
+                  <path id="master-tx-area" fill="url(#master-tx-gradient)"></path>
+                  <path id="master-rx-tip-area" fill="url(#master-rx-gradient)"></path>
+                  <path id="master-tx-tip-area" fill="url(#master-tx-gradient)"></path>
+                  <path id="master-rx-line" class="chart-line rx"></path>
+                  <path id="master-rx-tip" class="chart-line rx"></path>
+                  <path id="master-tx-tip" class="chart-line tx"></path>
+                  <path id="master-tx-line" class="chart-line tx"></path>
+                </g>
               </svg>
               <div id="traffic-markers" aria-hidden="true" hidden>
                 <span id="traffic-cursor" class="traffic-cursor"></span>
@@ -1343,7 +1362,8 @@ dialog{--pad:24px;scrollbar-color:var(--ln2) var(--s1)}
           <div class="traffic-tools">
             <time id="traffic-latest" class="traffic-stamp" hidden><bdi></bdi> <bdi dir="ltr"></bdi></time>
             <select id="traffic-range" aria-label="Traffic history window">
-              <option value="15">15 minutes</option>
+              <option value="5">5 minutes</option>
+              <option value="15" selected>15 minutes</option>
               <option value="360">6 hours</option>
               <option value="720">12 hours</option>
               <option value="1440">24 hours</option>
@@ -2094,7 +2114,7 @@ if (persianLabels) {
   $("proto-search").placeholder = "جست‌وجوی پروتکل";
   $("proto-search").setAttribute("aria-label", "جست‌وجوی پروتکل");
   $("proto-search").dir = "auto";
-  const ranges = ["۱۵ دقیقه", "۶ ساعت", "۱۲ ساعت", "۲۴ ساعت", "۷ روز", "۳۰ روز"];
+  const ranges = ["۵ دقیقه", "۱۵ دقیقه", "۶ ساعت", "۱۲ ساعت", "۲۴ ساعت", "۷ روز", "۳۰ روز"];
   for (const [i, option] of [...$("traffic-range").options].entries()) option.textContent = ranges[i];
   const search = $("t-search");
   search.lang = "fa";
@@ -2479,7 +2499,7 @@ const trafficDirections = [["rx", "download"], ["tx", "upload"]];
 let trafficSamples = [], trafficScale = 1, trafficIndex = 0, trafficAnimation = null, trafficInView = false;
 
 function stopTrafficMotion() {
-  trafficAnimation?.cancel();
+  trafficAnimation?.();
   trafficAnimation = null;
 }
 
@@ -2532,35 +2552,126 @@ function renderTrafficAxis(max) {
   }
 }
 
-// Each measured sample is an endpoint. Horizontal control points preserve
-// the measured peaks and troughs without overshooting into unmeasured rates.
-function trafficPaths(samples, direction) {
-  const segments = [];
-  let segment = null;
+// Piecewise monotone cubic Hermite interpolation. Adjacent spans share a
+// tangent, including on irregular time intervals. Flatten only at extrema.
+function trafficSlope(points, i) {
+  const a = points[i - 1], b = points[i], c = points[i + 1];
+  const left = a && (b.y - a.y) / (b.x - a.x);
+  const right = c && (c.y - b.y) / (c.x - b.x);
+  if (!a) return right || 0;
+  if (!c) return left;
+  if (left * right <= 0) return 0;
+  const h = b.x - a.x, k = c.x - b.x;
+  return 3 * (h + k) / ((h + 2 * k) / left + (2 * h + k) / right);
+}
+function trafficPoint(x, y) {
+  return Math.round(x * 100000) / 100000 + "," + Math.round(y * 1000) / 1000;
+}
+function trafficCurve(points, i) {
+  const a = points[i - 1], b = points[i], step = (b.x - a.x) / 3;
+  return " C" + trafficPoint(a.x + step, a.y + step * trafficSlope(points, i - 1)) +
+    " " + trafficPoint(b.x - step, b.y - step * trafficSlope(points, i)) + " " + trafficPoint(b.x, b.y);
+}
+
+// Split off the two spans whose tangents depend on the live sample. The
+// browser can keep the rest of the path intact throughout the animation.
+function trafficTrace(samples, direction, previous) {
+  const id = "master-" + direction;
+  const line = $(id + "-line"), area = $(id + "-area");
+  const tipLine = $(id + "-tip"), tipArea = $(id + "-tip-area");
+  let points = [], strokes = "", fills = "";
+  function append(count) {
+    if (!count) return;
+    let path = "M" + trafficPoint(points[0].x, points[0].y);
+    for (let i = 1; i < count; i++) path += trafficCurve(points, i);
+    strokes += path + (count === 1 ? " l0,0 " : " ");
+    if (count > 1) fills += path + " V" + trafficBottom + " H" + points[0].x + " Z ";
+  }
   for (const sample of samples) {
     const value = sample[direction];
-    if (sample.gap || value === null) segment = null;
-    if (value === null) continue;
-    if (!segment) { segment = []; segments.push(segment); }
-    segment.push([sampleTrafficX(sample.time), sampleTrafficY(value)]);
-  }
-  let line = "", area = "";
-  for (const segment of segments) {
-    let path = "M" + segment[0].join(",");
-    for (let i = 1; i < segment.length; i++) {
-      const [lastX, lastY] = segment[i - 1], [x, y] = segment[i], middle = (lastX + x) / 2;
-      path += " C" + middle + "," + lastY + " " + middle + "," + y + " " + x + "," + y;
+    if (sample.gap || value === null) {
+      append(points.length);
+      points = [];
     }
-    line += path + (segment.length === 1 ? " l0,0 " : " ");
-    if (direction === "rx" && segment.length > 1) area += path + " V" + trafficBottom + " H" + segment[0][0] + " Z ";
+    if (value !== null) points.push({x: sampleTrafficX(sample.time), y: sampleTrafficY(value)});
   }
-  return {line, area};
+  const live = points.length > 1 && previous?.[direction] != null;
+  const first = live ? Math.max(1, points.length - 2) : points.length;
+  append(first);
+  setAttr(line, "d", strokes);
+  setAttr(area, "d", fills);
+  if (!live) return null;
+
+  const start = points[first - 1], tip = points.at(-1);
+  const fromX = Math.max(points.at(-2).x, sampleTrafficX(previous.time));
+  const fromY = sampleTrafficY(previous[direction]), targetY = tip.y;
+  return (progress, eased) => {
+    tip.x = fromX + (trafficRight - fromX) * progress;
+    tip.y = fromY + (targetY - fromY) * eased;
+    // A new bucket starts at the previous point. Never divide by a zero span.
+    const coincident = tip.x <= points.at(-2).x;
+    if (coincident) points.pop();
+    let path = "M" + trafficPoint(start.x, start.y);
+    for (let i = first; i < points.length; i++) path += trafficCurve(points, i);
+    if (coincident) points.push(tip);
+    setAttr(tipLine, "d", path);
+    setAttr(tipArea, "d", path + " V" + trafficBottom + " H" + start.x + " Z");
+  };
 }
+
+function drawTraffic(samples, previous, previousScale) {
+  const end = samples.at(-1), advance = end?.time - previous?.time;
+  const rolling = advance > 0 && advance <= trafficCadenceMs * 1.5 && !end.gap &&
+    !syncFailed && !livePauseReason && trafficInView && activeView("overview") &&
+    trafficTip.hidden && !trafficMotion.matches && Math.abs(Date.now() - end.time) <= trafficCadenceMs * 3;
+  const traces = trafficDirections.map(([dir]) => trafficTrace(samples, dir, rolling ? previous : null)).filter(Boolean);
+  if (!traces.length) return;
+  // The compositor pans history while the live tip grows along the same clock.
+  const duration = Math.min(3800, advance * 0.95);
+  const shift = advance / trafficWindowMs * (trafficRight - trafficLeft) / 6;
+  const pan = trafficLayer.animate(
+    [{transform: "translateX(" + shift + "%)"}, {transform: "translateX(0)"}],
+    {duration, easing: "linear"}
+  );
+  const waves = $("traffic-waves");
+  function paint(t) {
+    const eased = t * t * (3 - 2 * t);
+    for (const trace of traces) trace(t, eased);
+    if (previousScale !== trafficScale) {
+      const scale = trafficScale / (previousScale + (trafficScale - previousScale) * eased);
+      waves.setAttribute("transform", "translate(0 " + trafficBottom * (1 - scale) + ") scale(1 " + scale + ")");
+    }
+  }
+  let frame, lastPaint = -Infinity;
+  trafficAnimation = () => {
+    cancelAnimationFrame(frame);
+    pan.cancel();
+    waves.removeAttribute("transform");
+    for (const [dir] of trafficDirections) {
+      $("master-" + dir + "-tip").removeAttribute("d");
+      $("master-" + dir + "-tip-area").removeAttribute("d");
+      trafficTrace(samples, dir, null);
+    }
+  };
+  function tick() {
+    const elapsed = pan.currentTime || 0;
+    if (elapsed >= duration || pan.playState === "finished" || pan.playState === "idle") { stopTrafficMotion(); return; }
+    // Cap path writes on high-refresh displays. Panning remains compositor-driven.
+    if (elapsed - lastPaint >= 16) {
+      paint(elapsed / duration);
+      lastPaint = elapsed;
+    }
+    frame = requestAnimationFrame(tick);
+  }
+  tick();
+}
+
+let trafficPointerFrame = 0;
 function closeTrafficTip() {
+  cancelAnimationFrame(trafficPointerFrame);
+  trafficPointerFrame = 0;
   trafficTip.hidden = true;
   $("traffic-markers").hidden = true;
-  if (trafficAnimation?.playState === "paused" && activeView("overview") &&
-      !trafficMotion.matches && trafficInView) trafficAnimation.play();
 }
 function inspectTraffic(index, visible) {
   if (!trafficSamples.length) return;
@@ -2571,7 +2682,7 @@ function inspectTraffic(index, visible) {
   setAttr(trafficPlot, "aria-valuenow", trafficIndex);
   setAttr(trafficPlot, "aria-valuetext", lines.join(", "));
   if (!visible) return;
-  trafficAnimation?.pause();
+  stopTrafficMotion();
   const x = sampleTrafficX(sample.time);
   for (const [dir, label] of trafficDirections) {
     const value = sample[dir], marker = $("traffic-" + dir + "-marker");
@@ -2581,15 +2692,17 @@ function inspectTraffic(index, visible) {
     if (value !== null) marker.style.top = (sampleTrafficY(value) / 120 * 100) + "%";
   }
   const markers = $("traffic-markers");
-  markers.style.left = (x / 600 * 100) + "%";
+  // Avoid layout rounding on steep spans by moving the full-width overlay.
+  markers.style.transform = "translateX(" + x / 6 + "%)";
   markers.hidden = false;
-  trafficTip.classList.toggle("at-left", x > 300);
+  // Matching percentages on the plot and tip keep the readout within both edges.
+  trafficTip.style.setProperty("--tip-x", (x / 600 * 100) + "%");
   trafficTip.hidden = false;
 }
 function pointAtTraffic(event) {
   if (!trafficSamples.length || (event.type === "pointermove" && event.pointerType !== "mouse" &&
       !event.buttons && trafficTip.hidden)) return;
-  const bounds = trafficLayer.getBoundingClientRect();
+  const bounds = trafficFrame.getBoundingClientRect();
   if (!bounds.width) return;
   const x = (event.clientX - bounds.left) / bounds.width * 600;
   const end = trafficSamples.at(-1).time;
@@ -2599,7 +2712,11 @@ function pointAtTraffic(event) {
   else if (index && time - trafficSamples[index - 1].time < trafficSamples[index].time - time) index--;
   if (trafficTip.hidden || index !== trafficIndex) inspectTraffic(index, true);
 }
-trafficPlot.addEventListener("pointermove", pointAtTraffic);
+trafficPlot.addEventListener("pointermove", event => {
+  if (trafficTip.hidden) { pointAtTraffic(event); return; }
+  cancelAnimationFrame(trafficPointerFrame);
+  trafficPointerFrame = requestAnimationFrame(() => pointAtTraffic(event));
+});
 trafficPlot.addEventListener("pointerdown", pointAtTraffic);
 trafficPlot.addEventListener("pointerleave", e => { if (e.pointerType === "mouse") closeTrafficTip(); });
 trafficPlot.addEventListener("pointercancel", closeTrafficTip);
@@ -2643,19 +2760,15 @@ function renderTrafficHistory(aggregate, interval, bucketSeconds) {
         const last = trafficSamples[i];
         return time === last.time && rx === last.rx && tx === last.tx && gap === last.gap;
       })) { renderTrafficStatus(); return; }
-  const previous = trafficSamples.at(-1)?.time;
+  const previous = trafficSamples.at(-1);
   const selected = trafficSamples[trafficIndex]?.time;
   const previousScale = trafficScale;
   const tipVisible = !trafficTip.hidden;
+  stopTrafficMotion();
   trafficSamples = samples;
   trafficScale = trafficAxis(samples);
-  stopTrafficMotion();
   renderTrafficAxis(trafficScale);
-  for (const [direction] of trafficDirections) {
-    const {line, area} = trafficPaths(samples, direction);
-    setAttr($("master-" + direction + "-line"), "d", line);
-    if (direction === "rx") setAttr($("master-rx-area"), "d", area);
-  }
+  drawTraffic(samples, previous, previousScale);
   trafficPlot.tabIndex = samples.length ? 0 : -1;
   setAttr(trafficPlot, "aria-disabled", String(!samples.length));
   setAttr(trafficPlot, "aria-valuemax", Math.max(0, samples.length - 1));
@@ -2671,15 +2784,6 @@ function renderTrafficHistory(aggregate, interval, bucketSeconds) {
   }
   const index = tipVisible ? samples.findIndex(sample => sample.time >= selected) : samples.length - 1;
   inspectTraffic(index < 0 ? samples.length - 1 : index, tipVisible);
-  const advance = end.time - previous;
-  if (advance > 0 && advance <= 6000 && !end.gap && previousScale === trafficScale && !tipVisible &&
-      !trafficMotion.matches && trafficInView && activeView("overview")) {
-    const shift = advance / trafficWindowMs * (trafficRight - trafficLeft) / 6;
-    trafficAnimation = trafficLayer.animate(
-      [{transform: "translateX(" + shift + "%)"}, {transform: "translateX(0)"}],
-      {duration: Math.min(3500, advance * 0.85), easing: "linear"}
-    );
-  }
 }
 
 /* ---------- overview alerts ---------- */
