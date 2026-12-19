@@ -1079,9 +1079,10 @@ async function exerciseOverviewTraffic() {
   const bounds = await page.locator('#traffic-frame').boundingBox();
   const card = page.locator('#overview-traffic');
   const before = await card.boundingBox();
-  for (const fraction of [.90, .96, .99, 1]) {
+  for (const fraction of [.90, .96, .99, 1, .90, 1]) {
    const x = bounds.x + (bounds.width - 1) * fraction;
    await page.mouse.move(x, bounds.y + bounds.height * .5);
+   await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => resolve())));
    const tip = await page.locator('#traffic-tooltip').boundingBox();
    assert.ok(tip && tip.x >= before.x && tip.x + tip.width <= x, 'tooltip must flip inside the plot');
    assert.equal((await card.boundingBox()).width, before.width);

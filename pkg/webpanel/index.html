@@ -2674,14 +2674,16 @@ function drawTraffic(samples, previous, previousScale) {
   tick();
 }
 
-let trafficPointerFrame = 0;
+let trafficPointerFrame = 0, trafficPointerX = null;
 function closeTrafficTip() {
   cancelAnimationFrame(trafficPointerFrame);
   trafficPointerFrame = 0;
+  trafficPointerX = null;
   trafficTip.hidden = true;
   $("traffic-markers").hidden = true;
 }
-function inspectTraffic(index, visible) {
+function inspectTraffic(index, visible, pointerX = null) {
+  trafficPointerX = pointerX;
   if (!trafficSamples.length) return;
   trafficIndex = Math.max(0, Math.min(trafficSamples.length - 1, index));
   const sample = trafficSamples[trafficIndex];
@@ -2707,8 +2709,9 @@ function inspectTraffic(index, visible) {
   positionTrafficTip(x);
 }
 function positionTrafficTip(x) {
-  // The axis is outside the frame. Convert the sample into plot coordinates
-  // before choosing a side, then clamp the entire readout to the visible plot.
+  // Keep markers on the measured sample. Across a gap, anchor the readout
+  // to the pointer instead. Keyboard inspection follows the sample.
+  x = trafficPointerX ?? x;
   const plot = trafficPlot.getBoundingClientRect();
   const frame = trafficFrame.getBoundingClientRect();
   const anchor = frame.left - plot.left + frame.width * x / 600;
@@ -2736,7 +2739,11 @@ function pointAtTraffic(event) {
   let index = trafficSamples.findIndex(sample => sample.time >= time);
   if (index < 0) index = trafficSamples.length - 1;
   else if (index && time - trafficSamples[index - 1].time < trafficSamples[index].time - time) index--;
-  if (trafficTip.hidden || index !== trafficIndex) inspectTraffic(index, true);
+  if (trafficTip.hidden || index !== trafficIndex) inspectTraffic(index, true, x);
+  else {
+    trafficPointerX = x;
+    positionTrafficTip(x);
+  }
 }
 trafficPlot.addEventListener("pointermove", event => {
   if (trafficTip.hidden) { pointAtTraffic(event); return; }
@@ -2809,7 +2816,7 @@ function renderTrafficHistory(aggregate, interval, bucketSeconds) {
     return;
   }
   const index = tipVisible ? samples.findIndex(sample => sample.time >= selected) : samples.length - 1;
-  inspectTraffic(index < 0 ? samples.length - 1 : index, tipVisible);
+  inspectTraffic(index < 0 ? samples.length - 1 : index, tipVisible, trafficPointerX);
 }
 
 /* ---------- overview alerts ---------- */
