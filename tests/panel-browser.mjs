@@ -103,8 +103,8 @@ const methodFixtures = [
  { Name: 'game-udp', Title: 'Gaming UDP', Family: 'Gaming' },
  { Name: 'game-fec', Title: 'Gaming FEC', Family: 'Gaming', Overhead: 65 },
  { Name: 'game-dup', Title: 'Gaming Dual-Send', Family: 'Gaming' },
- ...['tcp', 'tcpmux', 'wss', 'wssmux', 'udp', 'quic-datagram', 'atlas'].map(Name => ({
-  Name, Title: Name.toUpperCase(), Family: 'Reverse-L4', DirectAvailable: false
+ ...['tcp', 'tcpmux', 'ws', 'wsmux', 'wss', 'wssmux', 'udp', 'quic-datagram', 'atlas'].map(Name => ({
+  Name, Title: ({ws:'WebSocket', wsmux:'WebSocket + MUX', wss:'WebSocket Secure (TLS)', wssmux:'WebSocket Secure (TLS) + MUX'})[Name] || Name.toUpperCase(), Family: 'Reverse-L4', DirectAvailable: false
  })),
  { Name: 'game-dtls', Title: 'Gaming DTLS', Family: 'Gaming', Legacy: true },
  { Name: 'ip6gre', Title: 'IPv6 GRE', Family: 'L3-Direct', IPv6Underlay: true, Legacy: true },
@@ -1561,7 +1561,7 @@ try {
  await streamPage.locator('[data-prof="turbo"]').click();
  assert.equal(await streamTLS.isVisible(), true);
  assert.equal(await streamPage.locator('#proto-grid .proto-card').count(), 11);
- for (const name of ['tcp', 'wss', 'quic-datagram', 'atlas']) {
+ for (const name of ['tcp', 'ws', 'wsmux', 'wss', 'wssmux', 'quic-datagram', 'atlas']) {
   assert.equal(await streamPage.locator('#f-method option[value="' + name + '"]').isDisabled(), true);
   assert.equal(await streamPage.locator('#f-backup option[value="' + name + '"]').isDisabled(), true);
  }
@@ -1573,7 +1573,13 @@ try {
  await streamPage.getByRole('button', { name: 'Clear protocol filters' }).click();
  assert.equal(await searchProtocol.inputValue(), '');
  assert.equal(await streamPage.locator('#f-method').inputValue(), selectedProtocol);
- assert.equal(await streamPage.locator('#proto-grid .proto-card').count(), 15);
+ assert.equal(await streamPage.locator('#proto-grid .proto-card').count(), 17);
+ await streamPage.getByRole('button', {name:'Layer 4 (Port Fwd)', exact:true}).click();
+ for (const term of ['WebSocket', 'وب‌سوکت', 'وب سوکت']) {
+  await searchProtocol.fill(term);
+  assert.deepEqual(await streamPage.locator('.proto-card code').allTextContents(), ['ws','wsmux','wss','wssmux']);
+ }
+ await searchProtocol.fill('');
  await streamPage.locator('.proto-card').filter({ has: streamPage.locator('code', { hasText: /^wss$/ }) }).click();
  assert.equal(await realClientIP.isChecked(), false);
  await realClientIP.check();

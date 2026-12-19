@@ -54,15 +54,15 @@ try {
 
   const overview = await request('overview', 200);
   assert.equal(overview.version, version);
-  assert.equal(overview.methods.filter(m => !m.Legacy).length, 18);
+  assert.equal(overview.methods.filter(m => !m.Legacy).length, 20);
   const direct = ['eoip','game-dup','game-fec','game-udp','gre','ipip','stealth-tcp','stealth-ws','vxlan','wireguard','xgre'];
-  const reverse = ['atlas','game-dup','game-fec','game-udp','gre','ipip','quic-datagram','stealth-tcp','stealth-ws','tcp','tcpmux','udp','wss','wssmux','xgre'];
+  const reverse = ['atlas','game-dup','game-fec','game-udp','gre','ipip','quic-datagram','stealth-tcp','stealth-ws','tcp','tcpmux','udp','ws','wsmux','wss','wssmux','xgre'];
   const atlas = overview.methods.find(m => m.Name === 'atlas');
   assert.equal(atlas.ID, 53);
   assert.equal(atlas.PinnedTLSRequired, true);
   assert.equal(atlas.StandaloneTestAvailable, true);
   assert.equal(overview.methods.find(m => m.Name === 'quic-datagram').StandaloneTestAvailable, true);
-  assert.equal(overview.methods.filter(m => m.StandaloneTestAvailable).length, 18);
+  assert.equal(overview.methods.filter(m => m.StandaloneTestAvailable).length, 20);
   for (const width of [360, 768, 1440]) {
     const ui = await context.newPage();
     await ui.setViewportSize({ width, height: 900 });
@@ -83,6 +83,13 @@ try {
         assert.equal(await ui.locator('.proto-card').count(), methods.length);
         const atlasCard = ui.locator('.proto-card').filter({ has: ui.locator('code', { hasText: /^atlas$/ }) });
         if (mode === '1') {
+          for (const name of ['ws','wsmux','wss','wssmux']) {
+            const card = ui.locator('.proto-card').filter({ has: ui.locator('code', { hasText: new RegExp('^'+name+'$') }) });
+            await card.click();
+            assert.equal(await ui.locator('#f-method').inputValue(), name);
+            assert.equal(await ui.locator('#f-sni').isVisible(), true);
+            assert.equal(await ui.locator('#f-l4port').isVisible(), true);
+          }
           await atlasCard.click();
           assert.equal(await ui.locator('#f-method').inputValue(), 'atlas');
           assert.equal(await ui.locator('#f-l4port-l').textContent(), 'Tunnel port (TCP and UDP)');
@@ -105,7 +112,15 @@ try {
     await ui.locator('#t-mode-kharej').click();
     assert.deepEqual(await ui.locator('[data-scope] b').allTextContents(), ['All Methods', 'Select Methods']);
     await ui.locator('[data-scope="custom"]').click();
-    assert.equal(await ui.locator('#t-picker-grid input').count(), 18);
+    assert.equal(await ui.locator('#t-picker-grid input').count(), 20);
+    await ui.locator('[data-pick-fam="none"]').click();
+    for (const name of ['ws','wsmux','wss','wssmux','atlas','quic-datagram']) {
+      const row = ui.locator('.m-check').filter({ has: ui.locator('code', { hasText: new RegExp('^' + name + '$') }) });
+      if (name === 'quic-datagram') assert.match(await row.textContent(), /quicgram/);
+      await row.locator('input').check();
+    }
+    assert.equal(await ui.locator('#t-picker-grid input:checked').count(), 6);
+    assert.ok(await ui.locator('#t-picker-grid').evaluate(e => e.scrollWidth <= e.clientWidth));
     await ui.locator('[data-scope="all"]').click();
     assert.equal(await ui.locator('#t-picker-box').isVisible(), false);
     assert.ok(await ui.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
@@ -149,7 +164,7 @@ try {
   const metricsLabel = atlasPage.getByRole('article', { name: 'atlas-ui' }).locator('.atlas-resources');
   await metricsLabel.waitFor();
   assert.equal(await metricsLabel.textContent(),
-    'Atlas TCP buffer 2.0 MiB / 64.0 MiB · TCP peak 3.0 MiB · Backpressure 4 · UDP queued 512.0 KiB · Go memory target 512.0 MiB');
+    'Atlas TCP buffer 2 MiB / 64 MiB · TCP peak 3 MiB · Backpressure 4 · UDP queued 512 KiB · Go memory target 512 MiB');
   assert.ok(await atlasPage.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
   await atlasPage.close();
 

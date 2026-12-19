@@ -517,12 +517,12 @@ button.copy-block{display:block;width:100%;direction:ltr;text-align:left}
 .picker-bar{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
 .picker-bar .chip-btn{min-height:36px;padding:0 10px;border:1px solid var(--ln2);border-radius:var(--r);background:var(--s1);font-size:12px;font-weight:600;color:var(--tx2);cursor:pointer}
 .picker-bar .chip-btn:hover{border-color:var(--ac);color:var(--tx)}
-.picker-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(148px,1fr));gap:8px;max-height:300px;overflow:auto;padding:4px 2px}
-.m-check{display:flex;align-items:center;min-height:40px;gap:8px;padding:8px 12px;border:1px solid var(--ln);border-radius:var(--r);background:var(--s1);cursor:pointer;font-size:12px;margin:0;user-select:none}
+.picker-grid{display:grid;grid-auto-rows:max-content;grid-template-columns:repeat(auto-fill,minmax(158px,1fr));gap:8px;max-height:300px;overflow:auto;padding:4px 2px}
+.m-check{display:grid;grid-template-columns:auto minmax(0,1fr);align-items:center;min-height:44px;line-height:1.35;gap:2px 8px;padding:7px 10px;border:1px solid var(--ln);border-radius:var(--r);background:var(--s1);cursor:pointer;font-size:12px;margin:0;user-select:none}
 .m-check:hover{border-color:var(--ln3)}
-.m-check input{width:14px;min-height:14px;margin:0;accent-color:var(--ac);flex:none}
-.m-check code{background:none;padding:0;font-weight:600;color:var(--tx)}
-.m-check small{margin-left:auto;font-size:12px;color:var(--mu)}
+.m-check input{grid-row:span 2;width:14px;min-height:14px;margin:0;accent-color:var(--ac);flex:none}
+.m-check code{overflow-wrap:anywhere;background:none;padding:0;font-weight:600;color:var(--tx)}
+.m-check small{grid-column:2;font-size:12px;color:var(--mu)}
 .ct-dash{display:grid;gap:16px}
 .ct-cards{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}
 .ct-mcard{padding:14px 16px;border:1px solid var(--ln);border-radius:var(--r);background:var(--s1);display:grid;gap:6px;align-content:start}
@@ -638,6 +638,11 @@ button.copy-block{display:block;width:100%;direction:ltr;text-align:left}
 @media(max-width:960px){.prof-seg{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:540px){.prof-seg{grid-template-columns:minmax(0,1fr)}}
 .proto-card-desc{font-size:12px;color:var(--mu);line-height:1.35;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.proto-grid.layer4{grid-template-columns:repeat(4,minmax(0,1fr))}
+.proto-grid.layer4 .proto-card{min-width:0;padding:10px}
+.proto-grid.layer4 .proto-card-desc{width:100%;overflow-wrap:anywhere;-webkit-line-clamp:3}
+.proto-grid.layer4 .proto-card-head code{overflow-wrap:anywhere}
+@media(max-width:700px){.proto-grid.layer4{grid-template-columns:repeat(2,minmax(0,1fr))}}
 .proto-cur{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:0 0 12px;border-block-end:1px solid var(--ln);font-size:12px}
 .proto-cur code{font-weight:600;color:var(--ac)}
 @media(max-width:1220px){.ct-metrics{grid-template-columns:repeat(2,minmax(0,1fr))}}
@@ -1064,6 +1069,11 @@ dialog{--pad:24px;scrollbar-color:var(--ln2) var(--s1)}
 #dlg-confirm .dhead p{color:var(--tx2);font-size:14px}
 #dlg-confirm .danger{color:var(--er);border-color:currentColor}
 #dlg-link .stack,#dlg-update .stack{gap:8px}
+#dlg-link .stack{grid-template-columns:minmax(0,1fr)}
+#d-link,#d-cmd{min-width:0;white-space:nowrap;overflow-x:auto;scrollbar-width:thin;user-select:text}
+#d-link:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
+.link-caption{display:flex;align-items:baseline;justify-content:space-between;gap:8px;flex-wrap:wrap}
+#d-length{font-variant-numeric:tabular-nums;color:var(--mu)}
 #dlg-link .out,#dlg-update .out{padding:12px;text-align:start}
 #dlg-link button.out:hover{border-color:var(--focus)}
 .port-card,.presets .btn,.swatches button,.modes .btn{min-height:44px}
@@ -1821,9 +1831,9 @@ dialog{--pad:24px;scrollbar-color:var(--ln2) var(--s1)}
 
 <dialog id="dlg-import" aria-labelledby="import-title">
   <form id="import-form" class="dbody" novalidate>
-    <div class="dhead"><div><h3 id="import-title">Add from link</h3><p>Paste the setup link printed on the other server.</p></div><button class="btn icon sm" type="button" data-close aria-label="Close"><svg aria-hidden="true"><use href="#i-x"/></svg></button></div>
+    <div class="dhead"><div><h3 id="import-title">Add from link</h3><p>Paste a new or older ctunnel:// link from the other server.</p></div><button class="btn icon sm" type="button" data-close aria-label="Close"><svg aria-hidden="true"><use href="#i-x"/></svg></button></div>
     <div id="import-error" class="form-error" role="alert" tabindex="-1" hidden></div>
-    <div><label for="i-import-link">Setup link</label><textarea id="i-import-link" class="mono" rows="4" placeholder="ctunnel://..." required></textarea></div>
+    <div><label for="i-import-link">Setup link</label><input id="i-import-link" class="mono" dir="ltr" spellcheck="false" autocapitalize="off" autocomplete="off" placeholder="ctunnel://…" required></div>
     <div class="grid2">
       <div><label for="i-name">Local name (optional)</label><input id="i-name" maxlength="10"></div>
       <div><label for="i-index">Index override (optional, 1-250)</label><input id="i-index" type="number" min="1" max="250" placeholder="from link"></div>
@@ -1835,8 +1845,11 @@ dialog{--pad:24px;scrollbar-color:var(--ln2) var(--s1)}
 <dialog id="dlg-link" class="wide" aria-labelledby="d-title">
   <div class="dbody">
     <div class="dhead"><div><h3 id="d-title"></h3><p id="d-link-help"></p></div><button class="btn icon sm" type="button" data-close aria-label="Close"><svg aria-hidden="true"><use href="#i-x"/></svg></button></div>
-    <div id="d-cmd-wrap" class="stack"><div class="hint">One-line install &amp; connect (fresh or existing peer server)</div><pre id="d-cmd" class="out"></pre></div>
-    <div class="stack"><div class="hint">Raw setup link (panel → Add from link or <code>sudo ctunnel</code> → Setup Kharej)</div><button id="d-link" class="out copy-block" type="button"></button></div>
+    <div class="stack">
+      <div class="hint link-caption"><span>Setup link</span><span id="d-length"></span></div>
+      <button id="d-link" class="out copy-block" type="button" dir="ltr"></button>
+    </div>
+    <div id="d-cmd-wrap" class="stack"><div class="hint">Install and connect on the peer server</div><pre id="d-cmd" class="out"></pre></div>
     <div class="stack"><div class="hint">Secret token — a server without it cannot join</div><pre id="d-token" class="out"></pre></div>
     <div id="d-mt-wrap" class="stack"><div class="hint">MikroTik peer (RouterOS 7)</div><pre id="d-mt" class="out"></pre></div>
     <div class="dfoot"><button class="btn ghost" type="button" data-close>Close</button><button id="d-copy" class="btn ghost" type="button">Copy link</button><button id="d-copy-cmd" class="btn primary" type="button">Copy install command</button></div>
@@ -2078,6 +2091,9 @@ if (persianLabels) {
     $(id).dir = "rtl";
   }
   $("traffic-range").setAttribute("aria-label", "بازهٔ نمودار ترافیک");
+  $("proto-search").placeholder = "جست‌وجوی پروتکل";
+  $("proto-search").setAttribute("aria-label", "جست‌وجوی پروتکل");
+  $("proto-search").dir = "auto";
   const ranges = ["۱۵ دقیقه", "۶ ساعت", "۱۲ ساعت", "۲۴ ساعت", "۷ روز", "۳۰ روز"];
   for (const [i, option] of [...$("traffic-range").options].entries()) option.textContent = ranges[i];
   const search = $("t-search");
@@ -3843,6 +3859,16 @@ function isCryptMethod(m) {
   return !!(m && (m.Family === "UDP-Crypt" || m.Family === "Stealth" || (m.Family === "Gaming" && m.Name !== "game-kcp")));
 }
 
+const websocketTitlesFA = {
+  ws: "وب‌سوکت", wsmux: "وب‌سوکت با چندگانه‌سازی",
+  wss: "وب‌سوکت امن", wssmux: "وب‌سوکت امن با چندگانه‌سازی"
+};
+function protocolTitle(m) {
+  return (persianLabels && websocketTitlesFA[m.Name]) || m.Title;
+}
+function protocolSearchText(value) {
+  return value.toLowerCase().replace(/quicgram/g, "quic-datagram").replace(/وب[\s‌-]*سوکت/g, "وبسوکت");
+}
 function fillCreateMethods() {
   if ($("f-method").options.length) return;
   for (const sel of [$("f-method"), $("f-backup")]) {
@@ -3856,7 +3882,7 @@ function fillCreateMethods() {
     const groups = {};
     for (const m of methods) {
       if (!groups[m.Family]) { groups[m.Family] = el("optgroup"); groups[m.Family].label = familyLabel[m.Family] || m.Family; sel.appendChild(groups[m.Family]); }
-      const o = el("option", "", m.Name + (m.Legacy ? " [legacy]" : "") + " — " + m.Title);
+      const o = el("option", "", m.Name + (m.Legacy ? " [legacy]" : "") + " — " + protocolTitle(m));
       o.value = m.Name;
       groups[m.Family].appendChild(o);
     }
@@ -3886,9 +3912,10 @@ function renderMethodPicker() {
       updatePickerCount();
     };
     const code = el("code", "", m.Name);
-    const fam = el("small", "", familyLabel[m.Family] || m.Family);
+    const family = familyLabel[m.Family] || m.Family;
+    const fam = el("small", "", m.Name === "quic-datagram" ? family + " · quicgram" : family);
     lbl.append(cb, code, fam);
-    lbl.title = m.Title;
+    lbl.title = protocolTitle(m);
     grid.appendChild(lbl);
   }
   updatePickerCount();
@@ -3999,7 +4026,7 @@ function renderProtoPicker() {
   const locked = !!editingTunnel && legacyDirectL4(editingTunnel);
   const label = locked ? curMethod + " (Legacy Direct L4)" : methodPickerLabel(curSpec, rev);
   if ($("proto-cur-name")) $("proto-cur-name").textContent = label + " [" + tunnelProfile.toUpperCase() + "]";
-  if ($("proto-cur-desc")) $("proto-cur-desc").textContent = curSpec ? "— " + (curSpec.Summary || curSpec.Title) : "";
+  if ($("proto-cur-desc")) $("proto-cur-desc").textContent = curSpec ? "— " + (curSpec.Summary || protocolTitle(curSpec)) : "";
   if ($("proto-cur-badge")) {
     $("proto-cur-badge").textContent = curSpec?.Legacy ? "LEGACY" : curGame ? "GAMING" : rev ? "REVERSE" : "DIRECT";
     $("proto-cur-badge").className = "proto-tag " + (curSpec?.Legacy ? "legacy" : curGame ? "game" : rev ? "v2" : "fast");
@@ -4007,7 +4034,7 @@ function renderProtoPicker() {
 
   const tabDefs = [
     ["all", rev ? "All Reverse" : "All Direct"],
-    rev ? ["Reverse-L4", "Layer 4 (Port Fwd)"] : ["L2-Direct", "L2 Kernel (MikroTik)"],
+    rev ? ["Reverse-L4", persianLabels ? "لایهٔ ۴ (هدایت پورت)" : "Layer 4 (Port Fwd)"] : ["L2-Direct", "L2 Kernel (MikroTik)"],
     ["Gaming", "Gaming"],
     ["Stealth", "Stealth (TCP / WS)"],
     ["L3-Direct", "L3 Kernel"],
@@ -4020,11 +4047,13 @@ function renderProtoPicker() {
     const b = el("button", "proto-tab", label);
     b.type = "button";
     b.setAttribute("aria-pressed", String(protoFamFilter === id));
-    b.onclick = () => { protoFamFilter = id; renderProtoPicker(); };
+    b.onclick = () => { protoFamFilter = id; renderProtoPicker(); grid.scrollTop = 0; };
     tabsBox.appendChild(b);
   }
 
-  const q = protoSearchQuery.trim().toLowerCase();
+  const q = protocolSearchText(protoSearchQuery.trim());
+  const layer4 = protoFamFilter === "Reverse-L4";
+  grid.classList.toggle("layer4", layer4);
   const gameBadges = { "game-udp": "LOWEST PING", "game-fec": "FEC", "game-dup": "REDUNDANCY" };
   const entries = [];
   for (const m of methods) {
@@ -4035,10 +4064,14 @@ function renderProtoPicker() {
     const legacy = !methodAvailable(m, rev);
     const badge = legacy ? "LEGACY" : gameBadges[m.Name] || (m.MikroTik ? "MIKROTIK" : familyLabel[m.Family] || m.Family);
     const badgeCls = legacy ? "legacy" : m.Family === "Gaming" ? "game" : "";
-    entries.push({ m, code, badge, badgeCls, desc: m.Summary || m.Title });
+    entries.push({ m, code, badge, badgeCls, desc: m.Summary || protocolTitle(m) });
   }
 
-  const filtered = entries.filter(e => !q || [e.code, e.m.Name, e.m.Family, e.desc, e.badge].join(" ").toLowerCase().includes(q));
+  // Keep the four WebSocket variants together in the Layer 4 picker.
+  if (layer4) entries.sort((a, b) => Number(b.m.Name.startsWith("ws")) - Number(a.m.Name.startsWith("ws")));
+  const filtered = entries.filter(e => !q || protocolSearchText(
+    [e.code, e.m.Name, e.m.Family, e.desc, e.badge, e.m.Title, websocketTitlesFA[e.m.Name]].join(" ")
+  ).includes(q));
   grid.hidden = !filtered.length;
   $("proto-empty").hidden = filtered.length > 0;
   grid.replaceChildren();
@@ -4049,8 +4082,15 @@ function renderProtoPicker() {
     card.setAttribute("role", "option");
     card.setAttribute("aria-selected", String(selected));
     const head = el("div", "proto-card-head");
-    head.append(el("code", "", item.code), el("span", "proto-tag" + (item.badgeCls ? " " + item.badgeCls : ""), item.badge));
+    head.append(el("code", "", item.code));
+    if (!layer4 || item.badgeCls || item.m.Family !== "Reverse-L4") {
+      head.append(el("span", "proto-tag" + (item.badgeCls ? " " + item.badgeCls : ""), item.badge));
+    }
     const desc = el("div", "proto-card-desc", item.desc);
+    if (persianLabels && websocketTitlesFA[item.m.Name]) {
+      desc.lang = "fa";
+      desc.dir = "rtl";
+    }
     card.append(head, desc);
     card.onclick = () => {
       $("f-method").value = item.m.Name;
@@ -4374,12 +4414,15 @@ function showLink(t, routed = false) {
     ? "Import this setup link on the listener. Then import the setup link it gives you back here to verify its fingerprint and start " + t.name + "."
     : listener
       ? "Import this setup link on the dialing server. It carries this listener’s certificate fingerprint."
-      : "Run the one-line command on the peer server to install C-Tunnel from GitHub and connect automatically, or paste the raw link into an existing setup.";
+      : "Click to copy. On the peer server, choose Add from link or run sudo ctunnel. Keep the link private.";
   $("d-cmd").textContent = cmd;
   $("d-cmd-wrap").hidden = !cmd;
   $("d-copy-cmd").hidden = !cmd;
   $("d-token").textContent = t.token || "";
-  $("d-link").textContent = t.setup_link || "";
+  const link = t.setup_link || "";
+  $("d-link").textContent = link;
+  $("d-link").scrollLeft = 0;
+  $("d-length").textContent = link ? trafficNumber.format(link.length) + (persianLabels ? " نویسه" : " characters") : "";
   $("d-link").disabled = $("d-copy").disabled = !t.setup_link;
   $("d-mt").textContent = t.mikrotik || "";
   $("d-mt-wrap").hidden = !t.mikrotik;
@@ -5556,7 +5599,7 @@ function renderTestRows(box, rows, opts = {}) {
   if (!rows || !rows.length) { setHidden(box, true); return; }
   let list = rows;
   if (opts.filterable) {
-    const q = testRowQuery.trim().toLowerCase();
+    const q = protocolSearchText(testRowQuery.trim());
     list = rows.filter(r => {
       const [label] = testBadge(r);
       if (testRowFilter === "ok" && label !== "PASSED") return false;

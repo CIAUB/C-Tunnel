@@ -108,7 +108,8 @@ var methodMenu = []methodFamily{
 		"Reverse TCP and UDP port forwarding (Kharej dials Iran)",
 		[]methodGroup{
 			{"TCP", "tcp, tcpmux", []string{"tcp", "tcpmux"}},
-			{"WSS", "WebSocket over TLS", []string{"wss", "wssmux"}},
+			{"WS", "WebSocket · ws, wsmux", []string{"ws", "wsmux"}},
+			{"WSS", "WebSocket Secure (TLS) · wss, wssmux", []string{"wss", "wssmux"}},
 			{"UDP (KCP)", "KCP over UDP with AES", []string{"udp"}},
 			{"QUIC", "TCP streams and UDP datagrams with pinned TLS 1.3", []string{catalog.MethodQUICDatagram}},
 			{"Atlas", "TCP and UDP port forwarding with a pinned TLS 1.3 listener", []string{catalog.MethodAtlas}},
@@ -1086,7 +1087,7 @@ func selectTestMethods() ([]string, bool) {
 		Header()
 		Title("Select Methods To Test")
 		Subtle("Enter numbers to toggle (e.g. 1,3,5), F1-F5 for a whole family, A=all, N=none, or type method names.")
-		Subtle("Press Enter when ready to start the test (0 = cancel).\n")
+		Subtle("QUIC DATAGRAM also accepts quicgram. Press Enter to start (0 = cancel).\n")
 
 		families := []struct {
 			code string

@@ -5,7 +5,6 @@ package catalog
 import (
 	"crypto/rand"
 	"crypto/sha256"
-	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -188,10 +187,10 @@ var Methods = []MethodSpec{
 	{ID: 29, Name: "tcp", Title: "TCP (a pooled connection per user connection)", Family: FamilyReverseL4, NeedsPort: true, Userspace: true},
 	{ID: 30, Name: "tcpmux", Title: "TCP + MUX (streams over a few connections)", Family: FamilyReverseL4, NeedsPort: true, Userspace: true},
 	{ID: 31, Name: "pck", Title: "TCP + PCK (KCP in hand-built TCP segments, raw socket)", Family: FamilyReverseL4, NeedsPort: true, Userspace: true, Legacy: true},
-	{ID: 32, Name: "ws", Title: "WebSocket", Family: FamilyReverseL4, NeedsPort: true, Userspace: true, Legacy: true},
-	{ID: 33, Name: "wsmux", Title: "WebSocket + MUX", Family: FamilyReverseL4, NeedsPort: true, Userspace: true, Legacy: true},
-	{ID: 34, Name: "wss", Title: "WebSocket in TLS", Family: FamilyReverseL4, NeedsPort: true, Userspace: true},
-	{ID: 35, Name: "wssmux", Title: "WebSocket in TLS + MUX", Family: FamilyReverseL4, NeedsPort: true, Userspace: true},
+	{ID: 32, Name: "ws", Title: "WebSocket", Family: FamilyReverseL4, NeedsPort: true, Userspace: true},
+	{ID: 33, Name: "wsmux", Title: "WebSocket + MUX", Family: FamilyReverseL4, NeedsPort: true, Userspace: true},
+	{ID: 34, Name: "wss", Title: "WebSocket Secure (TLS)", Family: FamilyReverseL4, NeedsPort: true, Userspace: true},
+	{ID: 35, Name: "wssmux", Title: "WebSocket Secure (TLS) + MUX", Family: FamilyReverseL4, NeedsPort: true, Userspace: true},
 	{ID: 42, Name: "udp", Title: "UDP (a KCP session per user connection, AES)", Family: FamilyReverseL4, NeedsPort: true, Userspace: true},
 	{ID: 43, Name: "udpmux", Title: "UDP + MUX (streams over a few KCP sessions, AES)", Family: FamilyReverseL4, NeedsPort: true, Userspace: true, Legacy: true},
 	{ID: 52, Name: MethodQUICDatagram, Title: "QUIC DATAGRAM (UDP over QUIC)", Summary: "TCP streams and unreliable UDP datagrams share a QUIC connection secured by pinned TLS 1.3.", Family: FamilyReverseL4, NeedsPort: true, Userspace: true},
@@ -280,6 +279,8 @@ func LookupMethod(nameOrID string) (MethodSpec, bool) {
 		q = "xgre-ip"
 	case "dtls-1.3", "dtls1.3", "dtls", "game_dtls", "gamedtls":
 		q = "game-dtls"
+	case "quicgram":
+		q = MethodQUICDatagram
 	case "stealth_tcp", "stealthtcp":
 		q = "stealth-tcp"
 	case "stealth_ws", "stealthws":
@@ -488,6 +489,9 @@ func (tc TunnelConfig) requiresTransportSetupV1() bool {
 func EncodeSetupLink(tc TunnelConfig) (string, error) {
 	peer := PeerConfig(tc)
 	if m, ok := LookupMethod(peer.Method); ok {
+		if m.Name == MethodQUICDatagram {
+			peer.Method = m.Name
+		}
 		if m.Name == MethodAtlas && (!peer.Reverse || peer.DirectL4) {
 			return "", errors.New("Atlas setup link requires Reverse mode")
 		}
@@ -521,18 +525,18 @@ func EncodeSetupLink(tc TunnelConfig) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	return "ctunnel://" + base64.RawURLEncoding.EncodeToString(raw), nil
+	return compactSetupLink(raw)
 }
 
 func DecodeSetupLink(link string) (TunnelConfig, error) {
 	s := strings.Trim(strings.TrimSpace(link), "'\"")
-	if len(s) > 8192 {
+	if len(s) > maxSetupLink {
 		return TunnelConfig{}, errors.New("setup link is too large")
 	}
-	if !strings.HasPrefix(s, "ctunnel://") {
+	if !strings.HasPrefix(s, setupPrefix) {
 		return TunnelConfig{}, errors.New("invalid link: must start with ctunnel://")
 	}
-	raw, err := base64.RawURLEncoding.DecodeString(strings.TrimPrefix(s, "ctunnel://"))
+	raw, err := setupLinkJSON(strings.TrimPrefix(s, setupPrefix))
 	if err != nil {
 		return TunnelConfig{}, fmt.Errorf("corrupt setup link: %w", err)
 	}
@@ -600,13 +604,13 @@ func DecodeSetupLink(link string) (TunnelConfig, error) {
 
 const DefaultInstallScriptURL = "https://raw.githubusercontent.com/CIAUB/C-Tunnel/main/install.sh"
 
-// ValidSetupLink reports whether link has the strict ctunnel://<base64url>
+// ValidSetupLink reports whether link has the strict URL-safe ctunnel://
 // shape safe to embed inside single quotes in a shell one-liner.
 func ValidSetupLink(link string) bool {
-	if !strings.HasPrefix(link, "ctunnel://") || len(link) <= len("ctunnel://") || len(link) > 8192 {
+	if !strings.HasPrefix(link, setupPrefix) || len(link) <= len(setupPrefix) || len(link) > maxSetupLink {
 		return false
 	}
-	for _, r := range link[len("ctunnel://"):] {
+	for _, r := range link[len(setupPrefix):] {
 		if !((r >= 'A' && r <= 'Z') || (r >= 'a' && r <= 'z') || (r >= '0' && r <= '9') || r == '-' || r == '_') {
 			return false
 		}

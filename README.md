@@ -39,13 +39,13 @@ The installer on public `main` downloads the [latest public stable release](http
 
 ## Choose a method
 
-This source tree offers **18 active methods**, with **11 in Direct** and **15 in Reverse**. All 18 support IPv4 and IPv6 peer addresses.
+This source tree offers **20 active methods**, with **11 in Direct** and **17 in Reverse**. All 20 support IPv4 and IPv6 peer addresses.
 
 | Available in | Methods |
 | --- | --- |
 | Direct and Reverse | `ipip`, `gre`, `xgre`, `stealth-tcp`, `stealth-ws`, `game-udp`, `game-fec`, `game-dup` |
 | Direct only | `wireguard`, `eoip`, `vxlan` |
-| Reverse only | `tcp`, `tcpmux`, `wss`, `wssmux`, `udp`, `quic-datagram`, `atlas` |
+| Reverse only | `tcp`, `tcpmux`, `ws`, `wsmux`, `wss`, `wssmux`, `udp`, `quic-datagram`, `atlas` |
 
 In **Direct**, Iran connects to Kharej and the tunnel uses a network interface. In **Reverse**, Kharej connects to Iran. Reverse L4 forwards TCP and UDP ports without a tunnel interface. Reverse Stealth and Gaming also offer optional zero-interface forwarding. Atlas uses the same port for TCP and UDP, with a pinned TLS 1.3 listener.
 
@@ -58,7 +58,7 @@ Existing **Legacy Direct L4** tunnels keep their direction and remain manageable
 3. For pinned stream encryption, start at the listener when possible and import its link on the dialer. A dialer created first needs the listener’s return link. Check that the listener fingerprint comes from the intended peer.
 4. Run `sudo ctunnel status` and send traffic through an actual forwarded port.
 
-To compare transports, start **Connection Test** on Iran and paste its test link on Kharej. Choose **All Methods** or **Select Methods**. All 18 methods support IPv4 and IPv6 tests. Generate a fresh link for each address family and keep it private. Atlas and QUIC DATAGRAM use a temporary pinned listener, UDP echo for latency and loss, and TCP streams for throughput. Raw IP probes need raw socket privileges.
+To compare transports, start **Connection Test** on Iran and paste its test link on Kharej. Choose **All Methods** or **Select Methods**. All 20 methods support IPv4 and IPv6 tests. Generate a fresh link for each address family and keep it private. Atlas and QUIC DATAGRAM use a temporary pinned listener, UDP echo for latency and loss, and TCP streams for throughput. Raw IP probes need raw socket privileges.
 
 For a TCP measurement through a paired Atlas tunnel, use a private Iran-side test forward such as `17711=7711` with **Send Real Client IP** off. On Kharej run `ctunnel speedtest-server -listen 127.0.0.1 -port 7711`, then on Iran run `ctunnel linktest -port 17711 127.0.0.1`.
 

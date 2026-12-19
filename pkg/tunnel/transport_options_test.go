@@ -71,13 +71,12 @@ func transportOptionsPeer(t *testing.T, tc catalog.TunnelConfig) catalog.TunnelC
 	if err != nil {
 		t.Fatal(err)
 	}
-	raw, err := base64.RawURLEncoding.DecodeString(strings.TrimPrefix(link, "ctunnel://"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	var legacy catalog.TunnelConfig
-	if err := json.Unmarshal(raw, &legacy); err != nil || legacy.Name != "" || legacy.Method != "" || legacy.Token != "" {
-		t.Fatal("old importers could import a link and ignore the opt-in options")
+	// A legacy importer must fail before applying any partial configuration.
+	if raw, err := base64.RawURLEncoding.DecodeString(strings.TrimPrefix(link, "ctunnel://")); err == nil {
+		var legacy catalog.TunnelConfig
+		if json.Unmarshal(raw, &legacy) == nil && legacy.Name != "" && legacy.Method != "" && legacy.Token != "" {
+			t.Fatal("legacy importer could silently drop transport options")
+		}
 	}
 	peer, err := catalog.DecodeSetupLink(link)
 	if err != nil {
@@ -175,8 +174,8 @@ func TestRealClientIPSetupAndEnv(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	raw, err := base64.RawURLEncoding.DecodeString(strings.TrimPrefix(link, "ctunnel://"))
-	if err != nil || strings.Contains(string(raw), "send_real_client_ip") {
+	peer, err := catalog.DecodeSetupLink(link)
+	if err != nil || peer.SendRealClientIP {
 		t.Fatal("default setup link must omit opt-in")
 	}
 	tc.SendRealClientIP = true

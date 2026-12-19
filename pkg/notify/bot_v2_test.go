@@ -799,8 +799,10 @@ func TestLegacyDirectL4MethodLabel(t *testing.T) {
 			t.Errorf("method label: %q", got)
 		}
 	}
-	tc := catalog.TunnelConfig{Method: "tcp", Reverse: true}
-	if got := n.method(tc); got != "tcp" {
-		t.Errorf("Reverse method label: %q", got)
+	for _, method := range []string{"tcp", "ws", "wsmux", "wss", "wssmux"} {
+		tc := catalog.TunnelConfig{Method: method, Reverse: true}
+		if got := n.method(tc); got != method {
+			t.Errorf("Reverse method label: %q, want %q", got, method)
+		}
 	}
 }

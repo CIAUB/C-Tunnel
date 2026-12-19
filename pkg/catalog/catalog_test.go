@@ -127,8 +127,8 @@ func TestLookupAllMethods(t *testing.T) {
 			frp++
 		}
 	}
-	if active != 18 || legacy != 35 {
-		t.Fatalf("active=%d legacy=%d, want 18 active and 35 legacy", active, legacy)
+	if active != 20 || legacy != 33 {
+		t.Fatalf("active=%d legacy=%d, want 20 active and 33 legacy", active, legacy)
 	}
 	if frp != 5 {
 		t.Fatalf("SupportsFRP count = %d, want 5 (xgre, xgre-ip, 6to4, ipip, gre)", frp)
@@ -149,7 +149,7 @@ func TestLookupAllMethods(t *testing.T) {
 	reverse := map[string]bool{
 		"ipip": true, "gre": true, "xgre": true, "stealth-tcp": true, "stealth-ws": true,
 		"game-udp": true, "game-fec": true, "game-dup": true,
-		"tcp": true, "tcpmux": true, "wss": true, "wssmux": true, "udp": true, MethodQUICDatagram: true, MethodAtlas: true,
+		"tcp": true, "tcpmux": true, "ws": true, "wsmux": true, "wss": true, "wssmux": true, "udp": true, MethodQUICDatagram: true, MethodAtlas: true,
 	}
 	for _, m := range Methods {
 		if m.Available(false) != direct[m.Name] || m.Available(true) != reverse[m.Name] {

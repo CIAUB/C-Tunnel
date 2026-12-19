@@ -77,13 +77,12 @@ func streamSetupPeer(t *testing.T, tc catalog.TunnelConfig) catalog.TunnelConfig
 	if err != nil {
 		t.Fatal(err)
 	}
-	raw, err := base64.RawURLEncoding.DecodeString(strings.TrimPrefix(link, "ctunnel://"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	var legacy struct{ Name, Method, Token string }
-	if err := json.Unmarshal(raw, &legacy); err != nil || legacy.Name != "" || legacy.Method != "" || legacy.Token != "" {
-		t.Fatal("protected link could be interpreted as an unprotected legacy tunnel")
+	// A legacy importer must fail before applying any partial configuration.
+	if raw, err := base64.RawURLEncoding.DecodeString(strings.TrimPrefix(link, "ctunnel://")); err == nil {
+		var legacy catalog.TunnelConfig
+		if json.Unmarshal(raw, &legacy) == nil && legacy.Name != "" && legacy.Method != "" && legacy.Token != "" {
+			t.Fatal("legacy importer could silently drop transport options")
+		}
 	}
 	peer, err := catalog.DecodeSetupLink(link)
 	if err != nil {
@@ -182,7 +181,7 @@ func TestQUICDatagramSetup(t *testing.T) {
 }
 
 func TestRestoreListenerOnAnotherServer(t *testing.T) {
-	for _, method := range []string{"wssmux", catalog.MethodAtlas} {
+	for _, method := range []string{"ws", "wsmux", "wss", "wssmux", catalog.MethodAtlas} {
 		t.Run(method, func(t *testing.T) {
 			stubRunner(t)
 			withTempTrafficDir(t)

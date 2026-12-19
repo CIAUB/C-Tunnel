@@ -15,9 +15,13 @@ func TestNewSelectionBlocksLegacyModes(t *testing.T) {
 		directL4, zero, reverse bool
 	}{
 		{"tcp", "", true, false, false},
+		{"ws", "", true, false, false},
+		{"wsmux", "", true, false, false},
+		{"wss", "", true, false, false},
+		{"wssmux", "", true, false, false},
 		{"game-udp", "", false, true, false},
 		{"gre", "tcp", false, false, false},
-		{"gre", "ws", false, false, true},
+		{"gre", "pck", false, false, true},
 		{"gre", "wireguard", false, false, true},
 		{"game-fec", "tcp", false, true, false},
 		{"tcp", "", true, false, true},

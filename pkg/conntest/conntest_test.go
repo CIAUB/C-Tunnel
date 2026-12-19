@@ -62,7 +62,7 @@ func TestEveryActiveIPv4MethodHasAProbeAndLegacyExcluded(t *testing.T) {
 	if err := CheckOnly([]string{"wg-stealth"}); err == nil {
 		t.Fatal("CheckOnly accepted legacy method wg-stealth")
 	}
-	if err := CheckOnly([]string{"wireguard", "game-udp", "stealth-tcp", "stealth-ws"}); err != nil {
+	if err := CheckOnly([]string{"wireguard", "game-udp", "stealth-tcp", "stealth-ws", "ws", "wsmux", "wss", "wssmux"}); err != nil {
 		t.Fatalf("CheckOnly rejected active methods: %v", err)
 	}
 }
@@ -433,8 +433,15 @@ func TestPinnedConnTest(t *testing.T) {
 				t.Fatal("accepted invalid pin")
 			}
 			methods := []string{catalog.MethodQUICDatagram, catalog.MethodAtlas}
-			rows, err := RunOnly(ctx, link, nil, methods)
-			if err != nil || len(rows) != 2 {
+			// Exercise the custom picker as one run, using the QUIC alias on IPv4.
+			// The listener must measure each selected transport exactly once.
+			selected := methods
+			if host == "127.0.0.1" {
+				methods = append([]string{"ws", "wsmux", "wss", "wssmux"}, methods...)
+				selected = []string{"quicgram", "atlas", "wssmux", "ws", "wsmux", "wss"}
+			}
+			rows, err := RunOnly(ctx, link, nil, selected)
+			if err != nil || len(rows) != len(methods) || !validReport(Report{Rows: rows}) {
 				t.Fatalf("rows=%+v err=%v", rows, err)
 			}
 			for i, row := range rows {
@@ -449,7 +456,7 @@ func TestPinnedConnTest(t *testing.T) {
 
 func TestRetiredMethodsAndWrongDirectionsNeverWin(t *testing.T) {
 	for _, tc := range [][2]string{
-		{"direct+tcp", "DIRECT"}, {"tcp", "DIRECT"}, {"ws", "REVERSE"}, {"rev+wg-stealth", "REVERSE"}, {"game-dtls", "DIRECT"}, {"frp+6to4", "REVERSE"}, {"rev+direct+tcp", "REVERSE"}, {"rev+game-udp", "DIRECT"}, {"gre", "REVERSE"},
+		{"direct+tcp", "DIRECT"}, {"tcp", "DIRECT"}, {"ws", "DIRECT"}, {"wsmux", "DIRECT"}, {"rev+wg-stealth", "REVERSE"}, {"game-dtls", "DIRECT"}, {"frp+6to4", "REVERSE"}, {"rev+direct+tcp", "REVERSE"}, {"rev+game-udp", "DIRECT"}, {"gre", "REVERSE"},
 	} {
 		r := Result{Method: tc[0], Mode: tc[1], Sent: Probes, Received: Probes, DownMbps: 100, UpMbps: 200}
 		if r.Valid() || validReport(Report{Rows: []Result{r}}) {
@@ -462,7 +469,7 @@ func TestRetiredMethodsAndWrongDirectionsNeverWin(t *testing.T) {
 			t.Errorf("recommended %+v", best)
 		}
 	}
-	for _, name := range []string{"pck", "ws", "wsmux", "udpmux", "game-kcp", "direct+tcp", "29"} {
+	for _, name := range []string{"pck", "udpmux", "game-kcp", "direct+tcp", "29"} {
 		if validL4(name) {
 			t.Errorf("accepted layer 4 request for %s", name)
 		}
@@ -525,11 +532,18 @@ func TestProbeWireIDsSurviveCatalogChanges(t *testing.T) {
 
 func TestResponderRejectsUnavailableSelections(t *testing.T) {
 	r := &Responder{ps: probes()}
-	for _, selection := range []string{"direct+tcp", "ws,udpmux", "game-dtls", "frp+rev+gre"} {
+	for _, selection := range []string{"direct+tcp", "pck,udpmux", "game-dtls", "frp+rev+gre"} {
 		r.only = parseOnlyPayload([]byte(selection))
 		r.resetRowsLocked()
 		if len(r.rows) != 0 {
 			t.Errorf("%s unexpectedly started %d rows", selection, len(r.rows))
+		}
+	}
+	for _, method := range []string{"ws", "wsmux", "wss", "wssmux"} {
+		r.only = parseOnlyPayload([]byte(method + ",udpmux"))
+		r.resetRowsLocked()
+		if !validL4(method) || len(r.rows) != 1 || r.rows[0].Method != method || r.rows[0].Mode != "REVERSE" {
+			t.Fatalf("expected only Reverse %s, got %+v", method, r.rows)
 		}
 	}
 	r.only = parseOnlyPayload([]byte("stealth-ws"))

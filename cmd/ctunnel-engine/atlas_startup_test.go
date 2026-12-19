@@ -17,7 +17,7 @@ import (
 
 // Exercise the same cmd_up dispatch as ExecStartPre, without the system lock
 // or access to the host's network administration tools.
-func atlasPreStart(t *testing.T, dir string, tc catalog.TunnelConfig) {
+func reverseL4PreStart(t *testing.T, dir string, tc catalog.TunnelConfig) {
 	t.Helper()
 	if got := tunnel.Unit(tc); got != "ctunnel-engine@"+tc.Name+".service" {
 		t.Fatalf("unexpected service %s", got)
@@ -43,6 +43,18 @@ cmd_up "$1"
 }
 
 func TestAtlasServiceStartup(t *testing.T) {
+	testReverseServiceStartup(t, catalog.MethodAtlas, true)
+}
+
+func TestWebSocketServiceStartup(t *testing.T) {
+	for _, method := range []string{"ws", "wsmux", "wss", "wssmux"} {
+		t.Run(method, func(t *testing.T) { testReverseServiceStartup(t, method, false) })
+		t.Run(method+"-protected", func(t *testing.T) { testReverseServiceStartup(t, method, true) })
+	}
+}
+
+func testReverseServiceStartup(t *testing.T, method string, protected bool) {
+	t.Helper()
 	oldFailover, oldLock := tunnel.FailoverDir, tunnel.LockDir
 	tunnel.FailoverDir, tunnel.LockDir = t.TempDir(), t.TempDir()
 	t.Cleanup(func() { tunnel.FailoverDir, tunnel.LockDir = oldFailover, oldLock })
@@ -56,7 +68,7 @@ func TestAtlasServiceStartup(t *testing.T) {
 		port = pathTestPort(t)
 	}
 	ir := catalog.TunnelConfig{
-		Name: "ir-atlas", Role: "iran", Method: catalog.MethodAtlas, Reverse: true,
+		Name: "ir-" + method, Role: "iran", Method: method, Reverse: true, StreamTLS: protected && method != catalog.MethodAtlas,
 		LocalIP: "127.0.0.11", RemoteIP: "127.0.0.12", Port: port, SendRealClientIP: true,
 		Ports: []string{fmt.Sprintf("%d=%d", forward, backend.Addr().(*net.TCPAddr).Port)},
 	}
@@ -82,8 +94,11 @@ func TestAtlasServiceStartup(t *testing.T) {
 	if err := tunnel.Import(dialer, &kh); err != nil {
 		t.Fatal(err)
 	}
-	atlasPreStart(t, listener.Dir, ir)
-	atlasPreStart(t, dialer.Dir, kh)
+	if !ir.Reverse || !kh.Reverse || !tunnel.IsPassivePeer(ir) || tunnel.IsPassivePeer(kh) || kh.Method != method || kh.Token != ir.Token {
+		t.Fatal("setup link changed the method, direction or token")
+	}
+	reverseL4PreStart(t, listener.Dir, ir)
+	reverseL4PreStart(t, dialer.Dir, kh)
 	if t.Failed() {
 		return
 	}
@@ -98,10 +113,16 @@ func TestAtlasServiceStartup(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if !c.StreamTLS || c.StreamPin == "" || c.StreamPin != ir.StreamPin {
+		if c.Direct || c.Transport != method || c.Role != tc.Role || c.StreamTLS != protected {
+			t.Fatalf("%s: wrong transport, role or protection", tc.Role)
+		}
+		if protected && (c.StreamPin == "" || c.StreamPin != ir.StreamPin) {
 			t.Fatalf("%s: missing listener identity", tc.Role)
 		}
 		c.PeerPinPath = filepath.Join(dir, "peerpin")
+		// Keep the test pool small and wait for plain WS to replace each
+		// consumed connection before teardown.
+		c.Pool, c.Conns = 2, 1
 		ready := make(chan struct{})
 		c.OnReady = func() { close(ready) }
 		st := new(l4.Stats)
@@ -115,16 +136,25 @@ func TestAtlasServiceStartup(t *testing.T) {
 	}
 	server := start(listener.Dir, ir)
 	client := start(dialer.Dir, kh)
-	until := time.Now().Add(8 * time.Second)
-	for server.Links.Load() == 0 || client.Links.Load() == 0 {
-		if time.Now().After(until) {
-			t.Fatal("Atlas did not establish an authenticated link")
-		}
-		time.Sleep(10 * time.Millisecond)
+	wantLinks := int64(1)
+	if method == "ws" || method == "wss" {
+		wantLinks = 2
 	}
-	checkPathForward(t, backend, forward, "atlas-first")
-	// Wait for the authenticated UDP path on both ends before opening a new stream.
-	for {
+	waitForLinks := func() {
+		t.Helper()
+		until := time.Now().Add(8 * time.Second)
+		for server.Links.Load() < wantLinks || client.Links.Load() < wantLinks {
+			if time.Now().After(until) {
+				t.Fatalf("%s did not establish a link", method)
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
+	}
+	waitForLinks()
+	checkPathForward(t, backend, forward, method+"-first")
+	until := time.Now().Add(8 * time.Second)
+	// Atlas also establishes an authenticated UDP path.
+	for method == catalog.MethodAtlas {
 		in, _ := server.AtlasStatus()
 		out, _ := client.AtlasStatus()
 		if in == "udp" && out == "udp" {
@@ -135,8 +165,6 @@ func TestAtlasServiceStartup(t *testing.T) {
 		}
 		time.Sleep(10 * time.Millisecond)
 	}
-	checkPathForward(t, backend, forward, "atlas-second")
-	if server.Links.Load() == 0 || client.Links.Load() == 0 {
-		t.Fatal("Atlas disconnected after forwarding")
-	}
+	checkPathForward(t, backend, forward, method+"-second")
+	waitForLinks()
 }

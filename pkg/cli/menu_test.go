@@ -90,14 +90,30 @@ func TestChooseMethodForIPv6(t *testing.T) {
 	}
 }
 
-func TestChooseAtlasInBothAddressFamilies(t *testing.T) {
+func TestConnectionTestReverseSelection(t *testing.T) {
+	originalReader := reader
+	t.Cleanup(func() { reader = originalReader })
+	reader = bufio.NewReader(strings.NewReader("ws,wsmux,wss,wssmux,atlas,quicgram\n\n"))
+	got, ok := selectTestMethods()
+	if !ok || strings.Join(got, ",") != "ws,wsmux,wss,wssmux,quic-datagram,atlas" {
+		t.Fatalf("unexpected selection %v (ok=%t)", got, ok)
+	}
+}
+
+func TestChooseReverseLayer4InBothAddressFamilies(t *testing.T) {
 	originalReader := reader
 	t.Cleanup(func() { reader = originalReader })
 	for _, ipv6 := range []bool{false, true} {
-		reader = bufio.NewReader(strings.NewReader("1\n1\n5\n"))
-		method, reverse, ok := chooseMethod(ipv6)
-		if !ok || !reverse || method.Name != catalog.MethodAtlas {
-			t.Fatalf("chooseMethod(IPv6=%t) = %q, Reverse=%t, selected=%t", ipv6, method.Name, reverse, ok)
+		for _, tc := range []struct{ choice, method string }{
+			{"2\n1", "ws"}, {"2\n2", "wsmux"},
+			{"3\n1", "wss"}, {"3\n2", "wssmux"},
+			{"6", catalog.MethodAtlas},
+		} {
+			reader = bufio.NewReader(strings.NewReader("1\n1\n" + tc.choice + "\n"))
+			method, reverse, ok := chooseMethod(ipv6)
+			if !ok || !reverse || method.Name != tc.method {
+				t.Errorf("chooseMethod(IPv6=%t) = %q, Reverse=%t, selected=%t, want %s", ipv6, method.Name, reverse, ok, tc.method)
+			}
 		}
 	}
 }
