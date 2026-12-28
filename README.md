@@ -16,16 +16,31 @@
 
 Forward ports from a server in Iran to one or more servers abroad (Kharej). Trusted across **108,316 downloads** — this guide describes the **v2.2.1 source revision** in this tree.
 
-### Highlights
+## Project sponsor
 
-- **108,316+ Downloads**: Production-hardened across diverse Iran–Kharej network paths and low-resource VPS deployments.
-- **New `Fake TCP` (`faketcp`) Protocol**: Reverse Layer 4 transport carrying encrypted TCP and UDP streams inside 20-byte TCP-like framed UDP packets with 3-way handshake, AEAD encryption, keepalive, replay protection, optional RST guard, and zero raw-socket requirement.
-- **Full Persian (RTL) Web Panel & Lightweight UI**: Persistent EN (LTR) / فارسی (RTL) switcher, lightweight Total Traffic dashboard with proportional download/upload split, refined dual theme (dark charcoal & milky light), and responsive mobile layout with zero horizontal overflow.
-- **Upgraded End-to-End Connection Test (Zero False Positives)**: Genuine end-to-end transport and protocol handshake plus bidirectional payload round-trip verification with stage-by-stage diagnostics (`control`, `dial`, `tls`, `handshake`, `auth`, `roundtrip`, `timeout`, `mismatch`, `ok`) across all protocols (`atlas`, `helios`, `faketcp`, `ws`, `wsmux`, `wss`, `wssmux`, `quic-datagram`, gaming).
-- **Reliability, Low-RAM & Bug Fixes**:
-  - Eliminated goroutine, HTTP transport, buffer pool, and map memory leaks with low-RAM hardening (`GOGC=80` and tuned `GOMEMLIMIT` for 512 MB–1 GB VPS servers).
-  - Fixed single-press `9` exit in the CLI right after a fresh installation.
-  - Added live auto-updating Telegram Bot `/start` status messages and strict server-side 30-minute expiration for passwordless panel login links.
+<table align="center">
+  <tr>
+    <td align="center" width="320">
+      <a href="https://t.me/WebdadeBot?start=cb_cia">
+        <img src="assets/webdade-promo.gif" alt="Webdade — Iran &amp; Kharej Cloud Servers on Telegram" width="300">
+      </a>
+      <br>
+      <a href="assets/sponsor_promo.mp4">▶ Watch full HD promo video</a>
+    </td>
+    <td>
+      <h3><a href="https://t.me/WebdadeBot?start=cb_cia">Webdade</a> — Official Sponsor</h3>
+      <p><b>Both ends of your tunnel in one Telegram bot</b> — Iran 🇮🇷 and abroad 🇳🇱 🇩🇪 🇺🇸, no website or signup required:</p>
+      <ul>
+        <li><b>Deliver first, pay later</b> — spin up your tunnel and keep it if you like it</li>
+        <li><b>Hourly billing</b> — affordable tunnel testing</li>
+        <li><b>Instant IP swap</b> right inside the bot if filtered</li>
+        <li><b>20× traffic</b> on monthly Germany &amp; Netherlands plans</li>
+        <li>Full control in Telegram: start, stop, restart, reinstall, backup &amp; snapshots</li>
+      </ul>
+      <a href="https://t.me/WebdadeBot?start=cb_cia"><img src="https://img.shields.io/badge/Start%20@WebdadeBot-26A5E4?style=for-the-badge&amp;logo=telegram&amp;logoColor=white" alt="Start @WebdadeBot"></a>
+    </td>
+  </tr>
+</table>
 
 1. [Install](#install)
 2. [Choose a method](#choose-a-method)
@@ -33,11 +48,8 @@ Forward ports from a server in Iran to one or more servers abroad (Kharej). Trus
 4. [Forward the client IP](#forward-the-client-ip)
 5. [Open the web panel](#open-the-web-panel)
 6. [Install offline](#install-offline)
-7. [License and changes](#license-and-changes)
-
-## Project sponsor
-
-[Webdade](https://t.me/WebdadeBot?start=cb_cia) sponsors C-Tunnel.
+7. [What's new in v2.2.1](#whats-new-in-v221)
+8. [License and changes](#license-and-changes)
 
 ## Install
 
@@ -129,6 +141,17 @@ sudo bash ctunnel-offline/install.sh
 ```
 
 The bundled installer verifies checksums locally. If `unzip` is unavailable, use the corresponding `.tar.gz` from the release.
+
+## What's new in v2.2.1
+
+- **108,316+ Downloads**: Production-hardened across diverse Iran–Kharej network paths and low-resource VPS deployments.
+- **New `Fake TCP` (`faketcp`) Protocol**: Reverse Layer 4 transport carrying encrypted TCP and UDP streams inside 20-byte TCP-like framed UDP packets with 3-way handshake, AEAD encryption, keepalive, replay protection, optional RST guard, and zero raw-socket requirement.
+- **Full Persian (RTL) Web Panel & Lightweight UI**: Persistent EN (LTR) / فارسی (RTL) switcher, lightweight Total Traffic dashboard with proportional download/upload split, refined dual theme (dark charcoal & milky light), and responsive mobile layout with zero horizontal overflow.
+- **Upgraded End-to-End Connection Test (Zero False Positives)**: Genuine end-to-end transport and protocol handshake plus bidirectional payload round-trip verification with stage-by-stage diagnostics (`control`, `dial`, `tls`, `handshake`, `auth`, `roundtrip`, `timeout`, `mismatch`, `ok`) across all protocols (`atlas`, `helios`, `faketcp`, `ws`, `wsmux`, `wss`, `wssmux`, `quic-datagram`, gaming).
+- **Reliability, Low-RAM & Bug Fixes**:
+  - Eliminated goroutine, HTTP transport, buffer pool, and map memory leaks with low-RAM hardening (`GOGC=80` and tuned `GOMEMLIMIT` for 512 MB–1 GB VPS servers).
+  - Fixed single-press `9` exit in the CLI right after a fresh installation.
+  - Added live auto-updating Telegram Bot `/start` status messages and strict server-side 30-minute expiration for passwordless panel login links.
 
 ## License and changes
 
