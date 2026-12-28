@@ -94,10 +94,16 @@ func (st *Stream) wait(wake <-chan struct{}, deadline time.Time, timer **time.Ti
 
 func (st *Stream) receive(f frame) {
 	if f.off < st.read || (f.off == st.read && st.currentTCP != nil) || st.in[f.off] != nil {
+		if f.charge != nil {
+			f.charge.recycle()
+		}
 		return
 	}
 	n := uint64(len(f.body))
 	if f.off-st.read > window-n || len(st.in) >= maxFrames || st.rxUsed+len(f.body) > window || st.s.rxUsed+len(f.body) > tcpLimit || (st.fin && f.off+n > st.end) {
+		if f.charge != nil {
+			f.charge.recycle()
+		}
 		st.s.failLocked(errProtocol)
 		return
 	}
@@ -357,6 +363,14 @@ func (st *Stream) Close() error {
 		st.releasePending()
 		st.releaseCredit()
 		st.clearDatagrams()
+		for _, r := range st.in {
+			if r != nil {
+				r.recycle()
+			}
+		}
+		if st.currentTCP != nil {
+			st.currentTCP.recycle()
+		}
 		s.rxUsed -= st.rxUsed
 		st.in = nil
 		st.currentTCP = nil

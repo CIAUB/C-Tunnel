@@ -169,11 +169,13 @@ type Responder struct {
 	seenEcho   map[[2]int]bool
 	pingRTT    map[int][]float64
 	pingSeen   map[[2]int]bool
+	pingBodies map[[2]int][]byte
 	chunks     map[uint32][][]byte // report id → chunks received so far
 	updates    chan []Result
 	busy       chan struct{}
 	onUpdate   Progress
 	onReport   func(Report)
+	onReset    func()
 }
 
 // SetCallbacks registers live progress and final report callbacks for the Iran-side UI.
@@ -184,8 +186,17 @@ func (r *Responder) SetCallbacks(onUpdate Progress, onReport func(Report)) {
 	r.onReport = onReport
 }
 
+// SetResetCallback registers a hook invoked whenever a new test run starts via ctlPing,
+// so the web panel clears stale results from an earlier run.
+func (r *Responder) SetResetCallback(onReset func()) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.onReset = onReset
+}
+
 func (r *Responder) resetRowsLocked() {
 	r.seenEcho, r.pingSeen, r.pingRTT = map[[2]int]bool{}, map[[2]int]bool{}, map[int][]float64{}
+	r.pingBodies = map[[2]int][]byte{}
 	allRows, allDir, allRev := newRows(r.ps, r.usable)
 	if r.only == nil {
 		r.rows, r.probeRow, r.revRow = allRows, allDir, allRev
@@ -452,14 +463,22 @@ func (r *Responder) serve(c net.PacketConn) {
 			}
 			r.mu.Unlock()
 		case kindPong: // answer to a probe iran started: the DIRECT direction
+			if n < trailerLen+bodyLen {
+				continue
+			}
 			t := pkt[n-trailerLen:]
 			seq := int(binary.BigEndian.Uint16(t[2:4]))
 			rtt := float64(time.Now().UnixNano()-int64(binary.BigEndian.Uint64(t[4:12]))) / 1e6
+			body := pkt[n-trailerLen-bodyLen : n-trailerLen]
 			r.mu.Lock()
-			if seq < Probes && r.probeRow[idx] >= 0 && rtt >= 0 && rtt <= 10000 && !r.pingSeen[[2]int{idx, seq}] {
+			want := r.pingBodies[[2]int{idx, seq}]
+			if seq < Probes && r.probeRow[idx] >= 0 && rtt >= 0 && rtt <= 10000 && !r.pingSeen[[2]int{idx, seq}] && len(want) == bodyLen && bytes.Equal(body, want) {
 				r.pingSeen[[2]int{idx, seq}] = true
+				delete(r.pingBodies, [2]int{idx, seq})
 				r.pingRTT[idx] = append(r.pingRTT[idx], rtt)
-				r.rows[r.probeRow[idx]].Received = len(r.pingRTT[idx])
+				row := &r.rows[r.probeRow[idx]]
+				row.Received = len(r.pingRTT[idx])
+				row.BytesVerified += bodyLen
 				r.notifyLocked()
 			}
 			r.mu.Unlock()
@@ -501,6 +520,14 @@ func (r *Responder) control(pkt []byte, from *net.UDPAddr) {
 		}
 	}
 	switch cmd {
+	case ctlL4Diag:
+		data := r.controlL4Diag()
+		reply := make([]byte, 0, len(ctlMagic)+8+len(data)+tokenLen)
+		reply = append(reply, pkt[:o+8]...)
+		reply = append(reply, data...)
+		reply = append(reply, r.token...)
+		_, _ = r.udp.WriteTo(reply, from)
+		return
 	case ctlL4Start, ctlStealthWS, ctlCarrierDirect, ctlL4Measure, ctlL4Read, ctlL4ReadV2, ctlL4Stop:
 		v := r.controlL4(cmd, binary.BigEndian.Uint16(pkt[o+2:o+4]), nonce, body, from.IP.String())
 		reply := make([]byte, 0, len(ctlMagic)+16+tokenLen)
@@ -515,12 +542,17 @@ func (r *Responder) control(pkt []byte, from *net.UDPAddr) {
 		r.mu.Lock()
 		fresh := !r.nonces[nonce]
 		r.nonces[nonce] = true
+		var resetCB func()
 		if fresh {
 			r.only = parseOnlyPayload(body)
 			r.resetRowsLocked() // a new test begins
+			resetCB = r.onReset
 			r.notifyLocked()
 		}
 		r.mu.Unlock()
+		if resetCB != nil {
+			resetCB()
+		}
 		ack(independentProbes)
 		if fresh {
 			select {
@@ -666,7 +698,13 @@ func (r *Responder) ping(host net.IP, port int) {
 		for _, i := range active {
 			p := r.ps[i]
 			_, _ = rand.Read(body)
+			sentCopy := append([]byte(nil), body...)
 			pkt := buildProbe(p, kindPing, uint16(seq), body, r.token)
+			r.mu.Lock()
+			if r.pingBodies != nil {
+				r.pingBodies[[2]int{i, seq}] = sentCopy
+			}
+			r.mu.Unlock()
 			if p.proto == 0 {
 				_, _ = r.udp.WriteTo(pkt, &net.UDPAddr{IP: host, Port: port})
 			} else {
@@ -781,6 +819,10 @@ type Result struct {
 	DownPeakMbps   float64 `json:"down_peak_mbps,omitempty"` // best whole-second download peak
 	UploadStatus   string  `json:"upload_status,omitempty"`
 	DownloadStatus string  `json:"download_status,omitempty"`
+	Stage          string  `json:"stage,omitempty"`          // ok, control, dial, tls, handshake, auth, roundtrip, timeout, mismatch
+	Reason         string  `json:"reason,omitempty"`         // actionable human-readable failure reason
+	BytesVerified  int64   `json:"bytes_verified,omitempty"` // exact random payload bytes verified byte-for-byte
+	Connected      bool    `json:"connected,omitempty"`      // true only after real handshake + verified bidirectional round-trip
 	Skipped        string  `json:"skipped,omitempty"`
 	Error          string  `json:"error,omitempty"`
 	Phase          string  `json:"phase,omitempty"` // "", "wait", "echo", "download", "upload", "speed" while the test runs
@@ -835,6 +877,22 @@ func validResult(r Result) bool {
 		switch status {
 		case "", directionOK, directionFailed, directionNotMeasured:
 		default:
+			return false
+		}
+	}
+	switch r.Stage {
+	case "", "ok", "control", "dial", "tls", "handshake", "auth", "roundtrip", "timeout", "mismatch":
+	default:
+		return false
+	}
+	if r.BytesVerified < 0 || r.BytesVerified > 1<<32 {
+		return false
+	}
+	if len(r.Reason) > 240 {
+		return false
+	}
+	for _, c := range r.Reason {
+		if c < 32 || c > 126 {
 			return false
 		}
 	}
@@ -958,6 +1016,8 @@ func (r Result) Status() string {
 		return "testing"
 	case r.Received == 0:
 		return "blocked"
+	case r.Stage != "" && r.Stage != "ok":
+		return "unstable"
 	case r.Error != "" || r.Received < r.Sent || !r.throughputPassed():
 		return "unstable"
 	default:
@@ -1055,17 +1115,20 @@ func probes() []probe {
 
 // session holds the sockets of one test run on the kharej side.
 type session struct {
-	fallback net.Conn
-	host     net.IP
-	token    []byte
-	udp      *net.UDPConn
-	udpDst   *net.UDPAddr
-	raw      map[int]net.PacketConn
-	ping     *net.UDPConn // where iran's DIRECT probes arrive
-	ps       []probe
-	mu       sync.Mutex
-	handler  func(kind byte, idx int, seq uint16, sentNs int64, size int)
-	ctl      chan []byte
+	fallback     net.Conn
+	host         net.IP
+	token        []byte
+	udp          *net.UDPConn
+	udpDst       *net.UDPAddr
+	raw          map[int]net.PacketConn
+	ping         *net.UDPConn // where iran's DIRECT probes arrive
+	ps           []probe
+	mu           sync.Mutex
+	handler      func(kind byte, idx int, seq uint16, sentNs int64, size int, body []byte)
+	sentEcho     map[[2]int][]byte
+	echoMismatch map[int]bool
+	ctl          chan []byte
+	ctlJSON      chan []byte
 }
 
 func (s *session) close() {
@@ -1081,7 +1144,7 @@ func (s *session) close() {
 	}
 }
 
-func (s *session) setHandler(h func(kind byte, idx int, seq uint16, sentNs int64, size int)) {
+func (s *session) setHandler(h func(kind byte, idx int, seq uint16, sentNs int64, size int, body []byte)) {
 	s.mu.Lock()
 	s.handler = h
 	s.mu.Unlock()
@@ -1109,9 +1172,17 @@ func (s *session) receive(c net.PacketConn) {
 			continue
 		}
 		if string(pkt[:min(n, len(ctlMagic))]) == ctlMagic {
-			select {
-			case s.ctl <- append([]byte(nil), pkt...):
-			default:
+			cp := append([]byte(nil), pkt...)
+			if n >= len(ctlMagic)+1 && pkt[len(ctlMagic)] == ctlL4Diag {
+				select {
+				case s.ctlJSON <- cp:
+				default:
+				}
+			} else {
+				select {
+				case s.ctl <- cp:
+				default:
+				}
 			}
 			continue
 		}
@@ -1125,10 +1196,16 @@ func (s *session) receive(c net.PacketConn) {
 			_, _ = c.WriteTo(pkt, src)
 			continue
 		}
+		var echoBody []byte
+		if t[0] == kindEcho {
+			if n-trailerLen >= bodyLen {
+				echoBody = append([]byte(nil), pkt[n-trailerLen-bodyLen:n-trailerLen]...)
+			}
+		}
 		s.mu.Lock()
 		h := s.handler
 		if h != nil {
-			h(t[0], idx, binary.BigEndian.Uint16(t[2:4]), int64(binary.BigEndian.Uint64(t[4:12])), n)
+			h(t[0], idx, binary.BigEndian.Uint16(t[2:4]), int64(binary.BigEndian.Uint64(t[4:12])), n, echoBody)
 		}
 		s.mu.Unlock()
 	}
@@ -1198,7 +1275,11 @@ func RunOnly(ctx context.Context, l Link, progress Progress, only []string) ([]R
 	if err != nil || len(token) != tokenLen {
 		return nil, errors.New("bad token in link")
 	}
-	s := &session{host: net.ParseIP(l.Host), token: token, ps: probes(), raw: map[int]net.PacketConn{}, ctl: make(chan []byte, 16)}
+	s := &session{
+		host: net.ParseIP(l.Host), token: token, ps: probes(), raw: map[int]net.PacketConn{},
+		ctl: make(chan []byte, 16), ctlJSON: make(chan []byte, 8),
+		sentEcho: map[[2]int][]byte{}, echoMismatch: map[int]bool{},
+	}
 	s.udpDst = &net.UDPAddr{IP: s.host, Port: l.UDPPort}
 	if s.udp, err = net.ListenUDP(network("udp", l.Host), nil); err != nil {
 		return nil, err
@@ -1430,8 +1511,13 @@ func RunOnly(ctx context.Context, l Link, progress Progress, only []string) ([]R
 		jit := float64(uint64(v)&(1<<28-1)) / 1000
 		set(dirRow[i], func(r *Result) {
 			r.Sent, r.Received, r.RTTms, r.JitterMs, r.Phase = Probes, got, avg, jit, ""
+			r.BytesVerified = int64(got * bodyLen)
 			if got == Probes {
 				r.Phase = "speed-queued"
+			} else if got == 0 {
+				r.Stage, r.Reason = "roundtrip", "no verified echo payload returned (port/protocol blocked or corrupted)"
+			} else {
+				r.Stage, r.Reason = "roundtrip", fmt.Sprintf("only %d/%d verified echo payloads returned", got, Probes)
 			}
 		})
 		push(dirRow[i])
@@ -1441,17 +1527,26 @@ func RunOnly(ctx context.Context, l Link, progress Progress, only []string) ([]R
 	// Phase 2, REVERSE: kharej starts the methods that have a rev+ form.
 	rtts := make([][]float64, len(s.ps))
 	seen := map[[2]int]bool{}
-	s.setHandler(func(kind byte, idx int, seq uint16, sentNs int64, _ int) {
+	s.setHandler(func(kind byte, idx int, seq uint16, sentNs int64, _ int, echoBody []byte) {
 		if kind != kindEcho || revRow[idx] < 0 || int(seq) >= Probes {
 			return
 		}
 		rowsMu.Lock()
 		defer rowsMu.Unlock()
-		if k := [2]int{idx, int(seq)}; !seen[k] {
-			seen[k] = true
-			rtts[idx] = append(rtts[idx], float64(time.Now().UnixNano()-sentNs)/1e6)
-			rows[revRow[idx]].Received = len(rtts[idx])
+		k := [2]int{idx, int(seq)}
+		if seen[k] {
+			return
 		}
+		want := s.sentEcho[k]
+		if len(want) == 0 || !bytes.Equal(echoBody, want) {
+			s.echoMismatch[idx] = true
+			return
+		}
+		delete(s.sentEcho, k)
+		seen[k] = true
+		rtts[idx] = append(rtts[idx], float64(time.Now().UnixNano()-sentNs)/1e6)
+		rows[revRow[idx]].Received = len(rtts[idx])
+		rows[revRow[idx]].BytesVerified += int64(len(want))
 	})
 	body := make([]byte, bodyLen)
 	for seq := 0; udpOpen && anyProbeWanted && seq < Probes; seq++ {
@@ -1461,6 +1556,9 @@ func RunOnly(ctx context.Context, l Link, progress Progress, only []string) ([]R
 				continue
 			}
 			_, _ = rand.Read(body)
+			rowsMu.Lock()
+			s.sentEcho[[2]int{i, seq}] = append([]byte(nil), body...)
+			rowsMu.Unlock()
 			s.send(i, uint16(seq), body)
 			set(revRow[i], func(r *Result) {
 				r.Phase, r.Sent = "echo", seq+1
@@ -1500,7 +1598,16 @@ func RunOnly(ctx context.Context, l Link, progress Progress, only []string) ([]R
 	s.setHandler(nil)
 	for i := range s.ps {
 		if udpOpen && anyProbeWanted && revRow[i] >= 0 && wanted(s.ps[i].method) {
-			set(revRow[i], func(r *Result) { finish(r, rtts[i]) })
+			set(revRow[i], func(r *Result) {
+				finish(r, rtts[i])
+				if s.echoMismatch[i] {
+					r.Stage, r.Reason = "mismatch", "echo payload came back corrupted or truncated"
+				} else if r.Received == 0 {
+					r.Stage, r.Reason = "roundtrip", "no verified echo payload returned (port/protocol blocked)"
+				} else if r.Received < Probes {
+					r.Stage, r.Reason = "roundtrip", fmt.Sprintf("only %d/%d verified echo payloads returned", r.Received, Probes)
+				}
+			})
 			push(revRow[i])
 		}
 	}
@@ -1558,6 +1665,15 @@ func RunOnly(ctx context.Context, l Link, progress Progress, only []string) ([]R
 			set(ri, func(r *Result) {
 				r.setThroughput(down, up)
 				r.UpPeakMbps, r.DownPeakMbps, r.Phase = upPeak, downPeak, ""
+				if r.Received == Probes && r.BytesVerified > 0 && r.throughputPassed() && r.Error == "" {
+					r.Stage, r.Reason, r.Connected = "ok", "", true
+				} else if r.Stage == "" {
+					r.Stage = "roundtrip"
+					if !r.throughputPassed() {
+						r.Reason = r.Error
+					}
+					r.Connected = false
+				}
 			})
 			push(ri)
 			notify()
@@ -1738,7 +1854,9 @@ func measureCarrierLive(ctx context.Context, addr, method string, onLive func(ph
 	r.Sent = Probes
 	r.Received = len(rtts)
 	r.RTTms, r.JitterMs = stats(rtts)
+	r.BytesVerified = int64(r.Received * (len(prefix) + 64))
 	if r.Received == 0 {
+		r.Stage, r.Reason = "handshake", "carrier echo handshake failed or dropped (no verified payload returned)"
 		return r
 	}
 	var lastRx, lastTx float64
@@ -1757,6 +1875,14 @@ func measureCarrierLive(ctx context.Context, addr, method string, onLive func(ph
 	r.setThroughput(down, up)
 	if err != nil {
 		r.Error = "carrier throughput failed"
+		r.Stage, r.Reason = "roundtrip", "carrier throughput verification failed: "+err.Error()
+		if len(r.Reason) > 240 {
+			r.Reason = r.Reason[:240]
+		}
+	} else if r.Received == Probes && r.BytesVerified > 0 && r.throughputPassed() {
+		r.Stage, r.Reason, r.Connected = "ok", "", true
+	} else {
+		r.Stage, r.Reason = "roundtrip", "incomplete carrier payload round-trip verification"
 	}
 	return r
 }
@@ -1827,6 +1953,38 @@ func (s *session) controlMsg(ctx context.Context, cmd byte, idx int, arg uint16,
 		}
 	}
 	return 0, false
+}
+
+// controlJSON sends a control command expecting a variable-length JSON payload reply.
+func (s *session) controlJSON(ctx context.Context, cmd byte, idx int, arg uint16, nonce [4]byte, payload []byte) ([]byte, bool) {
+	if s.fallback != nil {
+		return sendTestControlJSON(ctx, s.fallback, cmd, arg, nonce, payload)
+	}
+	msg := []byte(ctlMagic)
+	msg = append(msg, cmd, byte(idx))
+	msg = binary.BigEndian.AppendUint16(msg, arg)
+	msg = append(msg, nonce[:]...)
+	msg = append(msg, payload...)
+	msg = append(msg, s.token...)
+	for attempt := 0; attempt < 3; attempt++ {
+		_, _ = s.udp.WriteTo(msg, s.udpDst)
+		deadline := time.After(350 * time.Millisecond)
+		for {
+			select {
+			case <-ctx.Done():
+				return nil, false
+			case <-deadline:
+			case r := <-s.ctlJSON:
+				o := len(ctlMagic)
+				if len(r) >= o+8+tokenLen && r[o] == cmd && r[o+1] == byte(idx) && string(r[o+4:o+8]) == string(nonce[:]) {
+					return append([]byte(nil), r[o+8:len(r)-tokenLen]...), true
+				}
+				continue
+			}
+			break
+		}
+	}
+	return nil, false
 }
 
 // throughput streams method idx at full rate for speedDuration in each direction and
@@ -1927,7 +2085,7 @@ func (s *session) throughputLiveDir(ctx context.Context, idx int, direct bool, o
 	// iran → kharej: count verified arrivals at 200ms / 1s window during active
 	// streaming only, stopping monitor before straggler drain so needle never drops to 0.
 	var got atomic.Int64
-	s.setHandler(func(kind byte, i int, _ uint16, _ int64, size int) {
+	s.setHandler(func(kind byte, i int, _ uint16, _ int64, size int, _ []byte) {
 		if kind == kindDownload && i == idx {
 			got.Add(int64(size))
 		}

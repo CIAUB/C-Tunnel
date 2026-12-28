@@ -25,7 +25,9 @@ type preparedPanel struct {
 // The embedded document and build version are immutable for this process.
 var servedPanel = sync.OnceValue(func() preparedPanel {
 	label := html.EscapeString(strings.TrimPrefix(version.Version, "v"))
-	raw := minifyIndexHTML(bytes.Replace(indexHTML, []byte("{{PANEL_VERSION}}"), []byte(label), 1))
+	doc := bytes.Replace(indexHTML, []byte("{{PANEL_VERSION}}"), []byte(label), 1)
+	doc = bytes.Replace(doc, []byte("/*{{PANEL_I18N}}*/"), i18nJS, 1)
+	raw := minifyIndexHTML(doc)
 	sum := sha256.Sum256(raw)
 	var gzBuf bytes.Buffer
 	gw, _ := gzip.NewWriterLevel(&gzBuf, gzip.BestCompression)

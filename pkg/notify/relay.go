@@ -96,6 +96,7 @@ func SendTest(ctx context.Context, storeDir string) error {
 	}
 	host, _ := os.Hostname()
 	bot := NewBot(c.Token).Via(func() []tgrelay.Route { return RelayRoutes(storeDir) })
+	defer bot.hc.CloseIdleConnections()
 	lang := c.Lang
 	if lang != "en" {
 		lang = "fa"
@@ -103,6 +104,13 @@ func SendTest(ctx context.Context, storeDir string) error {
 	text := tr(lang, "test", esc(host)) + "\n/start"
 	n := New(storeDir, nil, nil)
 	n.reload()
+	defer func() {
+		n.mu.Lock()
+		if n.bot != nil {
+			n.bot.hc.CloseIdleConnections()
+		}
+		n.mu.Unlock()
+	}()
 	if n.premiumEmojiEligible(bot) {
 		n.ensureEmojiPack(ctx, bot)
 		text = n.upgradeHTML(text)

@@ -126,20 +126,38 @@ func TestConfigMultiAdminManagement(t *testing.T) {
 		t.Fatalf("ResolvePanelURL https = (%q, %v)", u, isHTTPS)
 	}
 
-	// Signed HTTP direct-login token verification (valid, expired, wrong admin, tampered).
+	// Signed HTTP direct-login token verification (valid, boundary, expired, clamped TTL, wrong admin, tampered).
 	now := time.Unix(1760000000, 0)
 	ptok := SignPanelLoginToken(cfg.Token, 2002, now, DefaultPanelTokenTTL)
-	if uid, err := VerifyPanelLoginToken(ptok, cfg.Token, []int64{2002}, now.Add(5*time.Minute)); err != nil || uid != 2002 {
-		t.Fatalf("valid panel token failed: uid=%d err=%v", uid, err)
+	if uid, exp, err := VerifyPanelLoginTokenDetails(ptok, cfg.Token, []int64{2002}, now); err != nil || uid != 2002 || !exp.Equal(now.Add(DefaultPanelTokenTTL)) {
+		t.Fatalf("valid panel token at t+0 failed: uid=%d exp=%v err=%v", uid, exp, err)
 	}
-	if _, err := VerifyPanelLoginToken(ptok, cfg.Token, []int64{2002}, now.Add(2*time.Hour)); !errors.Is(err, ErrExpiredInitData) {
-		t.Fatalf("expired panel token accepted: %v", err)
+	if uid, err := VerifyPanelLoginToken(ptok, cfg.Token, []int64{2002}, now.Add(29*time.Minute+50*time.Second)); err != nil || uid != 2002 {
+		t.Fatalf("valid panel token at t+29m50s failed: uid=%d err=%v", uid, err)
+	}
+	if _, err := VerifyPanelLoginToken(ptok, cfg.Token, []int64{2002}, now.Add(30*time.Minute)); !errors.Is(err, ErrExpiredInitData) {
+		t.Fatalf("panel token accepted at exact 30m boundary: %v", err)
+	}
+	if _, err := VerifyPanelLoginToken(ptok, cfg.Token, []int64{2002}, now.Add(30*time.Minute+time.Second)); !errors.Is(err, ErrExpiredInitData) {
+		t.Fatalf("expired panel token accepted at t+30m01s: %v", err)
+	}
+	if _, err := VerifyPanelLoginToken(ptok, cfg.Token, []int64{2002}, now.Add(31*time.Minute)); !errors.Is(err, ErrExpiredInitData) {
+		t.Fatalf("expired panel token accepted at t+31m: %v", err)
+	}
+	// Passing a longer TTL (>30m) must be clamped to 30m.
+	clamped := SignPanelLoginToken(cfg.Token, 2002, now, 2*time.Hour)
+	if _, err := VerifyPanelLoginToken(clamped, cfg.Token, []int64{2002}, now.Add(30*time.Minute+time.Second)); !errors.Is(err, ErrExpiredInitData) {
+		t.Fatalf("oversized TTL was not clamped to 30m: %v", err)
 	}
 	if _, err := VerifyPanelLoginToken(ptok, cfg.Token, []int64{9999}, now.Add(time.Minute)); !errors.Is(err, ErrNotAdmin) {
 		t.Fatalf("removed admin panel token accepted: %v", err)
 	}
 	if _, err := VerifyPanelLoginToken(ptok+"0", cfg.Token, []int64{2002}, now.Add(time.Minute)); !errors.Is(err, ErrInvalidInitData) {
 		t.Fatalf("tampered panel token accepted: %v", err)
+	}
+	// Legacy 3-part tokens without iat must be rejected.
+	if _, err := VerifyPanelLoginToken("2002.1760001800."+strings.Repeat("a", 64), cfg.Token, []int64{2002}, now); !errors.Is(err, ErrInvalidInitData) {
+		t.Fatalf("legacy 3-part token accepted: %v", err)
 	}
 }
 

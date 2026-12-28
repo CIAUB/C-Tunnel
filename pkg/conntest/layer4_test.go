@@ -52,7 +52,7 @@ func TestLayer4RowsCarryRealTunnels(t *testing.T) {
 	defer s.udp.Close()
 	go s.receive(s.udp)
 
-	transports := []string{"tcp", "tcpmux", "ws", "wsmux", "wss", "wssmux", "udp"}
+	transports := []string{"tcp", "tcpmux", "ws", "wsmux", "wss", "wssmux", "udp", "faketcp"}
 	for _, tr := range transports {
 		row := s.measureL4(ctx, l, tr)
 		if row.Received < Probes-1 || row.DownMbps <= 0 || row.UpMbps <= 0 || row.Error != "" {

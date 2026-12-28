@@ -95,6 +95,7 @@ func (n *Notifier) Handle(ctx context.Context, bot *Bot, u Update) {
 			actor = chatID
 		}
 		targetChat := strconv.FormatInt(chatID, 10)
+		cancelPendingStart(n, targetChat)
 
 		// Special async/interactive callbacks that require ctx or bot.
 		switch {
@@ -226,6 +227,15 @@ func (n *Notifier) Handle(ctx context.Context, bot *Bot, u Update) {
 			_ = n.botEditView(ctx, bot, targetChat, c.Message.MessageID, v)
 			_ = bot.Answer(ctx, c.ID, "")
 			return
+		case c.Data == "m:" || c.Data == "home:":
+			v, probe := n.startViewWithPending(ctx, fromID)
+			if v.Text != "" || v.RichHTML != "" {
+				if err := n.botEditView(ctx, bot, targetChat, c.Message.MessageID, v); err == nil && probe != nil {
+					n.scheduleStartEdit(ctx, bot, targetChat, c.Message.MessageID, fromID, probe)
+				}
+			}
+			_ = bot.Answer(ctx, c.ID, "")
+			return
 		}
 
 		v, toast := n.press(c.Data, fromID)
@@ -260,6 +270,7 @@ func (n *Notifier) Handle(ctx context.Context, bot *Bot, u Update) {
 		}
 		return
 	}
+	cancelPendingStart(n, chat)
 	if cmd == "/start" && strings.ToLower(strings.TrimSpace(cfg.PremiumEmoji)) != "off" {
 		if (m.From != nil && m.From.IsPremium) || strings.EqualFold(strings.TrimSpace(cfg.PremiumEmoji), "on") {
 			bot.ResetCustomEmojiBlocked()
@@ -361,47 +372,191 @@ func (n *Notifier) Handle(ctx context.Context, bot *Bot, u Update) {
 	}
 }
 
+var (
+	startFastTimeout  = 1500 * time.Millisecond
+	startAsyncTimeout = 12 * time.Second
+)
+
+type startProbeState struct {
+	done    chan struct{}
+	results []tunnelHealth
+}
+
+type startPendingKey struct {
+	n    *Notifier
+	chat string
+}
+
+type startPendingEntry struct {
+	gen    uint64
+	cancel context.CancelFunc
+}
+
+var startCoord = struct {
+	mu      sync.Mutex
+	probes  map[*Notifier]*startProbeState
+	pending map[startPendingKey]startPendingEntry
+	nextGen uint64
+}{
+	probes:  make(map[*Notifier]*startProbeState),
+	pending: make(map[startPendingKey]startPendingEntry),
+}
+
+func cancelPendingStart(n *Notifier, chat string) {
+	key := startPendingKey{n: n, chat: chat}
+	startCoord.mu.Lock()
+	entry, ok := startCoord.pending[key]
+	if ok {
+		delete(startCoord.pending, key)
+	}
+	startCoord.mu.Unlock()
+	if ok && entry.cancel != nil {
+		entry.cancel()
+	}
+}
+
+func startPendingCount(n *Notifier) int {
+	startCoord.mu.Lock()
+	defer startCoord.mu.Unlock()
+	count := 0
+	for k := range startCoord.pending {
+		if k.n == n {
+			count++
+		}
+	}
+	return count
+}
+
+func (n *Notifier) checkingView(lang string) View {
+	text := "Checking tunnel status. Updating automatically..."
+	if lang == "fa" {
+		text = "وضعیت تونل‌ها در حال بررسی است. پیام به‌صورت خودکار به‌روزرسانی می‌شود..."
+	}
+	return View{Text: text, Rows: [][]Button{{n.btn("refresh", tr(lang, "l.refresh"), "primary", "m:"), n.btn("manage", tr(lang, "l.manage"), "", "mg:")}}}
+}
+
+func (n *Notifier) startTimeoutView(lang string) View {
+	text := "Tunnel status check timed out. Tap Refresh to try again."
+	if lang == "fa" {
+		text = "بررسی وضعیت تونل‌ها زمان‌بر شد. برای دریافت آمار زنده، تازه‌سازی را بزنید."
+	}
+	return View{Text: text, Rows: [][]Button{{n.btn("refresh", tr(lang, "l.refresh"), "primary", "m:"), n.btn("manage", tr(lang, "l.manage"), "", "mg:")}}}
+}
+
 // Do not hold the Telegram poller behind a stalled status or RTT probe.
 // Limit background probes to one menu at a time even under repeated /start.
-func (n *Notifier) startView(ctx context.Context, actor int64) View {
+func (n *Notifier) startViewWithPending(ctx context.Context, actor int64) (View, *startProbeState) {
 	n.mu.Lock()
 	busy := n.startBusy
 	n.startBusy = true
 	n.mu.Unlock()
 	if !busy {
-		ready := make(chan View, 1)
+		probe := &startProbeState{done: make(chan struct{})}
+		startCoord.mu.Lock()
+		startCoord.probes[n] = probe
+		startCoord.mu.Unlock()
 		go func() {
-			v := n.mainView(actor)
+			_, st, _ := n.current()
+			results := n.probeAllHealth(sorted(st.Tunnels))
+			startCoord.mu.Lock()
+			probe.results = results
+			if startCoord.probes[n] == probe {
+				delete(startCoord.probes, n)
+			}
+			startCoord.mu.Unlock()
 			n.mu.Lock()
 			n.startBusy = false
 			n.mu.Unlock()
-			ready <- v
+			close(probe.done)
 		}()
+		timer := time.NewTimer(startFastTimeout)
+		defer timer.Stop()
 		select {
-		case v := <-ready:
-			return v
+		case <-probe.done:
+			return n.renderMainView(actor, probe.results), nil
 		case <-ctx.Done():
-			return View{}
-		case <-time.After(1500 * time.Millisecond):
+			return View{}, nil
+		case <-timer.C:
+			return n.checkingView(n.lang()), probe
 		}
 	}
-	lang := n.lang()
-	text := "Checking tunnel status. Refresh for live measurements."
-	if lang == "fa" {
-		text = "وضعیت تونل‌ها در حال بررسی است. برای دریافت آمار زنده، تازه‌سازی را بزنید."
+	startCoord.mu.Lock()
+	probe := startCoord.probes[n]
+	startCoord.mu.Unlock()
+	return n.checkingView(n.lang()), probe
+}
+
+func (n *Notifier) startView(ctx context.Context, actor int64) View {
+	v, _ := n.startViewWithPending(ctx, actor)
+	return v
+}
+
+func (n *Notifier) scheduleStartEdit(ctx context.Context, bot *Bot, chat string, msgID int, actor int64, probe *startProbeState) {
+	if bot == nil || msgID <= 0 || probe == nil || ctx.Err() != nil {
+		return
 	}
-	return View{Text: text, Rows: [][]Button{{n.btn("refresh", tr(lang, "l.refresh"), "primary", "m:"), n.btn("manage", tr(lang, "l.manage"), "", "mg:")}}}
+	waitCtx, waitCancel := context.WithTimeout(ctx, startAsyncTimeout)
+	key := startPendingKey{n: n, chat: chat}
+
+	startCoord.mu.Lock()
+	prev, hadPrev := startCoord.pending[key]
+	startCoord.nextGen++
+	gen := startCoord.nextGen
+	startCoord.pending[key] = startPendingEntry{gen: gen, cancel: waitCancel}
+	startCoord.mu.Unlock()
+	if hadPrev && prev.cancel != nil {
+		prev.cancel()
+	}
+
+	go func() {
+		defer func() {
+			waitCancel()
+			startCoord.mu.Lock()
+			if cur, ok := startCoord.pending[key]; ok && cur.gen == gen {
+				delete(startCoord.pending, key)
+			}
+			startCoord.mu.Unlock()
+		}()
+
+		select {
+		case <-probe.done:
+			if waitCtx.Err() != nil {
+				return
+			}
+			live := n.renderMainView(actor, probe.results)
+			editCtx, cancelEdit := context.WithTimeout(waitCtx, 10*time.Second)
+			_ = n.botEditView(editCtx, bot, chat, msgID, live)
+			cancelEdit()
+		case <-waitCtx.Done():
+			if ctx.Err() != nil {
+				return
+			}
+			startCoord.mu.Lock()
+			cur, stillCurrent := startCoord.pending[key]
+			isCurrent := stillCurrent && cur.gen == gen
+			startCoord.mu.Unlock()
+			if !isCurrent {
+				return
+			}
+			editCtx, cancelEdit := context.WithTimeout(ctx, 10*time.Second)
+			_ = n.botEditView(editCtx, bot, chat, msgID, n.startTimeoutView(n.lang()))
+			cancelEdit()
+		}
+	}()
 }
 
 // Retry only the menu delivery. Replaying a whole update can repeat an
 // administrative action. A lost acknowledgement can duplicate a menu.
 func (n *Notifier) replyMenu(ctx context.Context, bot *Bot, chat string, actor int64) {
-	v := n.startView(ctx, actor)
+	v, probe := n.startViewWithPending(ctx, actor)
 	for attempt := 0; attempt < 3 && ctx.Err() == nil; attempt++ {
 		sendCtx, cancel := context.WithTimeout(ctx, 12*time.Second)
-		_, err := n.botSendView(sendCtx, bot, chat, v)
+		msgID, err := n.botSendView(sendCtx, bot, chat, v)
 		cancel()
 		if err == nil {
+			if probe != nil {
+				n.scheduleStartEdit(ctx, bot, chat, msgID, actor, probe)
+			}
 			return
 		}
 		n.setButtons(err.Error())
@@ -994,10 +1149,14 @@ func healthLabels(lang string, h tunnelHealth) (statShort, statRich, pingStr, ne
 // network health tests — no clutter, no server volume/admins (those live in
 // Traffic Report), and all management options nested under Manage.
 func (n *Notifier) mainView(actorID int64) View {
+	_, st, _ := n.current()
+	results := n.probeAllHealth(sorted(st.Tunnels))
+	return n.renderMainView(actorID, results)
+}
+
+func (n *Notifier) renderMainView(actorID int64, results []tunnelHealth) View {
 	lang := n.lang()
 	cfg, st, _ := n.current()
-	tcs := sorted(st.Tunnels)
-	results := n.probeAllHealth(tcs)
 
 	up, activeTotal := 0, 0
 	awaitingPeer := false

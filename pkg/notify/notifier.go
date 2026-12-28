@@ -145,6 +145,13 @@ func (n *Notifier) Run(ctx context.Context) {
 	go n.runAutoBackup(ctx)
 	t := time.NewTicker(tick)
 	defer t.Stop()
+	defer func() {
+		n.mu.Lock()
+		if n.bot != nil {
+			n.bot.hc.CloseIdleConnections()
+		}
+		n.mu.Unlock()
+	}()
 	for {
 		n.Step()
 		select {
@@ -155,8 +162,34 @@ func (n *Notifier) Run(ctx context.Context) {
 	}
 }
 
+func (n *Notifier) prunePrompts(now time.Time) {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	for k, p := range n.restoreWait {
+		if !now.Before(p.expires) {
+			delete(n.restoreWait, k)
+		}
+	}
+	for k, p := range n.quotaWait {
+		if !now.Before(p.expires) {
+			delete(n.quotaWait, k)
+		}
+	}
+	for k, p := range n.adminWait {
+		if !now.Before(p.expires) {
+			delete(n.adminWait, k)
+		}
+	}
+	for k, p := range n.packWait {
+		if !now.Before(p.expires) {
+			delete(n.packWait, k)
+		}
+	}
+}
+
 // Step reloads the settings and does one round of checks.
 func (n *Notifier) Step() {
+	n.prunePrompts(n.Now())
 	n.reload()
 	cfg, st, _ := n.current()
 	if !cfg.Configured() {

@@ -70,6 +70,7 @@ type Server struct {
 	versionChecked time.Time
 	sampling       atomic.Bool // the background sampler feeds the charts
 	bench          benchState  // the last tunnel benchmark
+	tgSessions     tgSessionStore
 }
 
 func NewServer(storeDir, listenAddr string) *Server {
@@ -121,6 +122,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/hostips", s.auth(s.handleHostIPs))
 	mux.HandleFunc("GET /api/mtu", s.auth(s.handleMTU))
 	mux.HandleFunc("POST /api/linktest", s.auth(s.handleLinkTest))
+	mux.HandleFunc("POST /api/linktest/verify", s.auth(s.handleLinkTestVerify))
 	mux.HandleFunc("POST /api/linktest/server/start", s.auth(s.handleTestServerStart))
 	mux.HandleFunc("GET /api/linktest/server", s.auth(s.handleTestServerStatus))
 	mux.HandleFunc("POST /api/linktest/server/stop", s.auth(s.handleTestServerStop))
@@ -167,6 +169,12 @@ func (s *Server) Handler() http.Handler {
 		}
 		if !strings.HasPrefix(r.URL.Path, c.BasePath+"/") {
 			http.NotFound(w, r)
+			return
+		}
+		if r.Method == http.MethodGet && r.URL.Path == c.BasePath+"/tg-login" {
+			if s.handleTelegramTokenQuery(w, r) {
+				s.serveIndex(w, r)
+			}
 			return
 		}
 		if r.Method != http.MethodGet && r.Method != http.MethodHead {
@@ -339,12 +347,16 @@ func (s *Server) newSession(code string) string {
 	return expiry + "." + s.sign(code+"|"+expiry)
 }
 func (s *Server) validSession(value, code string) bool {
+	nowTime := s.tgSessions.now()
+	if strings.HasPrefix(value, tgSessionPrefix) {
+		return s.validTelegramSession(value, code, nowTime)
+	}
 	expiry, signature, ok := strings.Cut(value, ".")
 	if !ok {
 		return false
 	}
 	n, err := strconv.ParseInt(expiry, 10, 64)
-	now := time.Now().Unix()
+	now := nowTime.Unix()
 	maxSec := int64(s.config().sessionDuration().Seconds())
 	if err != nil || n <= now || n > now+maxSec {
 		return false
@@ -377,6 +389,13 @@ func (s *Server) auth(next http.HandlerFunc) http.HandlerFunc {
 }
 
 func (s *Server) handleIndex(w http.ResponseWriter, r *http.Request) {
+	if r.URL.Query().Has("tg_token") && !s.handleTelegramTokenQuery(w, r) {
+		return
+	}
+	s.serveIndex(w, r)
+}
+
+func (s *Server) serveIndex(w http.ResponseWriter, r *http.Request) {
 	p := servedPanel()
 	h := w.Header()
 	h.Set("Content-Type", "text/html; charset=utf-8")
@@ -488,23 +507,28 @@ func (s *Server) handleTelegramAuth(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var user notify.WebAppUser
+	var linkExp time.Time
+	now := s.tgSessions.now()
 	authMode := "telegram"
 	if strings.TrimSpace(req.InitData) != "" {
-		u, err := notify.VerifyInitData(req.InitData, tgCfg.Token, tgCfg.AdminIDs(), time.Now(), notify.DefaultInitDataMaxAge)
+		u, err := notify.VerifyInitData(req.InitData, tgCfg.Token, tgCfg.AdminIDs(), now, notify.DefaultInitDataMaxAge)
 		if err != nil {
 			s.limiter.fail(ip)
+			s.clearSessionCookie(w, r, s.config())
 			writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "unauthorized Telegram Mini App session"})
 			return
 		}
 		user = u
 	} else {
-		uid, err := notify.VerifyPanelLoginToken(req.Token, tgCfg.Token, tgCfg.AdminIDs(), time.Now())
+		uid, exp, err := notify.VerifyPanelLoginTokenDetails(req.Token, tgCfg.Token, tgCfg.AdminIDs(), now)
 		if err != nil {
 			s.limiter.fail(ip)
-			writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "expired or invalid Telegram panel login link"})
+			s.clearSessionCookie(w, r, s.config())
+			writeJSON(w, http.StatusUnauthorized, map[string]string{"error": tgExpiredLinkMessage})
 			return
 		}
 		user = notify.WebAppUser{ID: uid}
+		linkExp = exp
 		authMode = "telegram-link"
 	}
 	st, err := s.store()
@@ -514,18 +538,7 @@ func (s *Server) handleTelegramAuth(w http.ResponseWriter, r *http.Request) {
 	}
 	s.limiter.reset(ip)
 	cfg := s.config()
-	https := isHTTPS(r)
-	sameSite := http.SameSiteStrictMode
-	if https && authMode == "telegram" {
-		// Telegram Web / Desktop embeds Mini Apps in a cross-site iframe,
-		// where Secure + SameSite=None is required for session cookies.
-		// All mutating API routes remain protected by X-CSRF-Token + Origin.
-		sameSite = http.SameSiteNoneMode
-	}
-	http.SetCookie(w, &http.Cookie{
-		Name: panelCookieName(r, cfg.BasePath), Value: s.newSession(st.PanelCode), Path: cfg.BasePath + "/",
-		HttpOnly: true, Secure: https, SameSite: sameSite, MaxAge: int(cfg.sessionDuration().Seconds()),
-	})
+	s.issueTelegramSessionCookie(w, r, cfg, st.PanelCode, authMode, linkExp)
 	writeJSON(w, http.StatusOK, map[string]any{
 		"ok":         true,
 		"auth":       authMode,
@@ -538,6 +551,7 @@ func (s *Server) handleTelegramAuth(w http.ResponseWriter, r *http.Request) {
 func (s *Server) handleLogout(w http.ResponseWriter, r *http.Request) {
 	s.stopAllTests()
 	s.authGeneration.Add(1)
+	s.tgSessions.clearAll()
 	http.SetCookie(w, &http.Cookie{Name: panelCookieName(r, s.config().BasePath), Path: s.config().BasePath + "/", HttpOnly: true, Secure: isHTTPS(r), SameSite: http.SameSiteStrictMode, MaxAge: -1})
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
 }
@@ -1030,9 +1044,15 @@ func writeError(w http.ResponseWriter, status int, err error) {
 	writeJSON(w, status, map[string]string{"error": err.Error()})
 }
 
+const (
+	maxLoginEntries = 4096
+	loginPruneAt    = 256
+)
+
 type failure struct {
-	count int
-	until time.Time
+	count    int
+	until    time.Time
+	lastSeen time.Time
 }
 
 // loginLimiter blocks an IP for loginLockout after loginFailures wrong codes.
@@ -1041,11 +1061,27 @@ type loginLimiter struct {
 	fails map[string]*failure
 }
 
+func (l *loginLimiter) pruneLocked(now time.Time) {
+	for k, f := range l.fails {
+		if (!f.until.IsZero() && !now.Before(f.until)) || (f.until.IsZero() && now.Sub(f.lastSeen) >= loginLockout) {
+			delete(l.fails, k)
+		}
+	}
+}
+
 func (l *loginLimiter) blocked(ip string) time.Duration {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	if f, ok := l.fails[ip]; ok && time.Now().Before(f.until) {
-		return time.Until(f.until)
+	f, ok := l.fails[ip]
+	if !ok {
+		return 0
+	}
+	now := time.Now()
+	if now.Before(f.until) {
+		return f.until.Sub(now)
+	}
+	if f.count == 0 && !f.until.IsZero() {
+		delete(l.fails, ip)
 	}
 	return 0
 }
@@ -1053,21 +1089,32 @@ func (l *loginLimiter) blocked(ip string) time.Duration {
 func (l *loginLimiter) fail(ip string) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
+	now := time.Now()
 	f, ok := l.fails[ip]
 	if !ok {
-		if len(l.fails) >= 10000 {
-			for key := range l.fails {
-				delete(l.fails, key)
-				break
+		if len(l.fails) >= loginPruneAt {
+			l.pruneLocked(now)
+		}
+		if len(l.fails) >= maxLoginEntries {
+			var oldestKey string
+			var oldestTime time.Time
+			for key, entry := range l.fails {
+				if oldestKey == "" || entry.lastSeen.Before(oldestTime) {
+					oldestKey, oldestTime = key, entry.lastSeen
+				}
+			}
+			if oldestKey != "" {
+				delete(l.fails, oldestKey)
 			}
 		}
 		f = &failure{}
 		l.fails[ip] = f
 	}
+	f.lastSeen = now
 	f.count++
 	if f.count >= loginFailures {
 		f.count = 0
-		f.until = time.Now().Add(loginLockout)
+		f.until = now.Add(loginLockout)
 	}
 }
 

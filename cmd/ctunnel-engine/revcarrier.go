@@ -95,6 +95,13 @@ type revStream struct {
 
 var revPktPool = sync.Pool{New: func() any { b := make([]byte, maxPacket); return &b }}
 
+func putRevPkt(bp *[]byte) {
+	if bp != nil && cap(*bp) == maxPacket {
+		*bp = (*bp)[:maxPacket]
+		revPktPool.Put(bp)
+	}
+}
+
 const (
 	revSecureWSBufferSize = 17 << 10
 	revSecureWSProtocol   = "tun-stealth-ws-v1"
@@ -390,7 +397,7 @@ func (r *revCarrier) writer(st *revStream) {
 		for {
 			select {
 			case bp := <-st.q:
-				revPktPool.Put(bp)
+				putRevPkt(bp)
 			default:
 				return
 			}
@@ -425,11 +432,11 @@ func (r *revCarrier) writer(st *revStream) {
 		case bp := <-st.q:
 			p := *bp
 			ok := send(p)
-			revPktPool.Put(bp)
+			putRevPkt(bp)
 			for ok && len(st.q) > 0 && bw.Buffered() < flushAt {
 				bp = <-st.q
 				ok = send(*bp)
-				revPktPool.Put(bp)
+				putRevPkt(bp)
 			}
 			if !ok || bw.Flush() != nil {
 				r.removeConn(st)
@@ -481,7 +488,7 @@ func (r *revCarrier) deviceToStreams() error {
 		buf := (*bp)[:cap(*bp)]
 		n, err := r.dev.Read(buf)
 		if err != nil {
-			revPktPool.Put(bp)
+			putRevPkt(bp)
 			return fmt.Errorf("reverse carrier read device: %w", err)
 		}
 		pkt := buf[:n]
@@ -490,12 +497,12 @@ func (r *revCarrier) deviceToStreams() error {
 		}
 		st := r.pickConn(flowHash(pkt))
 		if st == nil {
-			revPktPool.Put(bp)
+			putRevPkt(bp)
 			continue
 		}
 		*bp = buf[:n]
 		if !st.enqueue(bp) { // closed or full: tail drop, never block the device
-			revPktPool.Put(bp)
+			putRevPkt(bp)
 		}
 	}
 }

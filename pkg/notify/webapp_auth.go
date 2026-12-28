@@ -17,10 +17,10 @@ import (
 const (
 	// DefaultInitDataMaxAge bounds how old Telegram WebApp initData may be.
 	DefaultInitDataMaxAge = 10 * time.Minute
-	// DefaultPanelTokenTTL is the lifetime of a signed HTTP direct-login link
+	// DefaultPanelTokenTTL is the strict lifetime of a signed HTTP direct-login link
 	// placed on the bot's default "Open Web Panel" button.
 	DefaultPanelTokenTTL = 30 * time.Minute
-	maxPanelTokenTTL     = 2 * time.Hour
+	maxPanelTokenTTL     = DefaultPanelTokenTTL
 	maxInitDataLen       = 8192
 	maxFutureSkewSec     = 120
 )
@@ -131,7 +131,7 @@ func panelLoginKey(botToken string) []byte {
 
 // SignPanelLoginToken mints a short-lived HMAC-SHA256 admin login token for a
 // bot-generated direct Web Panel URL (used on plain HTTP panels where Telegram
-// does not allow in-app web_app iframes). Format: "<uid>.<exp>.<64-hex-mac>".
+// does not allow in-app web_app iframes). Format: "<uid>.<iat>.<exp>.<64-hex-mac>".
 func SignPanelLoginToken(botToken string, userID int64, now time.Time, ttl time.Duration) string {
 	if botToken == "" || userID <= 0 {
 		return ""
@@ -139,51 +139,61 @@ func SignPanelLoginToken(botToken string, userID int64, now time.Time, ttl time.
 	if ttl <= 0 || ttl > maxPanelTokenTTL {
 		ttl = DefaultPanelTokenTTL
 	}
+	iat := now.Unix()
 	exp := now.Add(ttl).Unix()
-	payload := strconv.FormatInt(userID, 10) + "." + strconv.FormatInt(exp, 10)
+	payload := strconv.FormatInt(userID, 10) + "." + strconv.FormatInt(iat, 10) + "." + strconv.FormatInt(exp, 10)
 	mac := hmac.New(sha256.New, panelLoginKey(botToken))
 	mac.Write([]byte(payload))
 	return payload + "." + hex.EncodeToString(mac.Sum(nil))
 }
 
 // VerifyPanelLoginToken validates a signed bot login token, checking HMAC
-// authenticity, expiry/future bounds, and live membership in admins.
+// authenticity, issued-at/expiry bounds (max 30 minutes), and live membership in admins.
 func VerifyPanelLoginToken(token, botToken string, admins []int64, now time.Time) (int64, error) {
+	uid, _, err := VerifyPanelLoginTokenDetails(token, botToken, admins, now)
+	return uid, err
+}
+
+// VerifyPanelLoginTokenDetails validates a signed bot login token and returns
+// the authenticated admin user ID alongside the authoritative link expiry time.
+func VerifyPanelLoginTokenDetails(token, botToken string, admins []int64, now time.Time) (int64, time.Time, error) {
 	if botToken == "" || len(admins) == 0 {
-		return 0, ErrNotAdmin
+		return 0, time.Time{}, ErrNotAdmin
 	}
 	token = strings.TrimSpace(token)
-	if len(token) == 0 || len(token) > 160 {
-		return 0, ErrInvalidInitData
+	if len(token) == 0 || len(token) > 200 {
+		return 0, time.Time{}, ErrInvalidInitData
 	}
 	parts := strings.Split(token, ".")
-	if len(parts) != 3 {
-		return 0, ErrInvalidInitData
+	if len(parts) != 4 {
+		return 0, time.Time{}, ErrInvalidInitData
 	}
 	uid, err1 := strconv.ParseInt(parts[0], 10, 64)
-	exp, err2 := strconv.ParseInt(parts[1], 10, 64)
-	sig := strings.ToLower(parts[2])
-	if err1 != nil || err2 != nil || uid <= 0 || exp <= 0 || len(sig) != 64 {
-		return 0, ErrInvalidInitData
+	iat, err2 := strconv.ParseInt(parts[1], 10, 64)
+	exp, err3 := strconv.ParseInt(parts[2], 10, 64)
+	sig := strings.ToLower(parts[3])
+	if err1 != nil || err2 != nil || err3 != nil || uid <= 0 || iat <= 0 || exp <= iat || len(sig) != 64 {
+		return 0, time.Time{}, ErrInvalidInitData
 	}
 	if _, err := hex.DecodeString(sig); err != nil {
-		return 0, ErrInvalidInitData
+		return 0, time.Time{}, ErrInvalidInitData
 	}
-	nowSec := now.Unix()
-	if nowSec > exp || exp > nowSec+int64(maxPanelTokenTTL.Seconds())+maxFutureSkewSec {
-		return 0, ErrExpiredInitData
-	}
-	payload := parts[0] + "." + parts[1]
+	payload := parts[0] + "." + parts[1] + "." + parts[2]
 	mac := hmac.New(sha256.New, panelLoginKey(botToken))
 	mac.Write([]byte(payload))
 	expected := hex.EncodeToString(mac.Sum(nil))
 	if subtle.ConstantTimeCompare([]byte(sig), []byte(expected)) != 1 {
-		return 0, ErrInvalidInitData
+		return 0, time.Time{}, ErrInvalidInitData
+	}
+	maxTTLSec := int64(DefaultPanelTokenTTL.Seconds())
+	nowSec := now.Unix()
+	if exp-iat > maxTTLSec || iat > nowSec+maxFutureSkewSec || nowSec >= exp || nowSec-iat >= maxTTLSec || exp > nowSec+maxTTLSec+maxFutureSkewSec {
+		return 0, time.Time{}, ErrExpiredInitData
 	}
 	for _, id := range admins {
 		if id == uid {
-			return uid, nil
+			return uid, time.Unix(exp, 0), nil
 		}
 	}
-	return 0, ErrNotAdmin
+	return 0, time.Time{}, ErrNotAdmin
 }

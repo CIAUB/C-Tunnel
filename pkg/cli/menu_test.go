@@ -2,8 +2,10 @@ package cli
 
 import (
 	"bufio"
+	"os"
 	"strings"
 	"testing"
+	"time"
 
 	"ctunnel/pkg/catalog"
 	"ctunnel/pkg/tunnel"
@@ -172,5 +174,47 @@ func TestRestoreArchiveRejectsInvalidLegacyState(t *testing.T) {
 		if _, _, err := restoreArchive([]byte(raw)); err == nil {
 			t.Errorf("accepted an invalid backup %s", raw)
 		}
+	}
+}
+
+func TestRunInteractiveMenuFreshInstallSingleNineExits(t *testing.T) {
+	origReader := reader
+	origStoreDir := StoreDir
+	origStdout := os.Stdout
+	t.Cleanup(func() {
+		reader = origReader
+		StoreDir = origStoreDir
+		os.Stdout = origStdout
+	})
+
+	for _, tc := range []struct {
+		name  string
+		input string
+	}{
+		{"single nine newline", "9\n"},
+		{"single nine at EOF", "9"},
+		{"persian nine newline", "۹\n"},
+		{"bracketed paste nine", "\x1b[200~9\x1b[201~\n"},
+		{"immediate EOF", ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			StoreDir = t.TempDir() // clean fresh-install config directory (no state.json)
+			devNull, err := os.OpenFile(os.DevNull, os.O_WRONLY, 0)
+			if err == nil {
+				os.Stdout = devNull
+				defer devNull.Close()
+			}
+			reader = bufio.NewReader(strings.NewReader(tc.input))
+			done := make(chan struct{})
+			go func() {
+				RunInteractiveMenu()
+				close(done)
+			}()
+			select {
+			case <-done:
+			case <-time.After(2 * time.Second):
+				t.Fatalf("RunInteractiveMenu did not exit on first press for input %q", tc.input)
+			}
+		})
 	}
 }

@@ -23,7 +23,10 @@ const (
 	maxLinkTestJobs = 8
 )
 
-var runPathMTU = conntest.PathMTU
+var (
+	runPathMTU        = conntest.PathMTU
+	runVerifyEndpoint = conntest.VerifyEndpoint
+)
 
 type testResponder struct {
 	mu         sync.Mutex
@@ -40,6 +43,7 @@ type testResponder struct {
 	reportText string
 	cancel     context.CancelFunc
 	stopTCP    func()
+	done       <-chan struct{}
 	timer      *time.Timer
 }
 
@@ -85,6 +89,16 @@ func (r *testResponder) view() testServerView {
 	return v
 }
 
+func waitDone(ch <-chan struct{}, limit time.Duration) {
+	if ch == nil {
+		return
+	}
+	select {
+	case <-ch:
+	case <-time.After(limit):
+	}
+}
+
 func (s *Server) startTestResponder(host string) (*testResponder, error) {
 	token := conntest.NewToken()
 	ctx, cancel := context.WithCancel(context.Background())
@@ -93,52 +107,64 @@ func (s *Server) startTestResponder(host string) (*testResponder, error) {
 		cancel()
 		return nil, err
 	}
+	cleanup := func(stopTCP func()) {
+		cancel()
+		if stopTCP != nil {
+			stopTCP()
+		}
+		waitDone(r.Done(), 2*time.Second)
+	}
 	tcpAddr, stopTCP, err := r.StartTCP(conntest.BindAddress(host, 0))
 	if err != nil {
-		cancel()
+		cleanup(nil)
 		return nil, err
 	}
 	_, udpPortText, err := net.SplitHostPort(r.UDPAddr)
 	if err != nil {
-		cancel()
-		stopTCP()
+		cleanup(stopTCP)
 		return nil, fmt.Errorf("test UDP address: %w", err)
 	}
 	_, tcpPortText, err := net.SplitHostPort(tcpAddr)
 	if err != nil {
-		cancel()
-		stopTCP()
+		cleanup(stopTCP)
 		return nil, fmt.Errorf("test TCP address: %w", err)
 	}
 	udpPort, err := strconv.Atoi(udpPortText)
 	if err != nil {
-		cancel()
-		stopTCP()
+		cleanup(stopTCP)
 		return nil, errors.New("invalid test UDP port")
 	}
 	tcpPort, err := strconv.Atoi(tcpPortText)
 	if err != nil {
-		cancel()
-		stopTCP()
+		cleanup(stopTCP)
 		return nil, errors.New("invalid test TCP port")
 	}
 	_, _, l4Port := conntest.PortsFor(host)
 	r.SetL4Port(l4Port)
 	now := time.Now()
 	st := &testResponder{
-		link:     r.TestLink(host, tcpPort),
-		udpPort:  udpPort,
-		tcpPort:  tcpPort,
-		rawOpen:  append([]int(nil), r.RawOpen...),
-		started:  now,
-		expires:  now.Add(testListenerTTL),
-		cancel:   cancel,
-		stopTCP:  stopTCP,
-		rawError: "",
+		link:    r.TestLink(host, tcpPort),
+		udpPort: udpPort,
+		tcpPort: tcpPort,
+		rawOpen: append([]int(nil), r.RawOpen...),
+		started: now,
+		expires: now.Add(testListenerTTL),
+		cancel:  cancel,
+		stopTCP: stopTCP,
+		done:    r.Done(),
 	}
 	if r.RawError != nil {
 		st.rawError = r.RawError.Error()
 	}
+	// Clear stale results whenever a new connection test starts on this responder.
+	r.SetResetCallback(func() {
+		st.mu.Lock()
+		st.rows = nil
+		st.reportRows = nil
+		st.reportBest = nil
+		st.reportText = ""
+		st.mu.Unlock()
+	})
 	r.SetCallbacks(
 		func(rows []conntest.Result) {
 			st.mu.Lock()
@@ -168,17 +194,33 @@ func (s *Server) stopAllTests() {
 	if st != nil {
 		s.stopTestResponder(st)
 	}
+	var dones []<-chan struct{}
 	s.jobMu.Lock()
 	for _, job := range s.jobs {
 		if job.Status == "running" {
 			job.Status = "stopped"
+			job.Stage = "control"
+			job.Reason = "session ended"
 			job.Error = "session ended"
+			job.Live = nil
+			job.Connected = false
+			now := time.Now()
+			job.UpdatedAt = now
+			job.FinishedAt = &now
+			job.Seq++
+			s.notifyJobLocked(job)
 			if job.cancel != nil {
 				job.cancel()
+			}
+			if job.done != nil {
+				dones = append(dones, job.done)
 			}
 		}
 	}
 	s.jobMu.Unlock()
+	for _, d := range dones {
+		waitDone(d, 2*time.Second)
+	}
 }
 
 func (s *Server) stopTestResponder(st *testResponder) {
@@ -196,6 +238,7 @@ func (s *Server) stopTestResponder(st *testResponder) {
 	if st.stopTCP != nil {
 		st.stopTCP()
 	}
+	waitDone(st.done, 2*time.Second)
 }
 
 func (s *Server) handleTestServerStart(w http.ResponseWriter, r *http.Request) {
@@ -259,26 +302,128 @@ func (s *Server) handleTestServerStop(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
 }
 
+func (s *Server) handleLinkTestVerify(w http.ResponseWriter, r *http.Request) {
+	var spec conntest.VerifySpec
+	if err := decodeJSON(r, &spec); err != nil {
+		writeError(w, http.StatusBadRequest, err)
+		return
+	}
+	if spec.Timeout <= 0 || spec.Timeout > 30*time.Second {
+		spec.Timeout = 8 * time.Second
+	}
+	select {
+	case s.testSlot <- struct{}{}:
+		defer func() { <-s.testSlot }()
+	default:
+		writeError(w, http.StatusTooManyRequests, errors.New("a connection test is already running"))
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), spec.Timeout+2*time.Second)
+	defer cancel()
+	res := runVerifyEndpoint(ctx, spec)
+	writeJSON(w, http.StatusOK, res)
+}
+
 type linkTestDeployment struct {
 	TestID string          `json:"test_id"`
 	Best   conntest.Result `json:"best"`
 }
 
 type linkTestJob struct {
-	ID           string
-	Owner        string
-	Peer         string
-	Status       string
-	Rows         []conntest.Result
-	Live         *conntest.LiveTelemetry
-	Text         string
-	Best         conntest.Result
-	BestSettings conntest.Best
-	Deployments  map[string]linkTestDeployment
-	Error        string
-	Expires      time.Time
-	cancel       context.CancelFunc
-	subs         map[chan struct{}]struct{}
+	ID             string
+	Owner          string
+	Peer           string
+	Status         string
+	Seq            uint64
+	Stage          string
+	Reason         string
+	Connected      bool
+	RTTms          float64
+	ThroughputMbps float64
+	BytesVerified  int64
+	Rows           []conntest.Result
+	Live           *conntest.LiveTelemetry
+	Text           string
+	Best           conntest.Result
+	BestSettings   conntest.Best
+	Deployments    map[string]linkTestDeployment
+	Error          string
+	StartedAt      time.Time
+	UpdatedAt      time.Time
+	FinishedAt     *time.Time
+	Expires        time.Time
+	cancel         context.CancelFunc
+	done           chan struct{}
+	subs           map[chan struct{}]struct{}
+}
+
+type linkTestSummary struct {
+	Stage          string
+	Reason         string
+	Connected      bool
+	RTTms          float64
+	ThroughputMbps float64
+	BytesVerified  int64
+}
+
+func summarizeResults(rows []conntest.Result, best conntest.Result, hasBest bool, fallbackErr string) linkTestSummary {
+	var sum linkTestSummary
+	for _, r := range rows {
+		sum.BytesVerified += r.BytesVerified
+	}
+	if hasBest && best.Status() == "ok" && best.DownMbps > 0 && best.UpMbps > 0 {
+		sum.Stage = "ok"
+		sum.Connected = true
+		sum.RTTms = best.RTTms
+		sum.ThroughputMbps = best.Total()
+		if sum.BytesVerified == 0 {
+			sum.BytesVerified = best.BytesVerified
+		}
+		return sum
+	}
+	if fallbackErr != "" {
+		sum.Stage = "control"
+		sum.Reason = fallbackErr
+		return sum
+	}
+	// Surface the most specific actionable failure stage from measured rows.
+	priority := map[string]int{
+		"auth": 6, "tls": 5, "mismatch": 5, "handshake": 4, "roundtrip": 3, "dial": 2, "timeout": 1, "control": 1,
+	}
+	bestPrio := -1
+	for _, r := range rows {
+		if r.Status() == "skipped" {
+			continue
+		}
+		st := r.Stage
+		why := r.Reason
+		if why == "" {
+			why = r.Error
+		}
+		if st == "" {
+			if r.Received == 0 {
+				st = "roundtrip"
+				if why == "" {
+					why = fmt.Sprintf("%s returned no verified echo payloads", r.Method)
+				}
+			} else if r.DownMbps <= 0 || r.UpMbps <= 0 {
+				st = "roundtrip"
+				if why == "" {
+					why = fmt.Sprintf("%s failed bidirectional throughput verification", r.Method)
+				}
+			}
+		}
+		if p := priority[st]; p > bestPrio && st != "" && st != "ok" {
+			bestPrio = p
+			sum.Stage = st
+			sum.Reason = why
+		}
+	}
+	if sum.Stage == "" {
+		sum.Stage = "roundtrip"
+		sum.Reason = "no transport completed verified handshake and bidirectional payload round-trip"
+	}
+	return sum
 }
 
 func (s *Server) handleLinkTestStart(w http.ResponseWriter, r *http.Request) {
@@ -321,20 +466,26 @@ func (s *Server) handleLinkTestStart(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, err)
 		return
 	}
+	now := time.Now()
 	ctx, cancel := context.WithTimeout(context.Background(), 8*time.Minute)
 	job := &linkTestJob{
 		ID:          id,
 		Owner:       cookie.Value,
 		Peer:        link.Host,
 		Status:      "running",
+		Seq:         1,
+		Stage:       "control",
 		Deployments: map[string]linkTestDeployment{},
-		Expires:     time.Now().Add(linkTestJobTTL),
+		StartedAt:   now,
+		UpdatedAt:   now,
+		Expires:     now.Add(linkTestJobTTL),
 		cancel:      cancel,
+		done:        make(chan struct{}),
 		subs:        map[chan struct{}]struct{}{},
 	}
 	s.jobMu.Lock()
-	s.pruneJobsLocked(time.Now())
-	if len(s.jobs) >= maxLinkTestJobs {
+	s.pruneJobsLocked(now)
+	if len(s.jobs) >= maxLinkTestJobs && !s.evictOldestFinishedJobLocked() {
 		s.jobMu.Unlock()
 		cancel()
 		<-s.testSlot
@@ -344,7 +495,12 @@ func (s *Server) handleLinkTestStart(w http.ResponseWriter, r *http.Request) {
 	s.jobs[id] = job
 	s.jobMu.Unlock()
 	go s.runLinkTestJob(job, ctx, link, req)
-	writeJSON(w, http.StatusAccepted, map[string]any{"test_id": id, "status": "running"})
+	writeJSON(w, http.StatusAccepted, map[string]any{
+		"test_id": id,
+		"status":  "running",
+		"seq":     1,
+		"stage":   "control",
+	})
 }
 
 func (s *Server) notifyJobLocked(job *linkTestJob) {
@@ -357,13 +513,24 @@ func (s *Server) notifyJobLocked(job *linkTestJob) {
 }
 
 func (s *Server) runLinkTestJob(job *linkTestJob, ctx context.Context, link conntest.Link, req methodTestRequest) {
-	defer func() { <-s.testSlot }()
-	defer job.cancel()
+	defer func() {
+		job.cancel()
+		<-s.testSlot
+		close(job.done)
+	}()
 	only, _ := resolveTestMethods(req)
 	progressFn := func(progress []conntest.Result) {
 		s.jobMu.Lock()
 		if s.jobs[job.ID] == job && job.Status == "running" {
 			job.Rows = append([]conntest.Result(nil), progress...)
+			var bv int64
+			for _, row := range progress {
+				bv += row.BytesVerified
+			}
+			job.BytesVerified = bv
+			job.Stage = "roundtrip"
+			job.UpdatedAt = time.Now()
+			job.Seq++
 			s.notifyJobLocked(job)
 		}
 		s.jobMu.Unlock()
@@ -373,6 +540,8 @@ func (s *Server) runLinkTestJob(job *linkTestJob, ctx context.Context, link conn
 		if s.jobs[job.ID] == job && job.Status == "running" {
 			cp := lt
 			job.Live = &cp
+			job.UpdatedAt = time.Now()
+			job.Seq++
 			s.notifyJobLocked(job)
 		}
 		s.jobMu.Unlock()
@@ -387,10 +556,10 @@ func (s *Server) runLinkTestJob(job *linkTestJob, ctx context.Context, link conn
 		rows, err = runMethodTest(liveCtx, link, progressFn)
 	}
 	if err != nil {
-		s.finishLinkTestJob(job, "error", err.Error(), nil, nil, conntest.Result{}, conntest.Best{})
+		s.finishLinkTestJob(job, "error", err.Error(), nil, nil, conntest.Result{}, conntest.Best{}, false)
 		return
 	}
-	best, _ := chooseBest(rows)
+	best, hasBest := chooseBest(rows)
 	direct, okDirect := chooseBestMode(rows, "DIRECT")
 	reverse, okReverse := chooseBestMode(rows, "REVERSE")
 	localIP := strings.TrimSpace(req.LocalIP)
@@ -425,17 +594,22 @@ func (s *Server) runLinkTestJob(job *linkTestJob, ctx context.Context, link conn
 	pathMTU := runPathMTU(ctx, link)
 	bestSettings := conntest.BestSettings(rows, pathMTU)
 	conntest.SendReport(ctx, link, rows, bestSettings)
-	s.finishLinkTestJob(job, "done", deploymentErr, deployments, rows, best, bestSettings)
+	s.finishLinkTestJob(job, "done", deploymentErr, deployments, rows, best, bestSettings, hasBest)
 }
 
-func (s *Server) finishLinkTestJob(job *linkTestJob, status, message string, deployments map[string]linkTestDeployment, rows []conntest.Result, best conntest.Result, bestSettings conntest.Best) {
+func (s *Server) finishLinkTestJob(job *linkTestJob, status, message string, deployments map[string]linkTestDeployment, rows []conntest.Result, best conntest.Result, bestSettings conntest.Best, hasBest bool) {
 	s.jobMu.Lock()
 	defer s.jobMu.Unlock()
 	if s.jobs[job.ID] != job || job.Status == "stopped" {
 		return
 	}
+	now := time.Now()
 	job.Status = status
 	job.Error = message
+	job.Live = nil
+	job.UpdatedAt = now
+	job.FinishedAt = &now
+	job.Seq++
 	if rows != nil {
 		job.Rows = append([]conntest.Result(nil), rows...)
 	}
@@ -446,6 +620,17 @@ func (s *Server) finishLinkTestJob(job *linkTestJob, status, message string, dep
 	}
 	if status == "done" {
 		job.Text = conntest.Verdict(job.Peer, job.Rows)
+		sum := summarizeResults(job.Rows, best, hasBest, "")
+		job.Stage = sum.Stage
+		job.Reason = sum.Reason
+		job.Connected = sum.Connected
+		job.RTTms = sum.RTTms
+		job.ThroughputMbps = sum.ThroughputMbps
+		job.BytesVerified = sum.BytesVerified
+	} else {
+		job.Stage = "control"
+		job.Reason = message
+		job.Connected = false
 	}
 	s.notifyJobLocked(job)
 }
@@ -476,17 +661,62 @@ func (s *Server) pruneJobsLocked(now time.Time) {
 			if job.cancel != nil {
 				job.cancel()
 			}
+			s.notifyJobLocked(job)
 			delete(s.jobs, id)
 		}
 	}
 }
 
+func (s *Server) evictOldestFinishedJobLocked() bool {
+	var oldestID string
+	var oldestTime time.Time
+	for id, job := range s.jobs {
+		if job.Status == "running" {
+			continue
+		}
+		if oldestID == "" || job.UpdatedAt.Before(oldestTime) {
+			oldestID = id
+			oldestTime = job.UpdatedAt
+		}
+	}
+	if oldestID == "" {
+		return false
+	}
+	if job := s.jobs[oldestID]; job != nil {
+		s.notifyJobLocked(job)
+	}
+	delete(s.jobs, oldestID)
+	return true
+}
+
 func (s *Server) jobViewLocked(job *linkTestJob) map[string]any {
+	deps := make(map[string]linkTestDeployment, len(job.Deployments))
+	for k, v := range job.Deployments {
+		deps[k] = v
+	}
 	view := map[string]any{
-		"test_id": job.ID, "status": job.Status,
-		"rows": append([]conntest.Result(nil), job.Rows...),
-		"best": job.Best, "best_settings": job.BestSettings, "text": job.Text, "error": job.Error,
-		"deployments": job.Deployments, "expires_at": job.Expires,
+		"test_id":         job.ID,
+		"status":          job.Status,
+		"seq":             job.Seq,
+		"stage":           job.Stage,
+		"reason":          job.Reason,
+		"connected":       job.Connected,
+		"rtt_ms":          job.RTTms,
+		"throughput_mbps": job.ThroughputMbps,
+		"bytes_verified":  job.BytesVerified,
+		"rows":            append([]conntest.Result(nil), job.Rows...),
+		"best":            job.Best,
+		"best_settings":   job.BestSettings,
+		"text":            job.Text,
+		"error":           job.Error,
+		"deployments":     deps,
+		"started_at":      job.StartedAt,
+		"updated_at":      job.UpdatedAt,
+		"expires_at":      job.Expires,
+	}
+	if job.FinishedAt != nil {
+		ft := *job.FinishedAt
+		view["finished_at"] = ft
 	}
 	if job.Live != nil {
 		cp := *job.Live
@@ -607,7 +837,9 @@ func (s *Server) handleLinkTestStop(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	id := r.PathValue("id")
+	var doneCh <-chan struct{}
 	s.jobMu.Lock()
+	s.pruneJobsLocked(time.Now())
 	job := s.jobs[id]
 	if job == nil || job.Owner != cookie.Value {
 		s.jobMu.Unlock()
@@ -615,13 +847,24 @@ func (s *Server) handleLinkTestStop(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if job.Status == "running" {
+		now := time.Now()
 		job.Status = "stopped"
+		job.Stage = "control"
+		job.Reason = "stopped by the operator"
 		job.Error = "stopped by the operator"
+		job.Connected = false
+		job.Live = nil
+		job.UpdatedAt = now
+		job.FinishedAt = &now
+		job.Seq++
 		s.notifyJobLocked(job)
 		if job.cancel != nil {
 			job.cancel()
 		}
+		doneCh = job.done
 	}
 	s.jobMu.Unlock()
-	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
+	// Wait briefly for the worker to release s.testSlot so an immediate restart succeeds.
+	waitDone(doneCh, 3*time.Second)
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "status": "stopped"})
 }

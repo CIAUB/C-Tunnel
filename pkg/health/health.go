@@ -303,14 +303,14 @@ func tunnelChecksFor(storeDir string, t catalog.TunnelConfig) []Check {
 		if ((t.Reverse || t.Carrier) && !m.Crypt() && m.Name != "wireguard") || m.L4() || t.Method == "faketcp" || m.StreamStealth() {
 			network = "tcp"
 		}
-		if t.Method == "udp" || t.Method == "udpmux" || t.Method == "game-kcp" || t.Method == catalog.MethodQUICDatagram {
+		if t.Method == "udp" || t.Method == "udpmux" || t.Method == "game-kcp" || t.Method == catalog.MethodQUICDatagram || t.Method == catalog.MethodFakeTCP {
 			network = "udp"
 		}
 		ports := strconv.Itoa(t.Port)
 		passive := tunnel.IsPassivePeer(t)
 		shouldListen := passive || (!t.Reverse && !t.InterfaceLess() && !t.Carrier && !m.StreamStealth())
-		// pck and faketcp read their segments off the wire; no socket listens.
-		if shouldListen && t.Method != "pck" && t.Method != "faketcp" {
+		// pck reads segments off the wire; no OS socket listens.
+		if shouldListen && t.Method != "pck" {
 			if listening(t.Port, network) {
 				out = append(out, Check{Group: g, Name: "Tunnel port", Level: OK, Detail: fmt.Sprintf("%d/%s bound", t.Port, network)})
 			} else if passive {

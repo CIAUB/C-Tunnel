@@ -718,6 +718,15 @@ func RunLive(ctx context.Context, target string, probes int, onSample func(dir b
 			r.SpeedError = err.Error()
 		}
 	}
+	if r.SpeedError != "" || (r.LossPct < 100 && (r.DownloadMbps <= 0 || r.UploadMbps <= 0)) {
+		r.Recommended = "-"
+		if r.SpeedError != "" {
+			r.Reason = "TCP reachable, but protocol handshake or payload verification failed: " + r.SpeedError
+		} else {
+			r.Reason = "TCP reachable, but bidirectional payload verification did not complete"
+		}
+		return r
+	}
 	r.Recommended, r.Reason = Recommend(r.LossPct, r.JitterMs)
 	return r
 }

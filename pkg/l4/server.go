@@ -81,10 +81,28 @@ func sourceIP(c net.Conn) string {
 // Stats counts what the tunnel carried: Up is Kharej to Iran (what users
 // download), Down is Iran to Kharej.
 type Stats struct {
-	Up, Down atomic.Int64
-	Links    atomic.Int64
-	PeerIP   atomic.Value
-	atlas    atomic.Pointer[atlas.Session]
+	Up, Down  atomic.Int64
+	Links     atomic.Int64
+	PeerIP    atomic.Value
+	dialError atomic.Value // stores DialError
+	atlas     atomic.Pointer[atlas.Session]
+}
+
+// SetDialError records the latest classified dial/TLS/handshake/auth error.
+func (s *Stats) SetDialError(stage, reason string) {
+	if s == nil {
+		return
+	}
+	s.dialError.Store(DialError{Stage: stage, Reason: reason})
+}
+
+// LastDialError returns the latest classified dial/TLS/handshake/auth error.
+func (s *Stats) LastDialError() DialError {
+	if s == nil {
+		return DialError{}
+	}
+	v, _ := s.dialError.Load().(DialError)
+	return v
 }
 
 // SetPeerIP records the latest verified peer IP so ICMP status probes can
@@ -410,6 +428,9 @@ func (s *server) dialDirect(ctx context.Context) error {
 					c, auth, err := dialOnce()
 					if err != nil {
 						s.releaseDirectSlot()
+						if ctx.Err() == nil {
+							s.cfg.recordDialError(s.st, err)
+						}
 						if !isExpectedPeerClose(err) && ctx.Err() == nil {
 							s.logErr("direct connect to %s:%d: %v", s.cfg.RemoteIP, s.cfg.Port, err)
 						}
@@ -432,6 +453,9 @@ func (s *server) dialDirect(ctx context.Context) error {
 				}
 				c, auth, err := dialOnce()
 				if err != nil {
+					if ctx.Err() == nil {
+						s.cfg.recordDialError(s.st, err)
+					}
 					if !isExpectedPeerClose(err) && ctx.Err() == nil {
 						s.logErr("direct connect to %s:%d: %v", s.cfg.RemoteIP, s.cfg.Port, err)
 					}
@@ -452,11 +476,7 @@ func (s *server) dialDirect(ctx context.Context) error {
 				s.mu.Unlock()
 				s.st.Links.Add(1)
 				s.signal()
-				select {
-				case <-sess.CloseChan():
-				case <-ctx.Done():
-					sess.Close()
-				}
+				waitMuxClosed(ctx, sess)
 				s.mu.Lock()
 				for i, x := range s.sessions {
 					if x.sess == sess {
@@ -480,6 +500,9 @@ func (s *server) dialDirect(ctx context.Context) error {
 func (s *server) admit(ctx context.Context, c net.Conn, ip string) {
 	c, runID, auth, err := s.cfg.acceptCarrier(ctx, c, s.guard)
 	if err != nil {
+		if ctx.Err() == nil {
+			s.cfg.recordDialError(s.st, err)
+		}
 		if !isExpectedPeerClose(err) && ctx.Err() == nil {
 			s.logErr("handshake from %s: %v", ip, err)
 		}
@@ -491,7 +514,7 @@ func (s *server) admit(ctx context.Context, c net.Conn, ip string) {
 	s.pending.release(ip)
 	s.st.SetPeerIP(ip)
 	// A zero run ID is an authenticated status probe, not a new session.
-	if (s.cfg.Transport == catalog.MethodAtlas || s.cfg.Transport == catalog.MethodHelios) && runID == [runIDLen]byte{} {
+	if (s.cfg.Transport == catalog.MethodAtlas || s.cfg.Transport == catalog.MethodHelios || s.cfg.Transport == catalog.MethodFakeTCP) && runID == [runIDLen]byte{} {
 		c.Close()
 		return
 	}
@@ -507,6 +530,9 @@ func (s *server) admit(ctx context.Context, c net.Conn, ip string) {
 	}
 	sess, err := s.cfg.authenticatedMux(c, false, s.st)
 	if err != nil {
+		if ctx.Err() == nil {
+			s.cfg.recordDialError(s.st, err)
+		}
 		s.logErr("multiplexed session: %v", err)
 		c.Close()
 		return
@@ -517,11 +543,7 @@ func (s *server) admit(ctx context.Context, c net.Conn, ip string) {
 	s.st.Links.Add(1)
 	s.signal()
 	go func() {
-		select {
-		case <-sess.CloseChan():
-		case <-ctx.Done():
-			sess.Close()
-		}
+		waitMuxClosed(ctx, sess)
 		s.mu.Lock()
 		for i, x := range s.sessions {
 			if x.sess == sess {
@@ -532,6 +554,29 @@ func (s *server) admit(ctx context.Context, c net.Conn, ip string) {
 		s.mu.Unlock()
 		s.st.Links.Add(-1)
 	}()
+}
+
+// waitMuxClosed blocks until ctx is canceled or the peer closes the underlying
+// carrier. For smux sessions, CloseChan only fires after KeepAliveTimeout,
+// whereas AcceptStream returns immediately on socket read or protocol errors.
+func waitMuxClosed(ctx context.Context, sess carrierMux) {
+	if sm, ok := sess.(smuxCarrier); ok {
+		stop := context.AfterFunc(ctx, func() { _ = sm.Close() })
+		defer stop()
+		for {
+			st, err := sm.AcceptStream()
+			if err != nil {
+				_ = sm.Close()
+				return
+			}
+			_ = st.Close()
+		}
+	}
+	select {
+	case <-sess.CloseChan():
+	case <-ctx.Done():
+		_ = sess.Close()
+	}
 }
 
 // adopt drops stale connections from an earlier peer process when the peer
@@ -990,7 +1035,7 @@ func (s *server) serveUDP(ctx context.Context, pc *net.UDPConn, target int) {
 					mu.Unlock()
 					return
 				}
-				if ctx.Err() != nil {
+				if ctx.Err() != nil || flows == nil {
 					mu.Unlock()
 					abortCarrier(st)
 					return

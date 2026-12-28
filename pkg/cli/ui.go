@@ -139,18 +139,73 @@ func Pause() {
 	_, _ = reader.ReadString('\n')
 }
 
+func stripANSI(s string) string {
+	if !strings.ContainsRune(s, '\x1b') {
+		return s
+	}
+	var b strings.Builder
+	b.Grow(len(s))
+	for i := 0; i < len(s); i++ {
+		if s[i] == '\x1b' {
+			if i+1 < len(s) && s[i+1] == '[' {
+				i += 2
+				for i < len(s) && !(s[i] >= 0x40 && s[i] <= 0x7e) {
+					i++
+				}
+				continue
+			}
+			continue
+		}
+		b.WriteByte(s[i])
+	}
+	return b.String()
+}
+
+func normalizeMenuChoice(s string) string {
+	s = stripANSI(s)
+	var b strings.Builder
+	b.Grow(len(s))
+	for _, r := range strings.TrimSpace(s) {
+		switch {
+		case r >= '۰' && r <= '۹':
+			b.WriteByte(byte('0' + (r - '۰')))
+		case r >= '٠' && r <= '٩':
+			b.WriteByte(byte('0' + (r - '٠')))
+		case r < 0x20 || r == 0x7f:
+			continue
+		default:
+			b.WriteRune(r)
+		}
+	}
+	return strings.ToLower(b.String())
+}
+
+func readLine() (string, bool) {
+	line, err := reader.ReadString('\n')
+	trimmed := strings.TrimSpace(line)
+	if err != nil && trimmed == "" {
+		return "", false
+	}
+	return trimmed, true
+}
+
+func AskChoice(prompt string) (string, bool) {
+	fmt.Printf(" %s%s%s: ", Bold+White, prompt, Reset)
+	line, ok := readLine()
+	if !ok {
+		return "", false
+	}
+	return normalizeMenuChoice(line), true
+}
+
 func Ask(prompt, def string) string {
 	if def != "" {
 		fmt.Printf(" %s%s%s %s[%s]%s: ", Bold+White, prompt, Reset, Gray, def, Reset)
 	} else {
 		fmt.Printf(" %s%s%s: ", Bold+White, prompt, Reset)
 	}
-	line, err := reader.ReadString('\n')
-	if err != nil {
-		return def
-	}
-	line = strings.TrimSpace(line)
-	if line == "" {
+	line, ok := readLine()
+	if !ok || line == "" {
 		return def
 	}
 	return line
@@ -162,13 +217,10 @@ func Confirm(prompt string, defYes bool) bool {
 		hint = "Y/n"
 	}
 	fmt.Printf(" %s%s%s %s[%s]%s: ", Bold+White, prompt, Reset, Gray, hint, Reset)
-	line, err := reader.ReadString('\n')
-	if err != nil {
+	line, ok := readLine()
+	if !ok || line == "" {
 		return defYes
 	}
-	line = strings.ToLower(strings.TrimSpace(line))
-	if line == "" {
-		return defYes
-	}
+	line = strings.ToLower(line)
 	return line == "y" || line == "yes"
 }

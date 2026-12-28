@@ -477,4 +477,138 @@ if [[ "$url" == *mode=json* ]]; then cp "$FIXTURE/metadata" "$2"; else cp "$FIXT
         for _ in range(4): self.tick()
         self.assertFalse((self.d/'restarts').exists())
 
+    def test_reinstall_and_upgrade_migrates_units_and_restarts_running_tunnels(self):
+        import hashlib
+        script = (ROOT / 'install.sh').read_text()
+        cleanup = script[script.index('install_stage=preflight'):script.index('# bash -c SCRIPT VERSION')]
+        offline_fn = script[script.index('verify_sha256_file() {'):script.index('\nWORK="$(mktemp -d)"')]
+        apply_phase = script[script.index('# Only pause the agent'):script.index('install_stage=read-version')]
+
+        for mode in ('offline', 'online'):
+            with self.subTest(mode=mode):
+                root = self.d / f'upgrade-{mode}'
+                bin_dir = root / 'usr/local/bin'
+                lib_dir = root / 'usr/local/lib/ctunnel'
+                sysd_dir = root / 'etc/systemd/system'
+                etc_dir = root / 'etc/ctunnel'
+                tun_dir = etc_dir / 'tunnels'
+                for p in (bin_dir, lib_dir, sysd_dir, tun_dir):
+                    p.mkdir(parents=True)
+
+                # Pre-existing legacy leaking setup on disk.
+                (bin_dir / 'ctunnel').write_text('#!/bin/sh\necho ctunnel 2.2.0\n')
+                (bin_dir / 'ctunnel').chmod(0o755)
+                (bin_dir / 'ctunnel-engine').write_text('old-leaking-engine')
+                (lib_dir / 'ctunnel-kernel').write_text('old-kernel')
+                (sysd_dir / 'ctunnel-engine@.service').write_text('[Service]\nEnvironment=GOGC=90 GOMEMLIMIT=512MiB\n')
+                (sysd_dir / 'ctunnel-panel.service').write_text('[Service]\nEnvironment=GOGC=80 GOMEMLIMIT=192MiB\n')
+                (sysd_dir / 'ctunnel-agent.service').write_text('[Service]\nExecStart=/usr/local/bin/ctunnel agent\n')
+                (sysd_dir / 'ctunnel-proxy.service').write_text('[Service]\nExecStart=/usr/local/bin/ctunnel proxy-serve\n')
+                state_body = '{"tunnels":[{"name":"old-atlas","method":"atlas","profile":"hyper"}]}\n'
+                env_body = 'NAME="old-atlas"\nKIND="atlas"\nPROFILE="hyper"\nSECRET="keep-secret"\n'
+                (etc_dir / 'state.json').write_text(state_body)
+                (tun_dir / 'old-atlas.env').write_text(env_body)
+
+                # Build staged release assets directly from the real repo unit files.
+                work = root / 'work'
+                work.mkdir()
+                unit_sources = {
+                    'ctunnel@.service': ROOT / 'systemd/ctunnel@.service',
+                    'ctunnel-engine@.service': ROOT / 'systemd/ctunnel-engine@.service',
+                    'ctunnel-panel.service': ROOT / 'systemd/ctunnel-panel.service',
+                    'ctunnel-agent.service': ROOT / 'systemd/ctunnel-agent.service',
+                    'ctunnel-proxy.service': ROOT / 'pkg/localproxy/ctunnel-proxy.service',
+                }
+                assets_content = {
+                    'ctunnel-linux-amd64': b'#!/bin/sh\necho ctunnel 2.2.1\n',
+                    'ctunnel-engine-linux-amd64': b'new-fixed-engine-binary',
+                    'ctunnel-kernel.sh': (ROOT / 'scripts/ctunnel-kernel.sh').read_bytes(),
+                }
+                for name, src in unit_sources.items():
+                    assets_content[name] = src.read_bytes()
+
+                if mode == 'offline':
+                    bundle = root / 'offline-bundle'
+                    bundle.mkdir()
+                    sums = []
+                    for name, data in assets_content.items():
+                        (bundle / name).write_bytes(data)
+                        sums.append(f'{hashlib.sha256(data).hexdigest()}  {name}\n')
+                    (bundle / 'SHA256SUMS').write_text(''.join(sums))
+                    stage_step = f'ASSETS=(ctunnel-linux-amd64 ctunnel-engine-linux-amd64 ctunnel-kernel.sh ctunnel@.service ctunnel-engine@.service ctunnel-panel.service ctunnel-agent.service)\nuse_offline "{bundle}"\n'
+                else:
+                    for name, data in assets_content.items():
+                        (work / name).write_bytes(data)
+                    stage_step = ''
+
+                trace = root / 'systemctl.log'
+                trace.write_text('')
+                panel_state = 'activating' if mode == 'offline' else 'active'
+                self.tool('systemctl', f'''
+echo "$*" >> "$TRACE"
+if [[ "$1" == is-active && "$2" == --quiet && "$3" == ctunnel-agent.service ]]; then
+    exit 0
+fi
+if [[ "$1" == is-active && "$2" == ctunnel-panel.service ]]; then
+    echo "{panel_state}"
+    [[ "{panel_state}" == "active" ]] && exit 0 || exit 3
+fi
+if [[ "$1" == is-active && "$2" == ctunnel-proxy.service ]]; then
+    echo "active"
+    exit 0
+fi
+if [[ "$1" == list-units ]]; then
+    echo "ctunnel-engine@old-atlas.service loaded active running C-Tunnel engine"
+    echo "ctunnel-engine@old-wsmux.service loaded activating auto-restart C-Tunnel engine"
+    echo "ctunnel-engine@stopped-tun.service loaded inactive dead C-Tunnel engine"
+fi
+exit 0
+''')
+                sandbox_phase = (
+                    apply_phase
+                    .replace('/usr/local/bin', str(bin_dir))
+                    .replace('/usr/local/lib/ctunnel', str(lib_dir))
+                    .replace('/etc/systemd/system', str(sysd_dir))
+                    .replace('/etc/ctunnel', str(etc_dir))
+                )
+                code = (
+                    'set -euo pipefail\n'
+                    'step() { :; }; ok() { :; }; warn() { :; }\n'
+                    'die() { echo "$*" >&2; exit 1; }\n'
+                    'ARCH=amd64\n'
+                    + cleanup.replace('/usr/local/bin/ctunnel', f'{bin_dir}/ctunnel')
+                    + 'WORK="$WORK_DIR"\n'
+                    + offline_fn
+                    + stage_step
+                    + sandbox_phase
+                )
+                res = subprocess.run(['bash', '-c', code],
+                                     env=dict(self.env, WORK_DIR=str(work), TRACE=str(trace)),
+                                     capture_output=True, text=True)
+                self.assertEqual(res.returncode, 0, res.stderr)
+
+                # 1. Existing binaries & unit files migrated with Low-RAM defaults.
+                self.assertEqual((bin_dir / 'ctunnel-engine').read_bytes(), b'new-fixed-engine-binary')
+                self.assertIn('Environment=GOGC=80 GOMEMLIMIT=256MiB', (sysd_dir / 'ctunnel-engine@.service').read_text())
+                self.assertIn('Environment=GOGC=80 GOMEMLIMIT=128MiB', (sysd_dir / 'ctunnel-panel.service').read_text())
+                self.assertIn('Environment=GOGC=80 GOMEMLIMIT=96MiB', (sysd_dir / 'ctunnel-agent.service').read_text())
+                self.assertIn('Environment=GOGC=80 GOMEMLIMIT=96MiB', (sysd_dir / 'ctunnel-proxy.service').read_text())
+
+                # 2. daemon-reload happened before all restarts; running & activating services restarted.
+                calls = trace.read_text().splitlines()
+                reload_idx = calls.index('daemon-reload')
+                self.assertLess(calls.index('stop ctunnel-agent.service'), reload_idx)
+                self.assertGreater(calls.index('restart ctunnel-agent.service'), reload_idx)
+                self.assertGreater(calls.index('try-restart ctunnel-engine@old-atlas.service'), reload_idx)
+                self.assertGreater(calls.index('restart ctunnel-engine@old-wsmux.service'), reload_idx)
+                self.assertIn('try-restart ctunnel-engine@stopped-tun.service', calls)
+                self.assertNotIn('restart ctunnel-engine@stopped-tun.service', calls)
+                want_panel_cmd = 'restart ctunnel-panel.service' if panel_state == 'activating' else 'try-restart ctunnel-panel.service'
+                self.assertGreater(calls.index(want_panel_cmd), reload_idx)
+                self.assertGreater(calls.index('try-restart ctunnel-proxy.service'), reload_idx)
+
+                # 3. Existing persisted tunnel configs untouched.
+                self.assertEqual((etc_dir / 'state.json').read_text(), state_body)
+                self.assertEqual((tun_dir / 'old-atlas.env').read_text(), env_body)
+
 if __name__ == '__main__': unittest.main()

@@ -44,6 +44,8 @@ func listen(cfg *Config) (listener, error) {
 		return listenPCK(cfg)
 	case "udp", "udpmux", "game-kcp":
 		return listenKCP(cfg, addr)
+	case "faketcp":
+		return listenFakeTCP(cfg, addr)
 	case "quic-datagram":
 		return listenQUIC(cfg, addr)
 	case "stealth-tcp":
@@ -75,6 +77,8 @@ func dial(ctx context.Context, cfg *Config) (net.Conn, error) {
 		return dialPCK(cfg)
 	case "udp", "udpmux", "game-kcp":
 		return dialKCP(cfg, addr)
+	case "faketcp":
+		return dialFakeTCP(ctx, cfg, addr)
 	case "quic-datagram":
 		return dialQUIC(ctx, cfg, addr)
 	case "stealth-tcp":
@@ -278,13 +282,15 @@ func dialWS(ctx context.Context, cfg *Config, addr string) (net.Conn, error) {
 				target = endpoint
 			}
 			c, err := cfg.dialCarrierTCP(dialCtx, network, target)
-			if err == nil && cfg.StreamTLS {
+			if err == nil {
 				// The dialer's HTTP upgrade uses the socket deadline. Close
 				// it promptly when the caller cancels before that deadline.
 				stopCancel = context.AfterFunc(ctx, func() { _ = c.Close() })
-				tuneCarrierTCP(c)
-				if profile.busyPoll {
-					applyBusyPoll(c)
+				if cfg.StreamTLS {
+					tuneCarrierTCP(c)
+					if profile.busyPoll {
+						applyBusyPoll(c)
+					}
 				}
 			}
 			return c, err

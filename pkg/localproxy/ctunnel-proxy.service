@@ -4,6 +4,8 @@ After=network-online.target
 Wants=network-online.target
 
 [Service]
+# Soft runtime targets per process. Override with a systemd drop-in.
+Environment=GOGC=80 GOMEMLIMIT=96MiB
 Type=notify
 NotifyAccess=main
 TimeoutStartSec=15s

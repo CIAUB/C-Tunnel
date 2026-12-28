@@ -192,11 +192,20 @@ type pckSegment struct {
 // slice into a sync.Pool converts it to an interface, and that conversion
 // allocates — which would put back a good part of what the pool is here to save.
 // Sized for the largest frame a packet socket can hand up.
+const pckFrameBufferSize = pckEthHeaderLen + 65535
+
 var pckFrameBuffers = sync.Pool{
 	New: func() any {
-		b := make([]byte, pckEthHeaderLen+65535)
+		b := make([]byte, pckFrameBufferSize)
 		return &b
 	},
+}
+
+func putPckFrameBuffer(bp *[]byte) {
+	if bp != nil && cap(*bp) == pckFrameBufferSize {
+		*bp = (*bp)[:pckFrameBufferSize]
+		pckFrameBuffers.Put(bp)
+	}
 }
 
 // pckFrameParams is everything that varies between one outgoing frame and the

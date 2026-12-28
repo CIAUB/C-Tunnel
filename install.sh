@@ -164,7 +164,7 @@ else
     if [[ "${#missing[@]}" -gt 0 ]]; then
         command -v apt-get >/dev/null 2>&1 || die "please install: ${missing[*]}"
         echo "Installing ${missing[*]}..."
-        apt-get update -qq && apt-get install -y -qq "${missing[@]}"
+        DEBIAN_FRONTEND=noninteractive apt-get update -qq </dev/null && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq "${missing[@]}" </dev/null
     fi
 fi
 
@@ -445,16 +445,28 @@ resume_agent=0
 install_stage=list-engines
 engines="$(systemctl list-units --all --type=service --plain --no-legend 'ctunnel-engine@*.service')"
 install_stage=restart-service
-while read -r engine _; do
+while read -r engine _ engine_state _; do
     [[ "$engine" == ctunnel-engine@*.service ]] || continue
     failed_service="$engine"
-    systemctl try-restart "$engine" || die "files installed, but engine restart failed; inspect journalctl -u $engine"
+    if [[ "$engine_state" == "activating" || "$engine_state" == "reloading" ]]; then
+        systemctl restart "$engine" || die "files installed, but engine restart failed; inspect journalctl -u $engine"
+    else
+        systemctl try-restart "$engine" || die "files installed, but engine restart failed; inspect journalctl -u $engine"
+    fi
 done <<< "$engines"
 failed_service=ctunnel-panel.service
-systemctl try-restart "$failed_service" || die "files installed, but panel restart failed; inspect journalctl -u $failed_service"
+if [[ "$(systemctl is-active "$failed_service" 2>/dev/null || true)" =~ ^(activating|reloading)$ ]]; then
+    systemctl restart "$failed_service" || die "files installed, but panel restart failed; inspect journalctl -u $failed_service"
+else
+    systemctl try-restart "$failed_service" || die "files installed, but panel restart failed; inspect journalctl -u $failed_service"
+fi
 if [[ -f /etc/systemd/system/ctunnel-proxy.service ]]; then
     failed_service=ctunnel-proxy.service
-    systemctl try-restart "$failed_service" || die "files installed, but proxy restart failed; inspect journalctl -u $failed_service"
+    if [[ "$(systemctl is-active "$failed_service" 2>/dev/null || true)" =~ ^(activating|reloading)$ ]]; then
+        systemctl restart "$failed_service" || die "files installed, but proxy restart failed; inspect journalctl -u $failed_service"
+    else
+        systemctl try-restart "$failed_service" || die "files installed, but proxy restart failed; inspect journalctl -u $failed_service"
+    fi
 fi
 install_stage=read-version
 

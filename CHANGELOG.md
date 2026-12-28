@@ -2,35 +2,32 @@
 
 ## [2.2.1]
 
-### Changed
-
-- C-Tunnel Originals now separates Core Engines (Atlas and Helios, Reverse only) from Gaming (Direct and Reverse). Helios multiplexes TCP streams and UDP forwards over one pinned TLS 1.3 connection. Both peers need Helios support.
-- The Telegram agent retries polling after network failures and refreshes the update offset on token changes. Offline upgrades stop the previous agent before replacing its binary.
-- Layer 4 tests can use the pinned TCP listener for control if the UDP control port is unavailable. The web panel polls the same job when live events stall.
-- Setup links now use the compact `ctunnel://v1_` format. Update the receiving server before importing a new link. Existing links still work. The web panel shows the full link on one scrollable line with one-click copying.
-- Connection Test accepts `quicgram` as an alias for `quic-datagram` and reports a single result for QUIC DATAGRAM.
-- Reverse Layer 4 again offers `ws` and `wsmux` alongside `wss` and `wssmux`. New tunnels use 21 active methods, with 11 in Direct and 18 in Reverse. Direct requires an interface. Native port forwarding and optional zero-interface transports are Reverse-only. Existing Legacy Direct L4 configurations retain their direction and backup restoration reports a warning.
-- Connection Test offers All Methods and Select Methods across all 21 active methods over IPv4 and IPv6. Fresh test links pair Atlas, Helios and QUIC DATAGRAM with a temporary pinned listener for datagram echo and bidirectional throughput tests. The WebSocket carrier is measured independently for Stealth WS. Probe numbers stay stable across catalog changes and recommendations use eligible measured methods.
-
-- The web panel sorts tunnels by ascending port by default. Live traffic sorting uses the combined receive and transmit rates, with missing samples last.
-
 ### Added
 
-- **Atlas.** Reverse L4 on a single TCP and UDP port with a pinned TLS 1.3 listener. The CLI, web panel, and Telegram report the active transport, switches, TCP buffer usage and peak, UDP queue usage, backpressure, and the soft Go memory target.
+- **Fake TCP (`faketcp`).** New Reverse Layer 4 transport carrying encrypted TCP and UDP streams inside 20-byte TCP-like framed UDP packets with MSS/SACK/Timestamps options, HMAC-SHA256 authenticated 3-way handshake, directional AES-256-GCM encryption, 64-bit anti-replay window, keepalive, graceful `FIN`/`RST` teardown, automatic reconnection, and zero raw-socket requirement. Integrated across catalog, CLI, Web Panel, `ctunnel://v1_` setup links, `ctunnel-kernel`, health checks, and Connection Test. Active method count is now **22** (11 Direct, 19 Reverse).
+- **Atlas & Helios (C-Tunnel Originals — Core Engines).** Reverse L4 forwarding over pinned TLS 1.3. Atlas pairs a single TCP and UDP port with live path switching and buffer/queue telemetry across CLI, Web Panel, and Telegram. Helios multiplexes TCP streams and UDP forwards over one smux v2 pinned TLS 1.3 connection. Both peers need v2.2.1.
+- **Full Persian (RTL) Web Panel & Lightweight UI.** Persistent EN (LTR) / فارسی (RTL) language switcher (`854` EN / `854` FA keys with 100% key and placeholder parity), lightweight **Total Traffic** dashboard with Download/Upload split bar, dark charcoal and milky light themes, single-HTML CSP-compliant inline i18n injection, and verified Sponsor Space rendering across desktop and mobile.
+- **End-to-End Connection Test (Zero False Positives).** End-to-end transport handshake, TLS/pin and mutual auth verification, and byte-for-byte bidirectional random payload echo across `atlas`, `helios`, `faketcp`, `ws`, `wsmux`, `wss`, `wssmux`, `quic-datagram` (`quicgram`), gaming, stealth, and legacy transports. Adds `POST /api/linktest/verify` and stage-by-stage diagnostics (`control`, `dial`, `tls`, `handshake`, `auth`, `roundtrip`, `timeout`, `mismatch`, `ok`).
+- **IPv6 peer connectivity & compact `ctunnel://v1_` setup links.** End-to-end IPv6 support across kernel, TUN, FRP, L4, and XGRE+FRP tunnels (including PROXY v2 IPv6 client addresses). Compact `ctunnel://v1_` links display on a single scrollable line with one-click copying while keeping legacy link import working.
+- **CLI IPv6 prompt.** Asks `Use IPv6? [y/N]` before method selection and address detection in manual setup.
 
-- The CLI asks `Use IPv6? [y/N]` before selecting a method or detecting or prompting for addresses in manual tunnel setup. Enter and `n` select IPv4. Imported setup links retain their IP family.
+### Changed
 
-- **IPv6 peer connectivity.** Added end-to-end IPv6 support across kernel, TUN, FRP, L4 and XGRE+FRP tunnels, including IPv6 client addresses in PROXY v2 and peer status in the CLI, Web Panel and Telegram Bot. PCK, FakeTCP and the ICMP data tunnel use IPv4. Native SIT and 6to4-GRE require outer IPv4. Raw Direct 6to4 also requires outer IPv4. Its reverse TCP and direct TURBO/HYPER TCP carriers support IPv6 peers.
+- **Low-RAM Hardening & Systemd Defaults.** Tightened `smux` buffers (`Eco: 8/2 MiB`, `Turbo: 24/6 MiB`, `Hyper: 48/12 MiB`) and updated systemd units to `GOGC=80` with `GOMEMLIMIT=256MiB` (`ctunnel-engine@`), `128MiB` (`ctunnel-panel`), and `96MiB` (`ctunnel-agent`, `ctunnel-proxy`). Existing tunnel configs inherit these tighter limits automatically on upgrade or reinstall.
+- **Automatic Reinstall & Upgrade Service Restarts.** `install.sh` (online, offline, CLI updater, and panel self-update) migrates all systemd units, runs `daemon-reload`, and automatically restarts active **and** `activating (auto-restart)`/`reloading` `ctunnel-engine@*`, `ctunnel-panel`, `ctunnel-agent`, and `ctunnel-proxy` services without wiping tunnel configs or waking manually stopped tunnels.
+- **C-Tunnel Originals grouping.** Separates Core Engines (Atlas and Helios, Reverse only) from Gaming (Direct and Reverse). Reverse Layer 4 offers `ws`, `wsmux`, `wss`, `wssmux`, `faketcp`, `udp`, `tcp`, `tcpmux`, and `quic-datagram` (`quicgram`).
+- **Ocean-Wave Traffic Chart & Sorting.** Smooth Bezier overview traffic chart with 5m/15m/6h/12h/24h/7d/30d ranges and gap preservation; tunnel list sorts by ascending port by default.
+- **Documentation & Adoption.** Updated English, Persian, and Russian READMEs with **108,316 downloads**, `Fake TCP`, Persian RTL UI, end-to-end Connection Test, Low-RAM fixes, and CLI/Telegram fixes.
 
 ### Fixed
 
-- Failover preserves the listening peer when switching between a legacy interface-less transport and a native L4 backup. Update both peers together for this pairing.
-
-- **Send Real Client IP.** Editing only this option applies live on v2.2.1 engines and preserves existing TCP connections. With both ends enabled, new public TCP forwards deliver the verified IPv4 or IPv6 source address and port in a PROXY v2 header. Configure the destination to accept PROXY v2 before enabling it. Match both settings when interoperating with v2.2.0.
-- **Web Panel peer status.** The panel waits for the same peer verification used by the CLI and Telegram Bot across the tunnel catalog. XGRE+FRP with multiple lanes now verifies the peer over the selected tunnel route instead of requiring replies on a single interface. The panel shows a connected peer as **Connected**.
-- **Transport reliability.** RUDP-FEC and GAME-FEC use one carrier for their shared FEC and replay state. Pooled carriers release blocked reads on cancellation, and PCK accounts for the Linux loopback link header.
-
-- **Reverse UDP, GAME-FEC and GAME-DUP stability.** The authenticated, multi-message PROXY setup has a bounded 10-second handshake deadline. When a new peer process authenticates, the reverse pool cancels pending negotiations on carriers from the previous peer generation. The pooled UDP dialer derives the KCP key once per run and keeps a separate cipher instance for each connection. Updated kcp-go to v5.7.8 so closing a listener frees sessions still in its accept queue.
+- **Severe Memory & Goroutine Leak Fixes.** Eliminated idle HTTP transport/goroutine leaks in sponsor refresh and Telegram relay/test paths, converted local sponsor media loading to streaming (98% lower allocation spike), fixed immediate `smux` dead-session teardown via `waitMuxClosed` (`AcceptStream`), drained HTTP response bodies for keep-alive reuse, pruned deleted tunnel pings and abandoned bot prompts, capped/pruned `loginLimiter` and `tgSessionStore` (4,096 entries), compacted rolling traffic history in place, recycled Atlas reservation buffers, guarded `sync.Pool.Put` buffer capacities, canceled KCP linger timers on abort, and fixed PCK relink cancellation and `serveUDP` shutdown nil-map race.
+- **Mobile Total Traffic Layout.** Fixed Download/Upload metric stretching and horizontal overflow on `320px`, `360px`, and `390px` viewports across Dark/Light and EN/FA (0px stretch, 0px overflow). Also fixed RTL dual-value meter bidi ordering and sidebar grid placement.
+- **CLI Single-Press `9` Exit After Fresh Install.** Fixed EOF handling, Persian/Arabic numeral normalization (`۹`), and ANSI/bracketed-paste stripping in `pkg/cli/ui.go` and `pkg/cli/menu.go`, set `CTUNNEL_NO_MENU=1` in the CLI updater, and fed `</dev/null` to `apt-get` in `install.sh`.
+- **Telegram Bot `/start` Live Auto-Update.** Slow `/start` health probes now capture the temporary message ID and automatically `editMessageText` that exact message with live tunnel status (or timeout fallback) while cancelling stale updates on user interaction or shutdown.
+- **Telegram Bot 30-Minute Panel Link Expiry.** Added `iat` to signed login tokens, enforced `maxPanelTokenTTL = 30m`, capped Telegram-link session cookies strictly to the link's 30-minute boundary with automatic expired-session purging, rejected expired links on both API and browser GET routes with HTTP `401 Unauthorized`, and added a localized expired-link login banner.
+- **Connection Test Accuracy & Job Lifecycle.** Removed shallow TCP dial fallbacks and ignored-speed-error recommendations, verified echoed payload bytes end-to-end, added `SetResetCallback` for stale responder rows, waited for `job.done` on stop before releasing `s.testSlot`, woke SSE subscribers on job prune/evict, and fixed frontend stale error/spinner states.
+- **Transport & Peer Reliability.** Preserved listening peers during failover, enabled live `Send Real Client IP` updates (PROXY v2), aligned Web Panel peer status verification with CLI/Telegram, hardened reverse UDP/GAME-FEC/GAME-DUP handshakes, and upgraded `kcp-go` to v5.7.8.
 
 ## [2.2.0]
 

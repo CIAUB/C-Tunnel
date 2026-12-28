@@ -103,7 +103,10 @@ func fetchIP(parent context.Context, hc *http.Client, url string, v6 bool) strin
 	if err != nil {
 		return ""
 	}
-	defer res.Body.Close()
+	defer func() {
+		_, _ = io.Copy(io.Discard, io.LimitReader(res.Body, 4<<10))
+		_ = res.Body.Close()
+	}()
 	if res.StatusCode != http.StatusOK {
 		return ""
 	}

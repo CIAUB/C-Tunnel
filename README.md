@@ -4,6 +4,7 @@
 
 <p align="center">
   <a href="https://github.com/CIAUB/C-Tunnel/releases/latest"><img src="https://img.shields.io/github/v/release/CIAUB/C-Tunnel?color=b91c1c&amp;label=release" alt="Latest public release"></a>
+  <img src="https://img.shields.io/badge/Downloads-108%2C316-0d9488?logo=github&amp;logoColor=white" alt="108,316 downloads">
   <a href="https://github.com/CIAUB/C-Tunnel/actions/workflows/ci.yml"><img src="https://github.com/CIAUB/C-Tunnel/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
   <img src="https://img.shields.io/badge/Go-1.26.2%2B-00ADD8?logo=go&amp;logoColor=white" alt="Go 1.26.2+">
   <img src="https://img.shields.io/badge/Linux-amd64%20%7C%20arm64%20%7C%20armv7-333?logo=linux&amp;logoColor=white" alt="Linux amd64, arm64, armv7">
@@ -13,7 +14,18 @@
 
 # C-Tunnel
 
-Forward ports from a server in Iran to one or more servers abroad (Kharej). This guide describes the **v2.2.1 source revision** in this tree.
+Forward ports from a server in Iran to one or more servers abroad (Kharej). Trusted across **108,316 downloads** — this guide describes the **v2.2.1 source revision** in this tree.
+
+### Highlights
+
+- **108,316+ Downloads**: Production-hardened across diverse Iran–Kharej network paths and low-resource VPS deployments.
+- **New `Fake TCP` (`faketcp`) Protocol**: Reverse Layer 4 transport carrying encrypted TCP and UDP streams inside 20-byte TCP-like framed UDP packets with 3-way handshake, AEAD encryption, keepalive, replay protection, optional RST guard, and zero raw-socket requirement.
+- **Full Persian (RTL) Web Panel & Lightweight UI**: Persistent EN (LTR) / فارسی (RTL) switcher, lightweight Total Traffic dashboard with proportional download/upload split, refined dual theme (dark charcoal & milky light), and responsive mobile layout with zero horizontal overflow.
+- **Upgraded End-to-End Connection Test (Zero False Positives)**: Genuine end-to-end transport and protocol handshake plus bidirectional payload round-trip verification with stage-by-stage diagnostics (`control`, `dial`, `tls`, `handshake`, `auth`, `roundtrip`, `timeout`, `mismatch`, `ok`) across all protocols (`atlas`, `helios`, `faketcp`, `ws`, `wsmux`, `wss`, `wssmux`, `quic-datagram`, gaming).
+- **Reliability, Low-RAM & Bug Fixes**:
+  - Eliminated goroutine, HTTP transport, buffer pool, and map memory leaks with low-RAM hardening (`GOGC=80` and tuned `GOMEMLIMIT` for 512 MB–1 GB VPS servers).
+  - Fixed single-press `9` exit in the CLI right after a fresh installation.
+  - Added live auto-updating Telegram Bot `/start` status messages and strict server-side 30-minute expiration for passwordless panel login links.
 
 1. [Install](#install)
 2. [Choose a method](#choose-a-method)
@@ -39,17 +51,19 @@ The installer on public `main` downloads the [latest public stable release](http
 
 ## Choose a method
 
-This source tree offers **21 active methods**, with **11 in Direct** and **18 in Reverse**. All 21 support IPv4 and IPv6 peer addresses.
+This source tree offers **22 active methods**, with **11 in Direct** and **19 in Reverse**. All 22 support IPv4 and IPv6 peer addresses.
 
 | Available in | Methods |
 | --- | --- |
 | Direct and Reverse | `ipip`, `gre`, `xgre`, `stealth-tcp`, `stealth-ws` |
 | Direct only | `wireguard`, `eoip`, `vxlan` |
-| Reverse only | `tcp`, `tcpmux`, `ws`, `wsmux`, `wss`, `wssmux`, `udp`, `quic-datagram` |
+| Reverse only | `faketcp`, `tcp`, `tcpmux`, `ws`, `wsmux`, `wss`, `wssmux`, `udp`, `quic-datagram` |
 | **C-Tunnel Originals · Core Engines** (Reverse) | `atlas`, `helios` |
 | **C-Tunnel Originals · Gaming** (Direct and Reverse) | `game-udp`, `game-fec`, `game-dup` |
 
 Choose **C-Tunnel Originals** in the CLI or web panel. **Core Engines** groups Atlas and Helios for Reverse tunnels. Under **Gaming**, use `game-udp` for direct delivery, `game-fec` for loss recovery or `game-dup` for redundant delivery.
+
+**Fake TCP** (`faketcp`) is a Reverse Layer 4 transport that carries encrypted TCP and UDP streams inside 20-byte TCP-like framed UDP packets with a 3-way handshake, AEAD encryption, keepalive, replay protection, optional RST guard, and zero raw-socket requirement.
 
 **Reverse WebSocket** is back under **Layer 4**. Choose `ws` or `wsmux` for WebSocket, or `wss` or `wssmux` for WebSocket over TLS. The `mux` variants share a connection across streams.
 
@@ -68,7 +82,7 @@ Existing **Legacy Direct L4** tunnels keep their direction and remain manageable
 
 New setup links start with `ctunnel://v1_`. Update the receiving server before importing one. Older links still work. In the web panel, **Copy** copies the entire link, including the part outside the visible field.
 
-To compare transports, start **Connection Test** on Iran and paste its test link on Kharej. Choose **All Methods** or **Select Methods**. All 21 methods support IPv4 and IPv6 tests. Generate a fresh link for each address family and keep it private. Atlas, Helios and QUIC DATAGRAM use a temporary pinned listener, UDP echo for latency and loss, and TCP streams for throughput. Raw IP probes need raw socket privileges.
+To compare transports, start **Connection Test** on Iran and paste its test link on Kharej. Choose **All Methods** or **Select Methods**. All 22 methods support IPv4 and IPv6 tests. Generate a fresh link for each address family and keep it private. Each tested protocol performs genuine end-to-end transport and protocol handshake verification plus bidirectional payload round-trip checks with stage-by-stage diagnostics (`control`, `dial`, `tls`, `handshake`, `auth`, `roundtrip`, `timeout`, `mismatch`, `ok`) — eliminating false positives across `atlas`, `helios`, `faketcp`, `ws`, `wsmux`, `wss`, `wssmux`, `quic-datagram`, gaming, and kernel carriers. Raw IP probes need raw socket privileges.
 
 If the control UDP port does not answer, updated peers can coordinate Layer 4 tests and return the final report over the pinned TCP test listener. Keep the TCP test port and the transport’s own tunnel port reachable. A UDP transport still needs its UDP path.
 
@@ -76,13 +90,13 @@ For a TCP measurement through a paired Atlas tunnel, use a private Iran-side tes
 
 ### Resource usage
 
-WSMux reuses buffers and avoids copying received frames into an intermediate buffer. Atlas checks healthy idle paths less often. The panel stores recent samples in a ring buffer. The supplied systemd units set soft Go memory limits of 512 MiB per engine and 192 MiB for the panel.
+WSMux reuses buffers and avoids copying received frames into an intermediate buffer. Atlas checks healthy idle paths less often, and shared HTTP transports, buffer pools, goroutines, and state maps are strictly bounded against memory leaks. The panel stores recent samples in a ring buffer. The supplied systemd units tune Go GC (`GOGC=80`) and soft memory targets for 512 MB–1 GB VPS servers: **256 MiB** per engine, **128 MiB** for the web panel, and **96 MiB** each for the agent and built-in proxy.
 
-For Atlas, `GOMEMLIMIT` sets a soft memory target for each Go engine process. Atlas defaults to 512 MiB when unset. The TCP buffer and UDP queue have separate hard caps. For example, run `sudo systemctl edit ctunnel-engine@NAME.service` on a peer and set:
+For an engine instance, `GOMEMLIMIT` sets a soft memory target per Go process. The TCP buffer and UDP queue have separate hard caps. For example, run `sudo systemctl edit ctunnel-engine@NAME.service` on a peer and set:
 
 ```ini
 [Service]
-Environment=GOMEMLIMIT=512MiB
+Environment=GOGC=80 GOMEMLIMIT=512MiB
 ```
 
 Restart the instance with `sudo systemctl restart ctunnel-engine@NAME.service`.
@@ -95,7 +109,7 @@ If only Kharej enables the option, the destination receives a PROXY v2 LOCAL hea
 
 ## Open the web panel
 
-From `sudo ctunnel`, open **Web Panel → Start** and use the printed URL and login code. Use a trusted connection or set up HTTPS before sending the login code over a public network.
+From `sudo ctunnel`, open **Web Panel → Start** and use the printed URL and login code (or open the passwordless link from the Telegram bot, which enforces a strict 30-minute server-side expiration and auto-updates `/start` status messages live). Use a trusted connection or set up HTTPS before sending the login code over a public network. The panel features a persistent **English (LTR) / فارسی (RTL)** language switcher, a lightweight Total Traffic overview, dark charcoal and milky light themes with 7 accent colors, and a responsive mobile layout with zero horizontal overflow.
 
 ![Web panel overview showing host metrics and traffic](assets/panel-overview.png)
 

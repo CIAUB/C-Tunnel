@@ -65,7 +65,20 @@ func (m *outgoing) take() *reservation {
 
 func (st *Stream) clearDatagrams() {
 	for m := range st.out {
-		m.take()
+		if b := m.take(); b != nil {
+			b.recycle()
+		}
+	}
+	for i := range st.messages {
+		if st.messages[i].charge != nil {
+			st.messages[i].charge.recycle()
+		}
+	}
+	if st.partialBuf != nil {
+		st.partialBuf.recycle()
+	}
+	if st.currentUDP != nil {
+		st.currentUDP.recycle()
 	}
 	st.releaseUDP(st.msgBytes)
 	st.messages = nil
@@ -186,6 +199,9 @@ func (st *Stream) queueDatagram(buf *reservation) {
 
 func (st *Stream) receiveDatagram(f frame) {
 	if int(binary.BigEndian.Uint16(f.body))+2 != len(f.body) {
+		if f.charge != nil {
+			f.charge.recycle()
+		}
 		st.s.stats.Dropped++
 		return
 	}
@@ -194,6 +210,9 @@ func (st *Stream) receiveDatagram(f frame) {
 		st.s.stats.Dropped++
 	}
 	if !st.reserveUDP(len(f.body)) {
+		if f.charge != nil {
+			f.charge.recycle()
+		}
 		st.s.stats.Dropped++
 		return
 	}

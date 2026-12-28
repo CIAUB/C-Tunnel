@@ -41,7 +41,10 @@ var fetchLatestRelease = func() (releaseResponse, error) {
 	if err != nil {
 		return releaseResponse{}, err
 	}
-	defer res.Body.Close()
+	defer func() {
+		_, _ = io.Copy(io.Discard, io.LimitReader(res.Body, 4<<10))
+		_ = res.Body.Close()
+	}()
 	if res.StatusCode != http.StatusOK {
 		return releaseResponse{}, &releaseHTTPError{status: res.StatusCode}
 	}

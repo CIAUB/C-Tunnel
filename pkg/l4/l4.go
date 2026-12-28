@@ -33,14 +33,14 @@ import (
 )
 
 // Transports lists the transport names in the order the panel offers them.
-var Transports = []string{"tcp", "tcpmux", "pck", "ws", "wsmux", "wss", "wssmux", "udp", "udpmux", "game-kcp", catalog.MethodQUICDatagram, catalog.MethodAtlas, catalog.MethodHelios}
+var Transports = []string{"tcp", "tcpmux", "pck", "ws", "wsmux", "wss", "wssmux", "udp", "udpmux", "game-kcp", catalog.MethodQUICDatagram, catalog.MethodAtlas, catalog.MethodHelios, catalog.MethodFakeTCP}
 
 // Mux reports whether transport multiplexes streams over a few connections.
 func Mux(transport string) bool {
 	if m, ok := catalog.LookupMethod(transport); ok && m.SupportsNoInterface() {
 		return true
 	}
-	return transport == "tcpmux" || transport == "wsmux" || transport == "wssmux" || transport == "pck" || transport == "udpmux" || transport == "game-kcp" || transport == catalog.MethodQUICDatagram || transport == catalog.MethodAtlas || transport == catalog.MethodHelios
+	return transport == "tcpmux" || transport == "wsmux" || transport == "wssmux" || transport == "pck" || transport == "udpmux" || transport == "game-kcp" || transport == catalog.MethodQUICDatagram || transport == catalog.MethodAtlas || transport == catalog.MethodHelios || transport == catalog.MethodFakeTCP
 }
 
 func validTransport(t string) bool {
@@ -133,6 +133,9 @@ type Config struct {
 	Profile     string
 	Pool, Conns int
 	Logf        func(format string, args ...any)
+	// OnDialError receives classified (stage, reason) diagnostics whenever a
+	// carrier dial, TLS check, handshake, or authentication attempt fails.
+	OnDialError func(stage, reason string)
 }
 
 type profileSpec struct {
@@ -159,7 +162,7 @@ func profileTuning(profile string) profileSpec {
 	case catalog.ProfileHyper:
 		return profileSpec{
 			pool: 32, maxBurst: 128, conns: 8, pckConns: 4,
-			smuxRecvBuf: 128 << 20, smuxStreamBuf: 32 << 20,
+			smuxRecvBuf: 48 << 20, smuxStreamBuf: 12 << 20,
 			kcpWindow: 8192, kcpPCKWindow: 16384, kcpGameWindow: 2048,
 			kcpInterval: 5, kcpGameTick: 3, kcpSockBuf: 16 << 20,
 			udpQueue: 512, wsBuf: 128 << 10, busyPoll: true,
@@ -167,7 +170,7 @@ func profileTuning(profile string) profileSpec {
 	case catalog.ProfileTurbo:
 		return profileSpec{
 			pool: 16, maxBurst: 64, conns: 4, pckConns: 2,
-			smuxRecvBuf: 64 << 20, smuxStreamBuf: 16 << 20,
+			smuxRecvBuf: 24 << 20, smuxStreamBuf: 6 << 20,
 			kcpWindow: 4096, kcpPCKWindow: 8192, kcpGameWindow: 1024,
 			kcpInterval: 10, kcpGameTick: 5, kcpSockBuf: 8 << 20,
 			udpQueue: 256, wsBuf: 64 << 10, busyPoll: false,
@@ -175,7 +178,7 @@ func profileTuning(profile string) profileSpec {
 	default: // ProfileEco
 		return profileSpec{
 			pool: 8, maxBurst: 32, conns: 2, pckConns: 1,
-			smuxRecvBuf: 16 << 20, smuxStreamBuf: 4 << 20,
+			smuxRecvBuf: 8 << 20, smuxStreamBuf: 2 << 20,
 			kcpWindow: 2048, kcpPCKWindow: 4096, kcpGameWindow: 512,
 			kcpInterval: 12, kcpGameTick: 5, kcpSockBuf: 4 << 20,
 			udpQueue: 128, wsBuf: 32 << 10, busyPoll: false,
@@ -231,7 +234,7 @@ func (c *Config) check() error {
 	}
 	if c.Conns <= 0 {
 		c.Conns = prof.conns
-		if c.Transport == "pck" || c.Transport == "udpmux" || isDPIUDPTransport(c.Transport) {
+		if c.Transport == "pck" || c.Transport == "udpmux" || c.Transport == catalog.MethodFakeTCP || isDPIUDPTransport(c.Transport) {
 			c.Conns = prof.pckConns
 		}
 	}
@@ -420,7 +423,12 @@ var dgramBufs = sync.Pool{New: func() any { b := make([]byte, 65537); return &b 
 // UDP datagrams travel on a stream as [length u16][datagram].
 func writeDatagram(w io.Writer, p []byte) error {
 	bp := dgramBufs.Get().(*[]byte)
-	defer dgramBufs.Put(bp)
+	defer func() {
+		if cap(*bp) == 65537 {
+			*bp = (*bp)[:65537]
+			dgramBufs.Put(bp)
+		}
+	}()
 	buf := *bp
 	n := copy(buf[2:], p)
 	binary.BigEndian.PutUint16(buf, uint16(n))
@@ -554,9 +562,11 @@ func copyCounted(dst net.Conn, src net.Conn, n *atomic.Int64, lim *rateLimiter, 
 			if bp == nil {
 				return
 			}
-			if len(*bp) == copyChunk {
+			if cap(*bp) == copyChunk {
+				*bp = (*bp)[:copyChunk]
 				copyBufs.Put(bp)
-			} else {
+			} else if cap(*bp) == smallCopySize {
+				*bp = (*bp)[:smallCopySize]
 				smallCopyBufs.Put(bp)
 			}
 		}()

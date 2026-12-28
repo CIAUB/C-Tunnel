@@ -32,7 +32,7 @@ import (
 )
 
 // StoreDir holds state.json and the per-tunnel env files.
-const StoreDir = "/etc/ctunnel"
+var StoreDir = "/etc/ctunnel"
 
 func loadStore() (*catalog.Store, bool) {
 	st, err := catalog.LoadStore(StoreDir)
@@ -60,7 +60,12 @@ func RunInteractiveMenu() {
 		fmt.Println()
 		Rule()
 
-		switch Ask("Enter your choice [0-9]", "") {
+		choice, ok := AskChoice("Enter your choice [0-9]")
+		if !ok {
+			fmt.Println()
+			return
+		}
+		switch choice {
 		case "0":
 			ConnectionTestScreen()
 		case "1":
@@ -122,6 +127,7 @@ var methodMenu = []methodFamily{
 			{"WSS", "WebSocket Secure (TLS) · wss, wssmux", []string{"wss", "wssmux"}},
 			{"UDP (KCP)", "KCP over UDP with AES", []string{"udp"}},
 			{"QUIC", "TCP streams and UDP datagrams with pinned TLS 1.3", []string{catalog.MethodQUICDatagram}},
+			{"Fake TCP", "TCP-header UDP tunnel with AEAD", []string{catalog.MethodFakeTCP}},
 		}},
 	{originalsFamily, "C-Tunnel Originals", "اختصاصی C-Tunnel · Gaming", "اختصاصی C-Tunnel · Core Engines and Gaming", []methodGroup{
 		{"Core Engines · هستهٔ اختصاصی", "Reverse forwarding over pinned TLS 1.3", []string{catalog.MethodAtlas, catalog.MethodHelios}},
@@ -430,7 +436,7 @@ func setupWizard(role string) {
 	case m.L4():
 		proto := "TCP"
 		switch m.Name {
-		case "udp", catalog.MethodQUICDatagram:
+		case "udp", catalog.MethodQUICDatagram, catalog.MethodFakeTCP:
 			proto = "UDP"
 		case catalog.MethodAtlas:
 			proto = "TCP and UDP"
@@ -1477,7 +1483,7 @@ func updateMenu() {
 		}
 		installer := "https://raw.githubusercontent.com/" + slug + "/main/install.sh"
 		Info("Installing the latest release (every file is SHA-256 checked)")
-		script := fmt.Sprintf(`set -e; f=$(mktemp); curl -fsSL --connect-timeout 15 %q -o "$f"; CTUNNEL_REPO=%q bash "$f"; rm -f "$f"`, installer, slug)
+		script := fmt.Sprintf(`set -e; f=$(mktemp); curl -fsSL --connect-timeout 15 %q -o "$f"; CTUNNEL_NO_MENU=1 CTUNNEL_REPO=%q bash "$f"; rm -f "$f"`, installer, slug)
 		cmd := exec.Command("bash", "-c", script)
 		cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
 		if err := cmd.Run(); err != nil {

@@ -53,6 +53,8 @@ type kcpConn struct {
 
 	closeOnce sync.Once
 	done      chan struct{}
+	lmu       sync.Mutex
+	linger    *time.Timer
 
 	tmu        sync.Mutex
 	slow       bool
@@ -281,7 +283,10 @@ func (c *kcpConn) Close() error {
 		close(c.done)
 		// Bound graceful shutdown even if a stalled writer still holds wmu.
 		s := c.UDPSession
-		time.AfterFunc(kcpLinger, func() { _ = s.Close() })
+		t := time.AfterFunc(kcpLinger, func() { _ = s.Close() })
+		c.lmu.Lock()
+		c.linger = t
+		c.lmu.Unlock()
 		_ = c.CloseWrite()
 		_ = c.SetReadDeadline(time.Now())
 	})
@@ -291,6 +296,12 @@ func (c *kcpConn) Close() error {
 // abort wakes a blocked writer before touching the framing lock. Closing the
 // session directly also bypasses the application-level FIN and linger.
 func (c *kcpConn) abort() {
+	c.lmu.Lock()
+	if c.linger != nil {
+		c.linger.Stop()
+		c.linger = nil
+	}
+	c.lmu.Unlock()
 	_ = c.UDPSession.Close()
 	c.closeOnce.Do(func() { close(c.done) })
 }

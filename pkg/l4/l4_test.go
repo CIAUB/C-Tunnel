@@ -520,3 +520,23 @@ func TestPooledUDPKeyMatchesExistingPeers(t *testing.T) {
 		t.Fatal("existing peer could not decrypt pooled UDP payload")
 	}
 }
+
+func TestLegacyPersistedProfilesInheritTightenedSmuxCaps(t *testing.T) {
+	cases := []struct {
+		profile      string
+		wantRecvBuf  int
+		wantStreamBf int
+	}{
+		{"", 8 << 20, 2 << 20},
+		{"eco", 8 << 20, 2 << 20},
+		{"turbo", 24 << 20, 6 << 20},
+		{"hyper", 48 << 20, 12 << 20},
+	}
+	for _, tc := range cases {
+		cfg := smuxConfigFor(tc.profile)
+		if cfg.MaxReceiveBuffer != tc.wantRecvBuf || cfg.MaxStreamBuffer != tc.wantStreamBf {
+			t.Fatalf("profile %q: got recv=%d stream=%d, want recv=%d stream=%d",
+				tc.profile, cfg.MaxReceiveBuffer, cfg.MaxStreamBuffer, tc.wantRecvBuf, tc.wantStreamBf)
+		}
+	}
+}

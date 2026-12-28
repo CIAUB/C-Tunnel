@@ -59,6 +59,18 @@ func (r *Responder) StartTCP(addr string) (string, func(), error) {
 				}
 				return
 			}
+			if header[0] == ctlL4Diag {
+				data := r.controlL4Diag()
+				var lenHdr [2]byte
+				binary.BigEndian.PutUint16(lenHdr[:], uint16(len(data)))
+				if _, err := conn.Write(lenHdr[:]); err != nil {
+					return
+				}
+				if _, err := conn.Write(data); err != nil {
+					return
+				}
+				continue
+			}
 			size := int(header[1])
 			if size > len(payload) {
 				return
@@ -134,6 +146,34 @@ func sendTestControl(ctx context.Context, c net.Conn, cmd byte, arg uint16, nonc
 	}
 	c.Close()
 	return 0, false
+}
+
+func sendTestControlJSON(ctx context.Context, c net.Conn, cmd byte, arg uint16, nonce [4]byte, payload []byte) ([]byte, bool) {
+	if ctx.Err() != nil || len(payload) > 64 {
+		return nil, false
+	}
+	deadline := time.Now().Add(5 * time.Second)
+	if d, ok := ctx.Deadline(); ok && d.Before(deadline) {
+		deadline = d
+	}
+	_ = c.SetDeadline(deadline)
+	msg := binary.BigEndian.AppendUint16([]byte{cmd, byte(len(payload))}, arg)
+	msg = append(msg, nonce[:]...)
+	msg = append(msg, payload...)
+	if _, err := c.Write(msg); err == nil {
+		var lenHdr [2]byte
+		if _, err = io.ReadFull(c, lenHdr[:]); err == nil {
+			n := int(binary.BigEndian.Uint16(lenHdr[:]))
+			if n <= 4096 {
+				buf := make([]byte, n)
+				if _, err = io.ReadFull(c, buf); err == nil {
+					return buf, true
+				}
+			}
+		}
+	}
+	c.Close()
+	return nil, false
 }
 
 func sendTCPReport(ctx context.Context, l Link, token []byte, nonce [4]byte, data []byte) {

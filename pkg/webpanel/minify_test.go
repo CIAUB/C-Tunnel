@@ -20,8 +20,11 @@ func TestServedPanelMinifiesAndMatchesCSPHashes(t *testing.T) {
 	if !strings.Contains(string(p.raw), wantVersion) || strings.Contains(string(p.raw), "{{PANEL_VERSION}}") {
 		t.Fatal("login page does not contain the build version")
 	}
-	if len(p.raw) == 0 || len(p.raw) >= len(indexHTML) {
-		t.Fatalf("expected minified index smaller than raw: raw=%d orig=%d", len(p.raw), len(indexHTML))
+	if len(p.raw) == 0 || len(p.raw) >= len(indexHTML)+len(i18nJS) {
+		t.Fatalf("expected minified index smaller than raw+i18n: raw=%d orig=%d", len(p.raw), len(indexHTML)+len(i18nJS))
+	}
+	if strings.Contains(string(p.raw), "/*{{PANEL_I18N}}*/") || !strings.Contains(string(p.raw), "CT_I18N") {
+		t.Fatal("served panel did not inject i18n dictionary")
 	}
 	if len(p.gz) == 0 || len(p.gz) >= len(p.raw) {
 		t.Fatalf("expected gzip smaller than minified raw: gz=%d raw=%d", len(p.gz), len(p.raw))

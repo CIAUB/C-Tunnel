@@ -102,7 +102,10 @@ func (b *Bot) call(ctx context.Context, method string, params, out any) error {
 		}
 		return fmt.Errorf("telegram %s: %s", method, b.redact(err))
 	}
-	defer res.Body.Close()
+	defer func() {
+		_, _ = io.Copy(io.Discard, io.LimitReader(res.Body, 4<<10))
+		_ = res.Body.Close()
+	}()
 	var r struct {
 		OK          bool   `json:"ok"`
 		ErrorCode   int    `json:"error_code"`
@@ -539,7 +542,10 @@ func (b *Bot) sendDocumentRaw(ctx context.Context, chat, filename string, data [
 	if err != nil {
 		return fmt.Errorf("telegram sendDocument: %s", b.redact(err))
 	}
-	defer res.Body.Close()
+	defer func() {
+		_, _ = io.Copy(io.Discard, io.LimitReader(res.Body, 4<<10))
+		_ = res.Body.Close()
+	}()
 	var out struct {
 		OK          bool   `json:"ok"`
 		ErrorCode   int    `json:"error_code"`
@@ -581,7 +587,10 @@ func (b *Bot) DownloadFile(ctx context.Context, fileID string, maxBytes int64) (
 	if err != nil {
 		return nil, fmt.Errorf("telegram download: %s", b.redact(err))
 	}
-	defer res.Body.Close()
+	defer func() {
+		_, _ = io.Copy(io.Discard, io.LimitReader(res.Body, 4<<10))
+		_ = res.Body.Close()
+	}()
 	if res.StatusCode != http.StatusOK {
 		return nil, fmt.Errorf("telegram download: HTTP %d", res.StatusCode)
 	}

@@ -375,6 +375,9 @@ func (c *client) fail(ctx context.Context, what string, err error) {
 func (c *client) connect(ctx context.Context) (net.Conn, *sessionAuth, bool) {
 	conn, auth, err := dialAndHandshake(ctx, c.cfg, c.guard, c.runID)
 	if err != nil {
+		if ctx.Err() == nil {
+			c.cfg.recordDialError(c.st, err)
+		}
 		c.fail(ctx, "connect", err)
 		return nil, nil, false
 	}
@@ -450,6 +453,9 @@ func (c *client) muxWorker(ctx context.Context) {
 		sess, err := c.cfg.authenticatedMux(conn, true, c.st)
 		if err != nil {
 			conn.Close()
+			if ctx.Err() == nil {
+				c.cfg.recordDialError(c.st, err)
+			}
 			c.fail(ctx, "session", err)
 			continue
 		}

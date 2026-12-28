@@ -401,7 +401,7 @@ func Normalize(tc *catalog.TunnelConfig, others []catalog.TunnelConfig) error {
 		tc.TunnelID = 0
 	}
 
-	if m.Crypt() {
+	if m.Crypt() || m.Name == catalog.MethodFakeTCP {
 		if tc.Padding == 0 {
 			tc.Padding = DefaultPad
 		}

@@ -35,8 +35,14 @@ func (h trafficHistory) record(now time.Time, seconds, rx, tx float64) {
 	for minutes, step := range trafficSteps {
 		rows := h[minutes]
 		start := end - int64(minutes)*60000
-		for len(rows) > 0 && rows[0].EndMS < start {
-			rows = rows[1:]
+		drop := 0
+		for drop < len(rows) && rows[drop].EndMS < start {
+			drop++
+		}
+		if drop > 0 {
+			n := copy(rows, rows[drop:])
+			clear(rows[n:])
+			rows = rows[:n]
 		}
 		var last int64
 		if len(rows) > 0 {

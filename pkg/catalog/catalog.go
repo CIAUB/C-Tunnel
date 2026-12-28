@@ -136,6 +136,7 @@ const (
 	MethodQUICDatagram = "quic-datagram"
 	MethodAtlas        = "atlas"
 	MethodHelios       = "helios"
+	MethodFakeTCP      = "faketcp"
 )
 
 const (
@@ -180,7 +181,7 @@ var Methods = []MethodSpec{
 	{ID: 39, Name: "gtp-u", Title: "GTP-U G-PDU framing (mobile core) + AES-256-GCM", Family: FamilyUDPCrypt, Overhead: 61, NeedsPort: true, Userspace: true, Legacy: true},
 	{ID: 40, Name: "esp-udp", Title: "IPsec ESP-in-UDP framing (NAT-T) + AES-256-GCM", Family: FamilyUDPCrypt, Overhead: 61, NeedsPort: true, Userspace: true, Legacy: true},
 
-	{ID: 37, Name: "faketcp", Title: "Hand-built TCP segments with TLS records + AES-256-GCM", Summary: "Bypasses UDP blocks using stateless hand-built TCP segments carrying TLS records.", Family: FamilyStealth, Overhead: 82, NeedsPort: true, Userspace: true, Legacy: true},
+	{ID: 37, Name: MethodFakeTCP, Title: "Fake TCP (TCP-header UDP tunnel + AEAD)", Summary: "Carries encrypted TCP and UDP streams inside 20-byte TCP-like framed UDP packets with 3-way handshake, keepalive, and replay protection.", Family: FamilyReverseL4, Overhead: 68, NeedsPort: true, Userspace: true},
 	{ID: 38, Name: "icmp", Title: "ICMP echo (ping) + AES-256-GCM", Summary: "Emergency stealth tunnel inside ICMP ping packets when TCP and UDP are blocked.", Family: FamilyStealth, Overhead: 53, Userspace: true, Legacy: true},
 	{ID: 50, Name: "stealth-tcp", Title: "Stealth TCP (TLS 1.3 record framing + AES-256-GCM · Multi-Stream L3)", Summary: "Encrypted multi-stream L3 TUN tunnel shaped like TLS 1.3 ApplicationData over BBR TCP. Works in Direct and Reverse modes.", Family: FamilyStealth, Overhead: 61, NeedsPort: true, Userspace: true},
 	{ID: 51, Name: "stealth-ws", Title: "Stealth WebSocket (Encrypted WS + AES-256-GCM · Multi-Stream L3)", Summary: "Encrypted multi-stream L3 TUN tunnel over WebSocket with secret path and optional Host/SNI. Works in Direct and Reverse modes.", Family: FamilyStealth, Overhead: 72, NeedsPort: true, Userspace: true},

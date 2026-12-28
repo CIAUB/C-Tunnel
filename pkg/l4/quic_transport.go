@@ -145,9 +145,10 @@ func dialQUIC(ctx context.Context, cfg *Config, addr string) (net.Conn, error) {
 		cleanup()
 		return nil, err
 	}
-	context.AfterFunc(peer.Context(), cleanup)
+	stopCleanup := context.AfterFunc(peer.Context(), cleanup)
 	stream, err := peer.OpenStreamSync(ctx)
 	if err != nil {
+		stopCleanup()
 		_ = peer.CloseWithError(0, "")
 		cleanup()
 		return nil, err

@@ -264,17 +264,23 @@ func validDiskItems(storeDir string, s State) []MediaItem {
 	return out
 }
 
-func loadLocalDirItems(dir string) ([]MediaItem, map[string][]byte) {
+const (
+	maxTrackedStores = 64
+	kickedTTL        = 2 * time.Minute
+)
+
+func scanLocalDirItems(dir string) []MediaItem {
 	if dir == "" {
-		return nil, nil
+		return nil
 	}
 	entries, err := os.ReadDir(dir)
 	if err != nil {
-		return nil, nil
+		return nil
 	}
 	sort.Slice(entries, func(i, j int) bool { return entries[i].Name() < entries[j].Name() })
 	var items []MediaItem
-	blobs := map[string][]byte{}
+	seen := map[string]bool{}
+	var copyBuf [32 << 10]byte
 	for _, e := range entries {
 		if e.IsDir() || !IsSponsorMediaName(e.Name()) {
 			continue
@@ -283,35 +289,95 @@ func loadLocalDirItems(dir string) ([]MediaItem, map[string][]byte) {
 		if err != nil || info.Size() <= 0 || info.Size() > maxImageBytes {
 			continue
 		}
-		b, err := os.ReadFile(filepath.Join(dir, e.Name()))
-		if err != nil {
+		h, mime, kind, ok := inspectLocalMediaFile(filepath.Join(dir, e.Name()), copyBuf[:])
+		if !ok || seen[h] {
 			continue
 		}
-		mime, kind, ok := DetectMediaMIME(b)
-		if !ok {
-			continue
-		}
-		h := shortHash(b)
-		if _, dup := blobs[h]; dup {
-			continue
-		}
-		blobs[h] = b
+		seen[h] = true
 		items = append(items, MediaItem{Name: e.Name(), Hash: h, Type: mime, Kind: kind})
 		if len(items) >= maxMediaItems {
 			break
 		}
 	}
-	return items, blobs
+	return items
 }
 
-func loadCustomState(storeDir string) (State, map[string][]byte, bool) {
+func readLocalDirBlob(dir, wantHash string) ([]byte, bool) {
+	if dir == "" || wantHash == "" {
+		return nil, false
+	}
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return nil, false
+	}
+	sort.Slice(entries, func(i, j int) bool { return entries[i].Name() < entries[j].Name() })
+	var copyBuf [32 << 10]byte
+	seen := 0
+	for _, e := range entries {
+		if e.IsDir() || !IsSponsorMediaName(e.Name()) {
+			continue
+		}
+		info, err := e.Info()
+		if err != nil || info.Size() <= 0 || info.Size() > maxImageBytes {
+			continue
+		}
+		p := filepath.Join(dir, e.Name())
+		h, _, _, ok := inspectLocalMediaFile(p, copyBuf[:])
+		if !ok {
+			continue
+		}
+		if h == wantHash {
+			b, err := os.ReadFile(p)
+			if err != nil || len(b) == 0 || len(b) > maxImageBytes {
+				return nil, false
+			}
+			return b, true
+		}
+		seen++
+		if seen >= maxMediaItems {
+			break
+		}
+	}
+	return nil, false
+}
+
+// inspectLocalMediaFile sniffs magic bytes and computes shortHash by streaming
+// through copyBuf instead of buffering the full file (up to 15 MiB) in RAM.
+func inspectLocalMediaFile(path string, copyBuf []byte) (hash, mime, kind string, ok bool) {
+	f, err := os.Open(path)
+	if err != nil {
+		return "", "", "", false
+	}
+	defer f.Close()
+	var head [512]byte
+	hn, err := io.ReadFull(f, head[:])
+	if err != nil && err != io.EOF && err != io.ErrUnexpectedEOF {
+		return "", "", "", false
+	}
+	mime, kind, ok = DetectMediaMIME(head[:hn])
+	if !ok {
+		return "", "", "", false
+	}
+	hw := sha256.New()
+	hw.Write(head[:hn])
+	if hn == len(head) {
+		if _, err := io.CopyBuffer(hw, io.LimitReader(f, maxImageBytes-int64(hn)+1), copyBuf); err != nil {
+			return "", "", "", false
+		}
+	}
+	var sum [sha256.Size]byte
+	hw.Sum(sum[:0])
+	return hex.EncodeToString(sum[:8]), mime, kind, true
+}
+
+func loadCustomState(storeDir string) (State, bool) {
 	if storeDir == "" {
-		return State{}, nil, false
+		return State{}, false
 	}
 	dir := customDir(storeDir)
-	items, blobs := loadLocalDirItems(dir)
+	items := scanLocalDirItems(dir)
 	if len(items) == 0 {
-		return State{}, nil, false
+		return State{}, false
 	}
 	st := DefaultState()
 	st.Items = items
@@ -323,7 +389,7 @@ func loadCustomState(storeDir string) (State, map[string][]byte, bool) {
 		link, btn := parseLinkFile(string(b), st.Link)
 		st.Link, st.ButtonText = link, btn
 	}
-	return st, blobs, true
+	return st, true
 }
 
 // Load returns the active Sponsor Space state without touching the network.
@@ -331,7 +397,7 @@ func loadCustomState(storeDir string) (State, map[string][]byte, bool) {
 // (2) remote disk cache (<storeDir>/sponsor), (3) optional LocalAssetsDir,
 // (4) built-in native embedded banner + promo video pool.
 func Load(storeDir string) State {
-	if st, _, ok := loadCustomState(storeDir); ok {
+	if st, ok := loadCustomState(storeDir); ok {
 		return st
 	}
 	s, ok := loadDisk(storeDir)
@@ -345,7 +411,7 @@ func Load(storeDir string) State {
 			return s
 		}
 	}
-	if localItems, _ := loadLocalDirItems(LocalAssetsDir); len(localItems) > 0 {
+	if localItems := scanLocalDirItems(LocalAssetsDir); len(localItems) > 0 {
 		def := DefaultState()
 		def.Items = localItems
 		def.Hash, def.Type, def.Kind = localItems[0].Hash, localItems[0].Type, localItems[0].Kind
@@ -402,6 +468,14 @@ func PickFiltered(storeDir, excludeHash, preferKind string) (State, MediaItem, b
 	}
 	chosen := pool[randInt(len(pool))]
 	lastPickMu.Lock()
+	if len(lastPickedBy) >= maxTrackedStores {
+		if _, exists := lastPickedBy[storeDir]; !exists {
+			for k := range lastPickedBy {
+				delete(lastPickedBy, k)
+				break
+			}
+		}
+	}
 	lastPickedBy[storeDir] = chosen.Hash
 	lastPickMu.Unlock()
 	st.Hash, st.Type, st.Kind = chosen.Hash, chosen.Type, chosen.Kind
@@ -449,8 +523,8 @@ func MediaByHash(storeDir, hash string) ([]byte, MediaItem, error) {
 	}
 
 	// 0. Server-local custom drop-in directory (<storeDir>/sponsor/custom).
-	if _, blobs, ok := loadCustomState(storeDir); ok {
-		if b, ok := blobs[target.Hash]; ok && len(b) > 0 {
+	if storeDir != "" {
+		if b, ok := readLocalDirBlob(customDir(storeDir), target.Hash); ok {
 			return b, target, nil
 		}
 	}
@@ -468,10 +542,8 @@ func MediaByHash(storeDir, hash string) ([]byte, MediaItem, error) {
 	}
 	// 3. Optional local assets directory.
 	if LocalAssetsDir != "" {
-		if _, blobs := loadLocalDirItems(LocalAssetsDir); len(blobs) > 0 {
-			if b, ok := blobs[target.Hash]; ok {
-				return b, target, nil
-			}
+		if b, ok := readLocalDirBlob(LocalAssetsDir, target.Hash); ok {
+			return b, target, nil
 		}
 	}
 	// 4. Embedded native defaults.
@@ -502,13 +574,29 @@ func Kick(storeDir string) {
 	if s, ok := loadDisk(storeDir); ok && time.Since(s.Checked) < maxAge {
 		return
 	}
+	now := time.Now()
 	mu.Lock()
-	if running[storeDir] || time.Since(kickedAt[storeDir]) < time.Minute {
+	if running[storeDir] || now.Sub(kickedAt[storeDir]) < time.Minute {
 		mu.Unlock()
 		return
 	}
+	if len(kickedAt) >= maxTrackedStores {
+		for k, ts := range kickedAt {
+			if !running[k] && now.Sub(ts) >= kickedTTL {
+				delete(kickedAt, k)
+			}
+		}
+		if len(kickedAt) >= maxTrackedStores {
+			for k := range kickedAt {
+				if !running[k] {
+					delete(kickedAt, k)
+					break
+				}
+			}
+		}
+	}
 	running[storeDir] = true
-	kickedAt[storeDir] = time.Now()
+	kickedAt[storeDir] = now
 	mu.Unlock()
 	go func() {
 		defer func() {
@@ -546,12 +634,17 @@ func Refresh(storeDir string) error {
 	client := HTTPClient
 	if client == nil {
 		client = newDirectClient()
+		defer client.CloseIdleConnections()
 	}
 	next, blobs, partialNetErr, err := fetch(storeDir, client, ManifestURL, AssetsAPIURL, prev)
 	if (err != nil || partialNetErr) && !errors.Is(err, errWithdrawn) && HTTPClient == nil {
 		if routes := RelayRoutes(storeDir); len(routes) > 0 {
-			if rNext, rBlobs, _, rErr := fetch(storeDir, RelayClientFor(routes), ManifestURL, AssetsAPIURL, prev); rErr == nil || errors.Is(rErr, errWithdrawn) {
-				next, blobs, err = rNext, rBlobs, rErr
+			rClient := RelayClientFor(routes)
+			if rClient != nil {
+				defer rClient.CloseIdleConnections()
+				if rNext, rBlobs, _, rErr := fetch(storeDir, rClient, ManifestURL, AssetsAPIURL, prev); rErr == nil || errors.Is(rErr, errWithdrawn) {
+					next, blobs, err = rNext, rBlobs, rErr
+				}
 			}
 		}
 	}

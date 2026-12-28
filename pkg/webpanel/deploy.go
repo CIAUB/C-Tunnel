@@ -31,15 +31,21 @@ type testDeployment struct {
 }
 
 type methodTestRequest struct {
-	Link    string   `json:"link"`
-	Host    string   `json:"host"`
-	Port    int      `json:"port"`
-	Role    string   `json:"role"`
-	LocalIP string   `json:"local_ip"`
-	Token   string   `json:"token"`
-	Ports   []string `json:"ports"`
-	Mode    string   `json:"mode,omitempty"`
-	Methods []string `json:"methods,omitempty"`
+	Link        string   `json:"link"`
+	Host        string   `json:"host"`
+	Port        int      `json:"port"`
+	Method      string   `json:"method,omitempty"`
+	SNI         string   `json:"sni,omitempty"`
+	StreamTLS   bool     `json:"stream_tls,omitempty"`
+	StreamPin   string   `json:"stream_pin,omitempty"`
+	EchoAddr    string   `json:"echo_addr,omitempty"`
+	EchoUDPAddr string   `json:"echo_udp_addr,omitempty"`
+	Role        string   `json:"role"`
+	LocalIP     string   `json:"local_ip"`
+	Token       string   `json:"token"`
+	Ports       []string `json:"ports"`
+	Mode        string   `json:"mode,omitempty"`
+	Methods     []string `json:"methods,omitempty"`
 }
 
 func resolveTestMethods(req methodTestRequest) ([]string, error) {
@@ -128,6 +134,34 @@ func (s *Server) handleLinkTest(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if req.Link == "" {
+		if strings.TrimSpace(req.Method) != "" {
+			ctx, cancel := context.WithTimeout(r.Context(), 12*time.Second)
+			defer cancel()
+			vr := runVerifyEndpoint(ctx, conntest.VerifySpec{
+				Method:      req.Method,
+				Host:        strings.TrimSpace(req.Host),
+				Port:        req.Port,
+				Token:       req.Token,
+				SNI:         req.SNI,
+				StreamTLS:   req.StreamTLS,
+				StreamPin:   req.StreamPin,
+				EchoAddr:    req.EchoAddr,
+				EchoUDPAddr: req.EchoUDPAddr,
+				Timeout:     8 * time.Second,
+			})
+			writeJSON(w, 200, map[string]any{
+				"ok":                   vr.OK,
+				"connected":            vr.Connected,
+				"stage":                vr.Stage,
+				"reason":               vr.Reason,
+				"rtt_ms":               vr.RTTms,
+				"throughput_mbps":      vr.ThroughputMbps,
+				"bytes_verified":       vr.BytesVerified,
+				"verify":               vr,
+				"deployment_available": false,
+			})
+			return
+		}
 		// Preserve the legacy baseline API, without claiming a protocol was measured.
 		ip := net.ParseIP(strings.TrimSpace(req.Host))
 		if ip == nil || ip.IsUnspecified() || ip.IsMulticast() {
@@ -140,7 +174,23 @@ func (s *Server) handleLinkTest(w http.ResponseWriter, r *http.Request) {
 		ctx, cancel := context.WithTimeout(r.Context(), 40*time.Second)
 		defer cancel()
 		res := speedtest.Run(ctx, net.JoinHostPort(ip.String(), strconv.Itoa(req.Port)), 12)
-		writeJSON(w, 200, map[string]any{"result": res, "text": speedtest.Format(res), "deployment_available": false})
+		stage, reason, connected := "ok", "", true
+		if res.LossPct >= 100 {
+			stage, reason, connected = "dial", res.Reason, false
+		} else if res.SpeedError != "" || res.DownloadMbps <= 0 || res.UploadMbps <= 0 {
+			stage, reason, connected = "handshake", res.Reason, false
+		}
+		writeJSON(w, 200, map[string]any{
+			"result":               res,
+			"text":                 speedtest.Format(res),
+			"stage":                stage,
+			"reason":               reason,
+			"rtt_ms":               res.AvgMs,
+			"throughput_mbps":      res.DownloadMbps + res.UploadMbps,
+			"bytes_verified":       int64(0),
+			"connected":            connected,
+			"deployment_available": false,
+		})
 		return
 	}
 	link, err := conntest.DecodeLink(req.Link)
@@ -173,8 +223,19 @@ func (s *Server) handleLinkTest(w http.ResponseWriter, r *http.Request) {
 		writeError(w, 502, err)
 		return
 	}
-	res := map[string]any{"rows": rows, "text": conntest.Verdict(link.Host, rows), "deployment_available": false}
 	best, ok := chooseBest(rows)
+	sum := summarizeResults(rows, best, ok, "")
+	res := map[string]any{
+		"rows":                 rows,
+		"text":                 conntest.Verdict(link.Host, rows),
+		"stage":                sum.Stage,
+		"reason":               sum.Reason,
+		"rtt_ms":               sum.RTTms,
+		"throughput_mbps":      sum.ThroughputMbps,
+		"bytes_verified":       sum.BytesVerified,
+		"connected":            sum.Connected,
+		"deployment_available": false,
+	}
 	if ok {
 		id, e := randomID()
 		if e != nil {

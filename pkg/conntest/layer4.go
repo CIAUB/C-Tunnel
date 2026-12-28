@@ -7,6 +7,7 @@ import (
 	"crypto/sha256"
 	"encoding/binary"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"log"
@@ -31,8 +32,37 @@ const (
 	ctlL4Measure     = 'M'
 	ctlL4Read        = 'N'
 	ctlL4ReadV2      = 'O'
+	ctlL4Diag        = 'G'
 	ctlL4Stop        = 'S'
 )
+
+type l4Diag struct {
+	State         int     `json:"s"`
+	Phase         int     `json:"p"`
+	Received      int     `json:"o"`
+	Sent          int     `json:"n"`
+	RTTms         float64 `json:"r"`
+	JitterMs      float64 `json:"j"`
+	DownMbps      float64 `json:"d"`
+	UpMbps        float64 `json:"u"`
+	BytesVerified int64   `json:"b,omitempty"`
+	Stage         string  `json:"st,omitempty"`
+	Reason        string  `json:"re,omitempty"`
+	UDPVerified   bool    `json:"uv,omitempty"`
+}
+
+func sanitizeDiag(s string, maxLen int) string {
+	out := make([]byte, 0, min(len(s), maxLen))
+	for i := 0; i < len(s) && len(out) < maxLen; i++ {
+		c := s[i]
+		if c >= 32 && c <= 126 {
+			out = append(out, c)
+		} else if c == '\n' || c == '\t' || c == '\r' {
+			out = append(out, ' ')
+		}
+	}
+	return string(out)
+}
 
 const (
 	l4Running = 1
@@ -116,11 +146,20 @@ type l4Responder struct {
 	fwd       int
 	result    uint64
 	resultV2  uint64
+	diag      l4Diag
 	started   map[uint32]bool
 	idle      *time.Timer
 
 	startNonce  uint32
 	startResult uint64
+}
+
+func (r *Responder) controlL4Diag() []byte {
+	r.l4.mu.Lock()
+	d := r.l4.diag
+	r.l4.mu.Unlock()
+	b, _ := json.Marshal(d)
+	return b
 }
 
 func (r *Responder) controlL4(cmd byte, arg uint16, nonce uint32, body []byte, remoteIP string) uint64 {
@@ -169,6 +208,7 @@ func (r *Responder) controlL4(cmd byte, arg uint16, nonce uint32, body []byte, r
 		t.started[nonce] = true
 		t.result = packL4(l4Running, 0, 0, 0, 0, 0)
 		t.resultV2 = packL4V2(l4Running, l4PhaseEcho, 0, 0, 0, 0, 0)
+		t.diag = l4Diag{State: l4Running, Phase: l4PhaseEcho, Sent: Probes}
 		go r.measureL4(t.ctx, t.stats, t.fwd, t.datagrams)
 		return 0
 	case ctlL4Read:
@@ -255,6 +295,7 @@ func (r *Responder) launchL4(cfg l4.Config, target int) error {
 	t.mu.Lock()
 	t.ctx, t.datagrams = ctx, cfg.StreamIdentityPath != ""
 	t.cancel, t.done, t.stats, t.fwd, t.result, t.resultV2 = cancel, done, st, fwd, 0, 0
+	t.diag = l4Diag{}
 	t.idle = time.AfterFunc(l4Idle, r.stopL4)
 	t.mu.Unlock()
 	return nil
@@ -274,6 +315,7 @@ func (r *Responder) startCarrierDirect(remoteIP string, remotePort int, prefix [
 	t.cancel, t.done, t.stats, t.fwd = cancel, done, st, 0
 	t.result = packL4(l4Running, 0, 0, 0, 0, 0)
 	t.resultV2 = packL4V2(l4Running, l4PhaseEcho, 0, 0, 0, 0, 0)
+	t.diag = l4Diag{State: l4Running, Phase: l4PhaseEcho, Sent: Probes}
 	t.idle = time.AfterFunc(l4Idle, r.stopL4)
 	t.mu.Unlock()
 	addr := net.JoinHostPort(remoteIP, strconv.Itoa(remotePort))
@@ -284,6 +326,10 @@ func (r *Responder) startCarrierDirect(remoteIP string, remotePort int, prefix [
 // Existing readers treat l4Failed as a failed row. Updated readers also use
 // its echo count and rates to recover the successful direction of a partial run.
 func (r *Responder) setL4Result(st *l4.Stats, state, phase, recv int, rtt, jitter, down, up float64) {
+	r.setL4Diag(st, state, phase, recv, Probes, rtt, jitter, down, up, 0, "", "", false)
+}
+
+func (r *Responder) setL4Diag(st *l4.Stats, state, phase, recv, sent int, rtt, jitter, down, up float64, bytesVerified int64, stage, reason string, udpVerified bool) {
 	v1State, v2State := state, state
 	if state == l4Done {
 		if recv == 0 || down < 1 || up < 1 {
@@ -298,6 +344,20 @@ func (r *Responder) setL4Result(st *l4.Stats, state, phase, recv int, rtt, jitte
 	if r.l4.stats == st {
 		r.l4.result = packL4(v1State, recv, rtt, jitter, down, up)
 		r.l4.resultV2 = packL4V2(v2State, phase, recv, rtt, jitter, down, up)
+		r.l4.diag = l4Diag{
+			State:         v2State,
+			Phase:         phase,
+			Received:      recv,
+			Sent:          sent,
+			RTTms:         rtt,
+			JitterMs:      jitter,
+			DownMbps:      down,
+			UpMbps:        up,
+			BytesVerified: bytesVerified,
+			Stage:         stage,
+			Reason:        sanitizeDiag(reason, 220),
+			UDPVerified:   udpVerified,
+		}
 	}
 }
 
@@ -307,27 +367,39 @@ func (r *Responder) measureCarrierDirect(ctx context.Context, done chan struct{}
 	defer cancel()
 	rtts := speedtest.CarrierPayloadRTTLive(mctx, addr, prefix, Probes, 20*time.Millisecond, func(_ int, cur []float64) {
 		avg, jit := stats(cur)
-		r.setL4Result(st, l4Running, l4PhaseEcho, len(cur), avg, jit, 0, 0)
+		r.setL4Diag(st, l4Running, l4PhaseEcho, len(cur), Probes, avg, jit, 0, 0, int64(len(cur)*(len(prefix)+64)), "", "", false)
 	})
 	received := len(rtts)
+	bytesVerified := int64(received * (len(prefix) + 64))
 	rtt, jitter := stats(rtts)
 	var down, up float64
+	stage, reason := "roundtrip", ""
 	if received > 0 {
 		var liveDown, liveUp float64
 		// On Iran dialing Kharej: 'U' sends Iran→Kharej (= Kharej Download, stored in up slot)
 		// and 'D' receives Kharej→Iran (= Kharej Upload, stored in down slot).
-		r.setL4Result(st, l4Running, l4PhaseDownload, received, rtt, jitter, 0, 0)
-		down, up, _ = speedtest.MeasureCarrierPayloadLive(mctx, addr, prefix, 200*time.Millisecond, 800*time.Millisecond, func(dir byte, mbps float64) {
+		r.setL4Diag(st, l4Running, l4PhaseDownload, received, Probes, rtt, jitter, 0, 0, bytesVerified, "", "", false)
+		var speedErr error
+		down, up, speedErr = speedtest.MeasureCarrierPayloadLive(mctx, addr, prefix, 200*time.Millisecond, 800*time.Millisecond, func(dir byte, mbps float64) {
 			if dir == 'U' {
 				liveUp = mbps
-				r.setL4Result(st, l4Running, l4PhaseDownload, received, rtt, jitter, liveDown, liveUp)
+				r.setL4Diag(st, l4Running, l4PhaseDownload, received, Probes, rtt, jitter, liveDown, liveUp, bytesVerified, "", "", false)
 			} else {
 				liveDown = mbps
-				r.setL4Result(st, l4Running, l4PhaseUpload, received, rtt, jitter, liveDown, liveUp)
+				r.setL4Diag(st, l4Running, l4PhaseUpload, received, Probes, rtt, jitter, liveDown, liveUp, bytesVerified, "", "", false)
 			}
 		})
+		if speedErr != nil {
+			reason = "carrier throughput failed: " + speedErr.Error()
+		} else if received == Probes && down > 0 && up > 0 {
+			stage = "ok"
+		} else {
+			reason = fmt.Sprintf("incomplete carrier verification (%d/%d echoes, down=%.1f, up=%.1f)", received, Probes, down, up)
+		}
+	} else {
+		stage, reason = "handshake", "direct carrier echo failed (port blocked, protocol rejected, or no verified payload)"
 	}
-	r.setL4Result(st, l4Done, l4PhaseUpload, received, rtt, jitter, down, up)
+	r.setL4Diag(st, l4Done, l4PhaseUpload, received, Probes, rtt, jitter, down, up, bytesVerified, stage, reason, false)
 }
 
 func (r *Responder) stopL4() {
@@ -354,7 +426,12 @@ func (r *Responder) measureL4(parent context.Context, st *l4.Stats, fwd int, dat
 		time.Sleep(40 * time.Millisecond)
 	}
 	if st.Links.Load() == 0 {
-		r.setL4Result(st, l4Failed, l4PhaseEcho, 0, 0, 0, 0, 0)
+		de := st.LastDialError()
+		stage, reason := de.Stage, de.Reason
+		if stage == "" {
+			stage, reason = "timeout", "peer did not complete tunnel handshake within 4s"
+		}
+		r.setL4Diag(st, l4Failed, l4PhaseEcho, 0, Probes, 0, 0, 0, 0, 0, stage, reason, false)
 		return
 	}
 	ctx, cancel := context.WithTimeout(parent, l4Measure)
@@ -362,46 +439,68 @@ func (r *Responder) measureL4(parent context.Context, st *l4.Stats, fwd int, dat
 	addr := net.JoinHostPort("127.0.0.1", strconv.Itoa(fwd))
 	progress := func(_ int, cur []float64) {
 		curRTT, curJit := stats(cur)
-		r.setL4Result(st, l4Running, l4PhaseEcho, len(cur), curRTT, curJit, 0, 0)
+		r.setL4Diag(st, l4Running, l4PhaseEcho, len(cur), Probes, curRTT, curJit, 0, 0, int64(len(cur)*32), "", "", datagrams)
 	}
-	var rtts []float64
+	var (
+		rtts          []float64
+		bytesVerified int64
+		udpVerified   bool
+		mismatched    bool
+		echoErr       error
+	)
 	if datagrams {
-		rtts = datagramRTTs(ctx, addr, progress)
+		rtts, bytesVerified, mismatched = datagramRTTsChecked(ctx, addr, progress)
+		udpVerified = len(rtts) > 0 && !mismatched
 	} else {
-		rtts, _ = speedtest.EchoRTTsLive(addr, Probes, progress)
+		rtts, echoErr = speedtest.EchoRTTsLive(addr, Probes, progress)
+		bytesVerified = int64(len(rtts) * 32)
 	}
 	received := len(rtts)
 	rtt, jitter := stats(rtts)
 	var down, up float64
-	if received > 0 {
+	stage, reason := "roundtrip", ""
+	if received > 0 && !mismatched {
 		var liveDown, liveUp float64
-		// Run Iran 'D' first (= Kharej Upload), then Iran 'U' (= Kharej Download)
-		// so the Kharej panel consistently observes Upload → Download across all methods.
-		// Measure both directions independently with 4 streams so one slow direction
-		// never cancels the other.
-		r.setL4Result(st, l4Running, l4PhaseUpload, received, rtt, jitter, 0, 0)
+		r.setL4Diag(st, l4Running, l4PhaseUpload, received, Probes, rtt, jitter, 0, 0, bytesVerified, "", "", udpVerified)
 		d, errD := speedtest.MeasureDirectionNLive(ctx, addr, 'D', l4SpeedStreams, 350*time.Millisecond, 1100*time.Millisecond, func(_ byte, mbps float64) {
 			liveDown = mbps
-			r.setL4Result(st, l4Running, l4PhaseUpload, received, rtt, jitter, liveDown, liveUp)
+			r.setL4Diag(st, l4Running, l4PhaseUpload, received, Probes, rtt, jitter, liveDown, liveUp, bytesVerified, "", "", udpVerified)
 		})
 		if errD == nil {
 			down = d
 		}
-		// Let previous direction's streams close cleanly before opening the next set.
 		select {
 		case <-ctx.Done():
 		case <-time.After(80 * time.Millisecond):
 		}
-		r.setL4Result(st, l4Running, l4PhaseDownload, received, rtt, jitter, down, 0)
+		r.setL4Diag(st, l4Running, l4PhaseDownload, received, Probes, rtt, jitter, down, 0, bytesVerified, "", "", udpVerified)
 		u, errU := speedtest.MeasureDirectionNLive(ctx, addr, 'U', l4SpeedStreams, 350*time.Millisecond, 1100*time.Millisecond, func(_ byte, mbps float64) {
 			liveUp = mbps
-			r.setL4Result(st, l4Running, l4PhaseDownload, received, rtt, jitter, down, liveUp)
+			r.setL4Diag(st, l4Running, l4PhaseDownload, received, Probes, rtt, jitter, down, liveUp, bytesVerified, "", "", udpVerified)
 		})
 		if errU == nil {
 			up = u
 		}
+		switch {
+		case received == Probes && down > 0 && up > 0 && bytesVerified > 0:
+			stage, reason = "ok", ""
+		case errD != nil && errU != nil:
+			stage, reason = "roundtrip", "echo succeeded but bidirectional throughput failed"
+		case down <= 0:
+			stage, reason = "roundtrip", "upload direction (Kharej to Iran) carried no verified bytes"
+		case up <= 0:
+			stage, reason = "roundtrip", "download direction (Iran to Kharej) carried no verified bytes"
+		default:
+			stage, reason = "roundtrip", fmt.Sprintf("only %d/%d verified echo payloads returned", received, Probes)
+		}
+	} else if mismatched {
+		stage, reason = "mismatch", "echo payload came back corrupted or truncated"
+	} else if echoErr != nil {
+		stage, reason = "roundtrip", "tunnel echo round-trip failed: "+echoErr.Error()
+	} else {
+		stage, reason = "roundtrip", "tunnel connected but 0 echo payloads returned"
 	}
-	r.setL4Result(st, l4Done, l4PhaseDownload, received, rtt, jitter, down, up)
+	r.setL4Diag(st, l4Done, l4PhaseDownload, received, Probes, rtt, jitter, down, up, bytesVerified, stage, reason, udpVerified)
 }
 
 func validL4(transport string) bool {
@@ -550,10 +649,25 @@ func (s *session) measureL4Live(ctx context.Context, l Link, method string, onLi
 		}
 	}
 
+	var (
+		dialErrMu sync.Mutex
+		dialStage string
+		dialWhy   string
+	)
 	cfg := l4.Config{
 		Role: "kharej", Transport: transport, Port: l.L4Port, RemoteIP: l.Host,
 		Token: l4Token(s.token), Profile: catalog.ProfileTurbo,
 		Forwards: []l4.Forward{{Listen: target, Target: target}},
+		OnDialError: func(stage, reason string) {
+			dialErrMu.Lock()
+			dialStage, dialWhy = stage, reason
+			dialErrMu.Unlock()
+		},
+	}
+	getDialErr := func() (string, string) {
+		dialErrMu.Lock()
+		defer dialErrMu.Unlock()
+		return dialStage, dialWhy
 	}
 	if m.RequiresPinnedTLS() {
 		if l.Pin == "" || l.PairKey == "" {
@@ -597,8 +711,10 @@ func (s *session) measureL4Live(ctx context.Context, l Link, method string, onLi
 			row.Skipped = "the Iran server did not answer the stealth-ws request"
 		} else if !ok {
 			row.Error = "the Iran server did not answer"
+			row.Stage, row.Reason = "control", "control channel did not answer start request"
 		} else {
 			row.Error = fmt.Sprintf("the Iran server could not start %s on port %d", method, cfg.Port)
+			row.Stage, row.Reason = "control", row.Error
 		}
 		return row
 	}
@@ -612,12 +728,29 @@ func (s *session) measureL4Live(ctx context.Context, l Link, method string, onLi
 
 	if _, ok := s.controlMsg(ctx, ctlL4Measure, 0, 0, newNonce(), nil); !ok {
 		row.Error = "the Iran server did not answer"
+		row.Stage, row.Reason = "control", "control channel did not answer measure request"
 		return row
 	}
-	return s.pollL4Result(ctx, row, cerr, newNonce, onLive)
+	res := s.pollL4Result(ctx, row, cerr, newNonce, onLive)
+	if res.Received == 0 && res.Stage == "" {
+		if st, why := getDialErr(); st != "" {
+			res.Stage, res.Reason = st, why
+		} else if res.Error == "" {
+			res.Stage, res.Reason = "timeout", "no verified echo payloads returned through tunnel"
+		}
+	} else if res.Received == 0 && (res.Stage == "timeout" || res.Stage == "") {
+		if st, why := getDialErr(); st != "" {
+			res.Stage, res.Reason = st, why
+		}
+	}
+	if res.Stage == "" && res.Status() == "ok" && res.BytesVerified > 0 {
+		res.Stage, res.Connected = "ok", true
+	}
+	return res
 }
 
 func (s *session) pollL4Result(ctx context.Context, row Result, cerr <-chan error, newNonce func() [4]byte, onLive func(phase string, r *Result)) Result {
+	useDiag := s.fallback == nil
 	useV2 := true
 	end := time.Now().Add(l4Measure + 15*time.Second)
 	for time.Now().Before(end) {
@@ -629,14 +762,34 @@ func (s *session) pollL4Result(ctx context.Context, row Result, cerr <-chan erro
 			case err := <-cerr:
 				if err != nil && ctx.Err() == nil {
 					row.Error = "layer-4 client: " + err.Error()
+					row.Stage, row.Reason = l4.ClassifyError(stripMethodPrefix(row.Method), err)
 					return row
 				}
 			default:
 			}
 		}
-		var state, phaseCode, received int
-		var rtt, jitter, down, up float64
-		if useV2 {
+		var (
+			state, phaseCode, received int
+			rtt, jitter, down, up      float64
+			bytesVerified              int64
+			diagStage, diagReason      string
+			gotDiag                    bool
+		)
+		if useDiag {
+			if raw, ok := s.controlJSON(ctx, ctlL4Diag, 0, 0, newNonce(), nil); ok && len(raw) > 0 {
+				var d l4Diag
+				if json.Unmarshal(raw, &d) == nil {
+					gotDiag = true
+					state, phaseCode, received = d.State, d.Phase, d.Received
+					rtt, jitter, down, up = d.RTTms, d.JitterMs, d.DownMbps, d.UpMbps
+					bytesVerified = d.BytesVerified
+					diagStage, diagReason = d.Stage, d.Reason
+				}
+			} else {
+				useDiag = false
+			}
+		}
+		if !gotDiag && useV2 {
 			v, ok := s.controlMsg(ctx, ctlL4ReadV2, 0, 0, newNonce(), nil)
 			if !ok || v == 0 {
 				useV2 = false
@@ -644,7 +797,7 @@ func (s *session) pollL4Result(ctx context.Context, row Result, cerr <-chan erro
 				state, phaseCode, received, rtt, jitter, down, up = unpackL4V2(uint64(v))
 			}
 		}
-		if !useV2 {
+		if !gotDiag && !useV2 {
 			v, ok := s.controlMsg(ctx, ctlL4Read, 0, 0, newNonce(), nil)
 			if !ok {
 				continue
@@ -661,6 +814,7 @@ func (s *session) pollL4Result(ctx context.Context, row Result, cerr <-chan erro
 			if onLive != nil {
 				live := row
 				live.Received, live.RTTms, live.JitterMs, live.DownMbps, live.UpMbps = received, rtt, jitter, up, down
+				live.BytesVerified = bytesVerified
 				phase := "echo"
 				switch phaseCode {
 				case l4PhaseUpload:
@@ -672,16 +826,38 @@ func (s *session) pollL4Result(ctx context.Context, row Result, cerr <-chan erro
 			}
 		case l4Failed, l4Done:
 			row.Received, row.RTTms, row.JitterMs = received, rtt, jitter
+			row.BytesVerified = bytesVerified
+			row.Stage = diagStage
+			row.Reason = sanitizeDiag(diagReason, 240)
 			if received > 0 {
 				// The responder measures from Iran, opposite to the report.
 				row.setThroughput(up, down)
+				if bytesVerified == 0 && !gotDiag {
+					row.BytesVerified = int64(received * 32)
+				}
+				if row.Stage == "" {
+					if row.Received == row.Sent && row.throughputPassed() && row.Error == "" {
+						row.Stage, row.Connected = "ok", true
+					} else {
+						row.Stage = "roundtrip"
+						if row.Reason == "" {
+							row.Reason = row.Error
+						}
+					}
+				} else if row.Stage == "ok" && row.Received == row.Sent && row.throughputPassed() && row.BytesVerified > 0 {
+					row.Connected = true
+				}
 			} else {
 				row.DownloadStatus, row.UploadStatus = directionNotMeasured, directionNotMeasured
+				if row.Stage == "" {
+					row.Stage, row.Reason = "roundtrip", "no verified echo payload returned through tunnel"
+				}
 			}
 			return row
 		}
 	}
 	row.Error = "no result from the Iran server"
+	row.Stage, row.Reason = "timeout", "timed out waiting for Iran server test result"
 	return row
 }
 
@@ -738,33 +914,38 @@ func serveDatagramEcho(c *net.UDPConn) {
 }
 
 func datagramRTTs(ctx context.Context, addr string, progress func(int, []float64)) []float64 {
+	s, _, _ := datagramRTTsChecked(ctx, addr, progress)
+	return s
+}
+
+func datagramRTTsChecked(ctx context.Context, addr string, progress func(int, []float64)) (samples []float64, bytesVerified int64, mismatched bool) {
 	c, err := net.Dial("udp", addr)
 	if err != nil {
-		return nil
+		return nil, 0, false
 	}
 	defer c.Close()
 	var msg [32]byte
-	var reply [33]byte
-	var samples []float64
+	var reply [64]byte
 	for i := 0; i < Probes && ctx.Err() == nil; i++ {
 		if _, err = rand.Read(msg[:]); err != nil {
-			return samples
+			return samples, bytesVerified, mismatched
 		}
 		start := time.Now()
 		_ = c.SetDeadline(start.Add(1500 * time.Millisecond))
 		if _, err = c.Write(msg[:]); err == nil {
-			for {
-				n, err := c.Read(reply[:])
-				if err != nil {
-					break
-				}
+			n, err := c.Read(reply[:])
+			if err == nil {
 				if bytes.Equal(reply[:n], msg[:]) {
 					samples = append(samples, float64(time.Since(start).Microseconds())/1000)
-					break
+					bytesVerified += int64(n)
+				} else {
+					mismatched = true
 				}
 			}
 		}
-		progress(i+1, samples)
+		if progress != nil {
+			progress(i+1, samples)
+		}
 	}
-	return samples
+	return samples, bytesVerified, mismatched
 }

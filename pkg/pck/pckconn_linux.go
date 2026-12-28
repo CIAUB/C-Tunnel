@@ -645,7 +645,7 @@ func (c *pckConn) sendSegment(dst *net.UDPAddr, seq, ack, tsEcr uint32, flags TC
 	// copies of the payload the layered version cost were being paid for every
 	// datagram. See assemblePckFrame.
 	bp := pckFrameBuffers.Get().(*[]byte)
-	defer pckFrameBuffers.Put(bp)
+	defer putPckFrameBuffer(bp)
 	buf := *bp
 	if n := pckFrameLen(len(p)); n > len(buf) {
 		// Larger than the pooled buffer: fall back to a one-off rather than
@@ -855,7 +855,17 @@ func (c *pckConn) relinkAsync() {
 					_ = tmp.rx.Close()
 				}
 			}
-			time.Sleep(wait)
+			if c.done != nil {
+				timer := time.NewTimer(wait)
+				select {
+				case <-c.done:
+					timer.Stop()
+					return
+				case <-timer.C:
+				}
+			} else {
+				time.Sleep(wait)
+			}
 			wait = min(wait*2, pckRelinkWaitMax)
 		}
 	}()
@@ -904,7 +914,7 @@ func sendFrame(sc syscall.RawConn, sll *unix.SockaddrLinklayer, frame []byte) er
 // packet socket sees a great deal that is not ours.
 func (c *pckConn) ReadFrom(p []byte) (int, net.Addr, error) {
 	bp := pckFrameBuffers.Get().(*[]byte)
-	defer pckFrameBuffers.Put(bp)
+	defer putPckFrameBuffer(bp)
 	buf := *bp
 	streak := 0
 	for {
@@ -985,11 +995,9 @@ func (c *pckConn) Close() error {
 	c.linkMu.Lock()
 	c.closeSockets()
 	c.linkMu.Unlock()
-	if c.options.Handshake {
-		c.mu.Lock()
-		clear(c.peers)
-		c.mu.Unlock()
-	}
+	c.mu.Lock()
+	clear(c.peers)
+	c.mu.Unlock()
 	c.guard.remove()
 	if c.reservation != nil {
 		_ = c.reservation.Close()

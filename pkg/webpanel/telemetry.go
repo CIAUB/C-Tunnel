@@ -156,6 +156,10 @@ func (s *Server) recordTelemetry(views []tunnelView, now time.Time, snapshot boo
 	for name, t := range st.tunnels {
 		if t.generation != st.generation {
 			delete(st.tunnels, name)
+		}
+	}
+	for name := range st.pings {
+		if _, active := st.tunnels[name]; !active {
 			delete(st.pings, name)
 		}
 	}

@@ -43,20 +43,7 @@ func ProbeAlive(tc catalog.TunnelConfig) bool {
 	rxBefore, _ := TrafficTotal(tc.Name)
 
 	if eff.InterfaceLess() {
-		if probeL4Echo(tc.Name, 3*time.Second) {
-			return true
-		}
-		if L4Links(tc.Name) > 0 {
-			// Verify peer port reachability when we are the dialer side.
-			if eff.RemoteIP != "" && eff.RemoteIP != "0.0.0.0" && eff.RemoteIP != "::" && eff.Port > 0 {
-				if isTCPDialableL4(eff.Method) {
-					c, err := net.DialTimeout("tcp", net.JoinHostPort(eff.RemoteIP, strconv.Itoa(eff.Port)), 2*time.Second)
-					if err == nil {
-						_ = c.Close()
-						return true
-					}
-				}
-			}
+		if probeL4Verified(tc.Name, 3*time.Second) {
 			return true
 		}
 		rxAfter, _ := TrafficTotal(tc.Name)
@@ -114,11 +101,8 @@ func measurePingFor(eff catalog.TunnelConfig) PingResult {
 		if rtt, jit, loss, ok := measureL4Probe(eff.Name, 3, 1200*time.Millisecond); ok {
 			return PingResult{OK: true, RTTMs: rtt, JitterMs: jit, LossPct: loss, Probe: "l4-stream"}
 		}
-		if ip := net.ParseIP(strings.TrimSpace(eff.RemoteIP)); ip != nil && !ip.IsUnspecified() && eff.Port > 0 && isTCPDialableL4(eff.Method) {
-			if rtt, jit, loss, ok := probeTCPConnect(net.JoinHostPort(ip.String(), strconv.Itoa(eff.Port)), 3, 1200*time.Millisecond); ok {
-				return PingResult{OK: true, RTTMs: rtt, JitterMs: jit, LossPct: loss, Probe: "l4-tcp"}
-			}
-		}
+		// Never fall back to a shallow TCP SYN-ACK dial; an open non-tunnel port
+		// must never be reported as a healthy tunnel.
 		return PingResult{LossPct: 100}
 	}
 	_, target := eff.InnerIPs()
@@ -228,6 +212,27 @@ func probeTCPConnect(addr string, count int, timeout time.Duration) (rttMs, jitt
 func probeL4Echo(name string, timeout time.Duration) bool {
 	_, _, _, ok := measureL4Probe(name, 1, timeout)
 	return ok
+}
+
+// probeL4Verified accepts either a verified 16-byte echo round-trip or an
+// authenticated peer handshake/heartbeat reported by the local L4 engine.
+func probeL4Verified(name string, timeout time.Duration) bool {
+	sock := filepath.Join(L4Dir, Dev(name), "probe.sock")
+	c, err := net.DialTimeout("unix", sock, timeout)
+	if err != nil {
+		return false
+	}
+	defer c.Close()
+	_ = c.SetDeadline(time.Now().Add(timeout))
+	var resp struct {
+		OK           bool    `json:"ok"`
+		RTTMs        float64 `json:"rtt_ms"`
+		PeerVerified bool    `json:"peer_verified"`
+	}
+	if err := json.NewDecoder(c).Decode(&resp); err != nil {
+		return false
+	}
+	return (resp.OK && resp.RTTMs > 0) || resp.PeerVerified
 }
 
 func measureL4Probe(name string, count int, timeout time.Duration) (rttMs, jitterMs, lossPct float64, ok bool) {

@@ -207,6 +207,14 @@ func (s *Session) failLocked(err error) {
 	}
 	for _, st := range s.streams {
 		st.clearDatagrams()
+		for _, r := range st.in {
+			if r != nil {
+				r.recycle()
+			}
+		}
+		if st.currentTCP != nil {
+			st.currentTCP.recycle()
+		}
 		st.in = nil
 		st.current = nil
 		st.currentTCP = nil
@@ -216,6 +224,34 @@ func (s *Session) failLocked(err error) {
 		st.out = nil
 		st.rxUsed = 0
 	}
+	for i := range s.queue {
+		if s.queue[i].packet != nil {
+			if b := s.queue[i].packet.consume(); b != nil {
+				b.recycle()
+			}
+		}
+	}
+	for len(s.packets) > 0 {
+		select {
+		case f := <-s.packets:
+			if f.packet != nil {
+				if b := f.packet.consume(); b != nil {
+					b.recycle()
+				}
+			}
+		default:
+			goto drainedPackets
+		}
+	}
+drainedPackets:
+	for len(s.probes) > 0 {
+		select {
+		case <-s.probes:
+		default:
+			goto drainedProbes
+		}
+	}
+drainedProbes:
 	s.stats.UDPActive = false
 	s.stats.BufferBytes = 0
 	s.stats.UDPQueuedBytes = 0
@@ -353,6 +389,16 @@ func (s *Session) writeTLS() {
 				} else {
 					s.queue = s.queue[:0]
 				}
+			} else if i >= cap(s.queue)/2 {
+				n := copy(s.queue, s.queue[i:])
+				clear(s.queue[n:])
+				if cap(s.queue) > queueHighWater && n <= queueHighWater/2 {
+					shrunk := make([]frame, n, queueHighWater)
+					copy(shrunk, s.queue[:n])
+					s.queue = shrunk
+				} else {
+					s.queue = s.queue[:n]
+				}
 			} else {
 				s.queue = s.queue[i:]
 			}
@@ -398,6 +444,7 @@ func (s *Session) readTLS() {
 			f.charge = borrow(n)
 			f.body = f.charge.body
 			if _, err := io.ReadFull(r, f.body); err != nil {
+				f.charge.recycle()
 				s.fail(err)
 				return
 			}
@@ -420,6 +467,8 @@ func (s *Session) readTLS() {
 				_, _ = r.Discard(headerSize)
 				s.handle(next, false)
 			}
+		} else if f.charge != nil {
+			f.charge.recycle()
 		}
 		stopped := s.err != nil
 		s.mu.Unlock()
@@ -453,6 +502,9 @@ func (s *Session) handle(f frame, fromUDP bool) {
 	}
 	st := s.streams[f.id]
 	if st == nil {
+		if f.charge != nil {
+			f.charge.recycle()
+		}
 		return
 	} // late packet or acknowledgement after local Close
 	switch f.op {

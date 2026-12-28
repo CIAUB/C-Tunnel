@@ -82,7 +82,7 @@ uses_fou() {
 is_l4() {
     [[ "${NO_INTERFACE:-0}" == "1" ]] && return 0
     case "${KIND}" in
-        tcp|tcpmux|pck|ws|wsmux|wss|wssmux|udp|udpmux|game-kcp|quic-datagram|atlas|helios) return 0 ;;
+        tcp|tcpmux|pck|ws|wsmux|wss|wssmux|udp|udpmux|game-kcp|quic-datagram|atlas|helios|faketcp) return 0 ;;
     esac
     return 1
 }
@@ -450,7 +450,7 @@ cmd_up() {
             ip tuntap add dev "${DEV}" mode tap multi_queue 2>/dev/null || ip tuntap add dev "${DEV}" mode tap
             tune_dev "${DEV}"; addr4 "${DEV}"
             ;;
-        game-dtls|dtls-1.3|quic-v1|srtp-direct|wg-stealth|rudp-fec|dnscrypt-udp|ntp-direct|openvpn-dco|stun-turn|gtp-u|esp-udp|faketcp|icmp|stealth-tcp|stealth-ws|game-udp|game-fec|game-dup)
+        game-dtls|dtls-1.3|quic-v1|srtp-direct|wg-stealth|rudp-fec|dnscrypt-udp|ntp-direct|openvpn-dco|stun-turn|gtp-u|esp-udp|icmp|stealth-tcp|stealth-ws|game-udp|game-fec|game-dup)
             ip tuntap add dev "${DEV}" mode tun multi_queue 2>/dev/null || ip tuntap add dev "${DEV}" mode tun
             tune_dev "${DEV}"; addr4 "${DEV}"
             ;;

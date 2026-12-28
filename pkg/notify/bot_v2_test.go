@@ -11,6 +11,7 @@ import (
 	"reflect"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -804,5 +805,300 @@ func TestLegacyDirectL4MethodLabel(t *testing.T) {
 		if got := n.method(tc); got != method {
 			t.Errorf("Reverse method label: %q, want %q", got, method)
 		}
+	}
+}
+
+func TestStartCommandAsyncAutoEditAndCancellation(t *testing.T) {
+	root := t.TempDir()
+	storeDir := filepath.Join(root, "store")
+	origCfg, origState, origStatus, origBase := ConfigPath, StatePath, StatusPath, APIBase
+	origFast, origAsync := startFastTimeout, startAsyncTimeout
+	origRun := tunnel.Run
+	t.Cleanup(func() {
+		ConfigPath, StatePath, StatusPath, APIBase = origCfg, origState, origStatus, origBase
+		startFastTimeout, startAsyncTimeout = origFast, origAsync
+		tunnel.Run = origRun
+	})
+	ConfigPath = filepath.Join(root, "telegram.json")
+	StatePath = filepath.Join(root, "telegram-state.json")
+	StatusPath = filepath.Join(root, "telegram-status.json")
+	tunnel.Run = func(name string, args ...string) (string, error) { return "", nil }
+
+	st, err := catalog.LoadStore(storeDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tc := catalog.TunnelConfig{Name: "ir-fast", Role: "kharej", Method: "game-udp", LocalIP: "203.0.113.1", RemoteIP: "198.51.100.1", Port: 24001}
+	if err := tunnel.Save(st, &tc); err != nil {
+		t.Fatal(err)
+	}
+
+	type apiCall struct {
+		method string
+		msgID  int
+		text   string
+	}
+	var mu sync.Mutex
+	var calls []apiCall
+	var nextMsgID atomic.Int32
+	editCh := make(chan apiCall, 16)
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		raw, _ := io.ReadAll(r.Body)
+		var p struct {
+			MessageID   int    `json:"message_id"`
+			Text        string `json:"text"`
+			RichMessage struct {
+				HTML string `json:"html"`
+			} `json:"rich_message"`
+		}
+		_ = json.Unmarshal(raw, &p)
+		bodyText := p.Text
+		if p.RichMessage.HTML != "" {
+			bodyText = p.RichMessage.HTML
+		}
+		switch {
+		case strings.HasSuffix(r.URL.Path, "/sendRichMessage"), strings.HasSuffix(r.URL.Path, "/sendMessage"):
+			id := int(nextMsgID.Add(1))
+			mu.Lock()
+			calls = append(calls, apiCall{method: r.URL.Path, msgID: id, text: bodyText})
+			mu.Unlock()
+			_ = json.NewEncoder(w).Encode(map[string]any{"ok": true, "result": map[string]any{"message_id": id}})
+		case strings.HasSuffix(r.URL.Path, "/editMessageText"):
+			c := apiCall{method: r.URL.Path, msgID: p.MessageID, text: bodyText}
+			mu.Lock()
+			calls = append(calls, c)
+			mu.Unlock()
+			select {
+			case editCh <- c:
+			default:
+			}
+			_ = json.NewEncoder(w).Encode(map[string]any{"ok": true, "result": true})
+		default:
+			_ = json.NewEncoder(w).Encode(map[string]any{"ok": true, "result": true})
+		}
+	}))
+	defer srv.Close()
+	APIBase = srv.URL
+
+	cfg := DefaultConfig()
+	cfg.Token = "123456789:ABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890"
+	cfg.ChatID = "1001"
+	cfg.Admins = []int64{1001}
+	cfg.Lang = "fa"
+	if err := SaveConfig(cfg); err != nil {
+		t.Fatal(err)
+	}
+
+	// 1. Fast status fetch sends live stats immediately with no editMessageText.
+	startFastTimeout = 200 * time.Millisecond
+	startAsyncTimeout = 500 * time.Millisecond
+	n := New(storeDir, func(catalog.TunnelConfig) bool { return true }, func(catalog.TunnelConfig) bool { return true })
+	n.Ping = func(catalog.TunnelConfig) tunnel.PingResult {
+		return tunnel.PingResult{OK: true, RTTMs: 25, LossPct: 0}
+	}
+	n.reload()
+	bot := NewBot(cfg.Token)
+
+	n.Handle(context.Background(), bot, Update{
+		Message: &Message{Chat: Chat{ID: 1001}, From: &User{ID: 1001}, Text: "/start"},
+	})
+	mu.Lock()
+	if len(calls) != 1 || !strings.Contains(calls[0].text, "ir-fast") || !strings.Contains(calls[0].text, "25ms") {
+		mu.Unlock()
+		t.Fatalf("fast /start should send live stats immediately without editing, got %+v", calls)
+	}
+	calls = nil
+	mu.Unlock()
+
+	// 2. Slow status fetch sends checking message first AND automatically edits that exact message ID with live stats.
+	startFastTimeout = 40 * time.Millisecond
+	startAsyncTimeout = 2 * time.Second
+	slowPingGate := make(chan struct{})
+	n.Ping = func(catalog.TunnelConfig) tunnel.PingResult {
+		<-slowPingGate
+		return tunnel.PingResult{OK: true, RTTMs: 42, LossPct: 0}
+	}
+
+	go func() {
+		time.Sleep(100 * time.Millisecond)
+		close(slowPingGate)
+	}()
+
+	startCallAt := time.Now()
+	n.Handle(context.Background(), bot, Update{
+		Message: &Message{Chat: Chat{ID: 1001}, From: &User{ID: 1001}, Text: "/start"},
+	})
+	if time.Since(startCallAt) > 500*time.Millisecond {
+		t.Fatalf("slow /start blocked Handle for %v", time.Since(startCallAt))
+	}
+
+	mu.Lock()
+	if len(calls) != 1 || !strings.Contains(calls[0].text, "در حال بررسی") {
+		mu.Unlock()
+		t.Fatalf("expected checking placeholder first, got %+v", calls)
+	}
+	sentID := calls[0].msgID
+	calls = nil
+	mu.Unlock()
+
+	select {
+	case ed := <-editCh:
+		if ed.msgID != sentID || !strings.Contains(ed.text, "ir-fast") || !strings.Contains(ed.text, "42ms") {
+			t.Fatalf("auto-edit mismatch: got msgID=%d (want %d) text=%s", ed.msgID, sentID, ed.text)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("timed out waiting for automatic editMessageText after slow /start")
+	}
+	for deadline := time.Now().Add(500 * time.Millisecond); time.Now().Before(deadline); {
+		if startPendingCount(n) == 0 {
+			break
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	if cnt := startPendingCount(n); cnt != 0 {
+		t.Fatalf("expected pending start map to be empty after auto-edit, got %d", cnt)
+	}
+
+	// 3. Timed-out status fetch edits exact message with timeout fallback and exits cleanly.
+	mu.Lock()
+	calls = nil
+	mu.Unlock()
+	for len(editCh) > 0 {
+		<-editCh
+	}
+	startFastTimeout = 25 * time.Millisecond
+	startAsyncTimeout = 90 * time.Millisecond
+	timeoutRelease := make(chan struct{})
+	t.Cleanup(func() {
+		select {
+		case <-timeoutRelease:
+		default:
+			close(timeoutRelease)
+		}
+	})
+	n.Ping = func(catalog.TunnelConfig) tunnel.PingResult {
+		<-timeoutRelease
+		return tunnel.PingResult{OK: true, RTTMs: 99}
+	}
+	n.Handle(context.Background(), bot, Update{
+		Message: &Message{Chat: Chat{ID: 1001}, From: &User{ID: 1001}, Text: "/start"},
+	})
+	mu.Lock()
+	if len(calls) != 1 {
+		mu.Unlock()
+		t.Fatalf("expected 1 checking message on timeout test, got %+v", calls)
+	}
+	timeoutMsgID := calls[0].msgID
+	calls = nil
+	mu.Unlock()
+
+	select {
+	case ed := <-editCh:
+		if ed.msgID != timeoutMsgID || !strings.Contains(ed.text, "تازه‌سازی") {
+			t.Fatalf("expected timeout fallback edit on msgID=%d, got %+v", timeoutMsgID, ed)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("timed out waiting for timeout fallback editMessageText")
+	}
+	close(timeoutRelease)
+	for deadline := time.Now().Add(500 * time.Millisecond); time.Now().Before(deadline); {
+		n.mu.Lock()
+		busy := n.startBusy
+		n.mu.Unlock()
+		if !busy && startPendingCount(n) == 0 {
+			break
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	if cnt := startPendingCount(n); cnt != 0 {
+		t.Fatalf("leaked pending start entries after timeout: %d", cnt)
+	}
+
+	// 4. Bot context cancellation exits cleanly without editing or leaking goroutines.
+	mu.Lock()
+	calls = nil
+	mu.Unlock()
+	for len(editCh) > 0 {
+		<-editCh
+	}
+	startFastTimeout = 25 * time.Millisecond
+	startAsyncTimeout = 5 * time.Second
+	cancelRelease := make(chan struct{})
+	t.Cleanup(func() {
+		select {
+		case <-cancelRelease:
+		default:
+			close(cancelRelease)
+		}
+	})
+	n.Ping = func(catalog.TunnelConfig) tunnel.PingResult {
+		<-cancelRelease
+		return tunnel.PingResult{OK: true, RTTMs: 55}
+	}
+	botCtx, stopBot := context.WithCancel(context.Background())
+	n.Handle(botCtx, bot, Update{
+		Message: &Message{Chat: Chat{ID: 1001}, From: &User{ID: 1001}, Text: "/start"},
+	})
+	stopBot()
+	close(cancelRelease)
+	time.Sleep(80 * time.Millisecond)
+	select {
+	case ed := <-editCh:
+		t.Fatalf("cancelled bot context should not emit editMessageText, got %+v", ed)
+	default:
+	}
+	if cnt := startPendingCount(n); cnt != 0 {
+		t.Fatalf("leaked pending start entries after cancel: %d", cnt)
+	}
+
+	// 5. Stale /start update is cancelled if user sends another interaction before slow probe completes.
+	mu.Lock()
+	calls = nil
+	mu.Unlock()
+	for len(editCh) > 0 {
+		<-editCh
+	}
+	startFastTimeout = 25 * time.Millisecond
+	startAsyncTimeout = 2 * time.Second
+	staleGate := make(chan struct{})
+	t.Cleanup(func() {
+		select {
+		case <-staleGate:
+		default:
+			close(staleGate)
+		}
+	})
+	n.Ping = func(catalog.TunnelConfig) tunnel.PingResult {
+		<-staleGate
+		return tunnel.PingResult{OK: true, RTTMs: 61}
+	}
+	n.Handle(context.Background(), bot, Update{
+		Message: &Message{Chat: Chat{ID: 1001}, From: &User{ID: 1001}, Text: "/start"},
+	})
+	mu.Lock()
+	staleMsgID := calls[len(calls)-1].msgID
+	calls = nil
+	mu.Unlock()
+
+	// User clicks Manage ("mg:") before probe completes -> cancels stale /start updater!
+	n.Handle(context.Background(), bot, Update{
+		Callback: &Callback{ID: "cb-mg", From: &User{ID: 1001}, Message: &Message{MessageID: staleMsgID, Chat: Chat{ID: 1001}}, Data: "mg:"},
+	})
+	// Drain the edit from mg:
+	select {
+	case <-editCh:
+	case <-time.After(time.Second):
+		t.Fatal("expected mg: callback edit")
+	}
+	close(staleGate)
+	time.Sleep(80 * time.Millisecond)
+	select {
+	case extra := <-editCh:
+		t.Fatalf("stale /start overwrote Manage screen: %+v", extra)
+	default:
+	}
+	if cnt := startPendingCount(n); cnt != 0 {
+		t.Fatalf("leaked pending start entries after stale cancel: %d", cnt)
 	}
 }

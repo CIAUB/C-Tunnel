@@ -12,7 +12,10 @@ const version = versionSource.match(/^var Version\s*=\s*"((\d+)\.(\d+)\.(\d+)(?:
 assert.ok(version, 'Expected a semantic version in pkg/version/version.go');
 const [, displayVersion, major, minor, patch] = version;
 const fixtureNextVersion = `v${major}.${minor}.${Number(patch) + 1}`;
-const sourceHTML = (await readFile(new URL('../pkg/webpanel/index.html', import.meta.url), 'utf8')).replaceAll('{{PANEL_VERSION}}', displayVersion);
+const i18nSource = await readFile(new URL('../pkg/webpanel/i18n.js', import.meta.url), 'utf8');
+const sourceHTML = (await readFile(new URL('../pkg/webpanel/index.html', import.meta.url), 'utf8'))
+ .replaceAll('{{PANEL_VERSION}}', displayVersion)
+ .replace('/*{{PANEL_I18N}}*/', () => i18nSource);
 const html = preview ? sourceHTML
  .replace('<div class="workspace">', '<p class="hint" role="note">Local demo · Sample data</p><div class="workspace">')
  .replace('Enter the login code shown in the CLI under Web Panel.', 'Local demo · Sample data. Sign in with the code local-browser-fixture.')
@@ -103,13 +106,12 @@ const methodFixtures = [
  { Name: 'game-udp', Title: 'Gaming UDP', Family: 'Gaming' },
  { Name: 'game-fec', Title: 'Gaming FEC', Family: 'Gaming', Overhead: 65 },
  { Name: 'game-dup', Title: 'Gaming Dual-Send', Family: 'Gaming' },
- ...['tcp', 'tcpmux', 'ws', 'wsmux', 'wss', 'wssmux', 'udp', 'quic-datagram', 'atlas', 'helios'].map(Name => ({
-  Name, Title: ({ws:'WebSocket', wsmux:'WebSocket + MUX', wss:'WebSocket Secure (TLS)', wssmux:'WebSocket Secure (TLS) + MUX'})[Name] || Name.toUpperCase(), Family: 'Reverse-L4', DirectAvailable: false
+ ...['tcp', 'tcpmux', 'ws', 'wsmux', 'wss', 'wssmux', 'udp', 'quic-datagram', 'atlas', 'helios', 'faketcp'].map(Name => ({
+  Name, Title: ({ws:'WebSocket', wsmux:'WebSocket + MUX', wss:'WebSocket Secure (TLS)', wssmux:'WebSocket Secure (TLS) + MUX', faketcp:'Fake TCP (TCP-header UDP tunnel + AEAD)'})[Name] || Name.toUpperCase(), Family: 'Reverse-L4', DirectAvailable: false
  })),
  { Name: 'game-dtls', Title: 'Gaming DTLS', Family: 'Gaming', Legacy: true },
  { Name: 'ip6gre', Title: 'IPv6 GRE', Family: 'L3-Direct', IPv6Underlay: true, Legacy: true },
  { Name: '6to4', Title: '6to4', Family: 'L3-Direct', SupportsFRP: true, SupportsIPv6Endpoint: false, Legacy: true },
- { Name: 'faketcp', Title: 'FakeTCP', Family: 'Stealth', SupportsIPv6Endpoint: false, Legacy: true },
 ].map(method => ({
  SupportsIPv6Endpoint: true,
  DirectAvailable: !method.Legacy,
@@ -562,7 +564,7 @@ async function exerciseLoadingFeedback() {
   await page.locator('#login-code').fill(fixtureCode);
   const initial = await hold('**/api/overview');
   const sponsorGet = await hold(/\/api\/sponsor(?:\?.*)?$/, 30000);
-  await page.getByRole('button', { name: 'Log in', exact: true }).click();
+  await page.locator('#login-form [type=submit]').click();
   const overview = await initial.request;
   await busy('#app').waitFor();
   assert.equal(await page.locator('#app').evaluate(app => app.inert), true);
@@ -590,7 +592,7 @@ async function exerciseLoadingFeedback() {
   await search.fill('missing');
   const empty = page.locator('#tunnels .empty');
   assert.equal(await empty.getAttribute('dir'), 'rtl');
-  const clear = empty.getByRole('button', { name: 'پاک کردن فیلترها' });
+  const clear = empty.getByRole('button', { name: 'پاک‌کردن فیلترها' });
   await clear.focus();
   await page.keyboard.press('Enter');
   await card.waitFor();
@@ -604,7 +606,7 @@ async function exerciseLoadingFeedback() {
   await busy('#px-summary').waitFor();
   await proxy.continue();
   await busy('#px-summary').waitFor({ state: 'hidden' });
-  assert.equal(await page.locator('#px-state').textContent(), 'Off');
+  assert.equal(await page.locator('#px-state').textContent(), 'خاموش');
   await page.locator('#nav-tunnels').click();
 
   const firstRestart = await hold('**/api/restart-all');
@@ -632,12 +634,12 @@ async function exerciseLoadingFeedback() {
   await busy('#btn-restart-all').waitFor({ state: 'hidden' });
 
   const stopping = await hold('**/api/tunnels/t1/stop');
-  await card.getByRole('button', { name: 'Stop', exact: true }).click();
+  await card.getByRole('button', { name: 'توقف', exact: true }).click();
   await page.locator('#c-ok').click();
   const stop = await stopping.request;
   await card.locator('button[aria-busy="true"]').waitFor();
   await stop.continue();
-  await card.getByRole('button', { name: 'Start', exact: true }).waitFor();
+  await card.getByRole('button', { name: 'شروع', exact: true }).waitFor();
 
   const listenerGet = await hold('**/api/linktest/server');
   await page.locator('#nav-test').click();
@@ -924,7 +926,7 @@ async function exerciseSharedSponsor() {
    await page.goto(`http://panel.test:${port}${state.path}/#/tunnels`);
    await page.locator('#login-code').fill(fixtureCode);
    await page.route('**/api/overview', async route => { await overviewWait; await route.continue(); }, {times:1});
-   await page.getByRole('button', { name: 'Log in', exact: true }).click();
+   await page.locator('#login-form [type=submit]').click();
    const skeleton = page.locator('#tunnels .tunnel-skeleton').first();
    const sponsor = page.locator('#panel-sponsor');
    await skeleton.waitFor();
@@ -986,7 +988,7 @@ async function exerciseSharedSponsor() {
    await sponsor.waitFor({ state: 'hidden' });
    assert.equal(await sponsor.locator('.sc-card').count(), 0);
    await page.locator('#login-code').fill(fixtureCode);
-   await page.getByRole('button', { name: 'Log in', exact: true }).click();
+   await page.locator('#login-form [type=submit]').click();
    await image.waitFor();
    assert.equal(await image.evaluate(node => node === window.firstSponsorMedia), false, 'a new session starts with new media');
    await exerciseMissingSponsor(page, sponsor, width);
@@ -1211,8 +1213,8 @@ async function exerciseLivePause() {
  let overviewReads = 0, listenerReads = 0;
  let releaseOverview;
  const status = page.locator('#sync-status');
- const paused = 'به‌روزرسانی متوقف است';
- const ready = () => status.filter({ hasText: /^به‌روزرسانی (?!متوقف)/ }).waitFor();
+ const paused = 'به‌روزرسانی زنده متوقف است';
+ const ready = () => status.filter({ hasText: /^به‌روزرسانی (?!زنده متوقف)/ }).waitFor();
  const setHidden = hidden => page.evaluate(value => window.setFixtureVisibility(value), hidden);
  const expectRead = (path, action) => Promise.all([
   page.waitForResponse(response => new URL(response.url()).pathname === state.path + path),
@@ -1256,7 +1258,7 @@ async function exerciseLivePause() {
   await page.clock.fastForward(74000);
   assert.equal(await page.locator('html').getAttribute('data-live-paused'), null);
   await page.clock.fastForward(1000);
-  await status.filter({ hasText: paused + ' · بی‌کاری' }).waitFor();
+  await status.filter({ hasText: paused + ' · عدم فعالیت' }).waitFor();
   assert.equal(await page.locator('html').getAttribute('data-live-paused'), 'idle');
   const beforeIdle = [overviewReads, listenerReads];
   await page.clock.fastForward(16000);
@@ -1285,7 +1287,7 @@ async function exerciseLivePause() {
   });
   await ready();
   assert.equal(overviewReads, beforeResume + 1, 'resume should read fresh data while the old response is still blocked');
-  await page.getByRole('tab', { name: 'Tunnels', exact: true }).click();
+  await page.locator('#nav-tunnels').click();
   await page.locator('#tunnels article').filter({ hasText: 't1' }).waitFor();
   releaseOverview();
   releaseOverview = null;

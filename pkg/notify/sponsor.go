@@ -308,7 +308,10 @@ func (b *Bot) postSponsorMedia(ctx context.Context, chatID string, sc sponsor.St
 		}
 		return "", fmt.Errorf("telegram %s: %s", method, msg)
 	}
-	defer resp.Body.Close()
+	defer func() {
+		_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 4<<10))
+		_ = resp.Body.Close()
+	}()
 
 	var out struct {
 		OK          bool   `json:"ok"`
