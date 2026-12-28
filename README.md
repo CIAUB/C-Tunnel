@@ -24,8 +24,6 @@ Forward ports from a server in Iran to one or more servers abroad (Kharej). Trus
       <a href="https://t.me/WebdadeBot?start=cb_cia">
         <img src="assets/webdade-promo.gif" alt="Webdade — Iran &amp; Kharej Cloud Servers on Telegram" width="300">
       </a>
-      <br>
-      <a href="assets/sponsor_promo.mp4">▶ Watch full HD promo video</a>
     </td>
     <td>
       <h3><a href="https://t.me/WebdadeBot?start=cb_cia">Webdade</a> — Official Sponsor</h3>

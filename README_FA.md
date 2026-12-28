@@ -24,8 +24,6 @@
       <a href="https://t.me/WebdadeBot?start=cb_cia">
         <img src="assets/webdade-promo.gif" alt="وبداده — سرور ایران و خارج توی تلگرام" width="300">
       </a>
-      <br>
-      <a href="assets/sponsor_promo.mp4">▶ مشاهدهٔ ویدیوی کامل تبلیغاتی (HD)</a>
     </td>
     <td align="right">
       <h3><a href="https://t.me/WebdadeBot?start=cb_cia">وبداده (Webdade)</a> — حامی رسمی پروژه</h3>

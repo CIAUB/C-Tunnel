@@ -24,8 +24,6 @@
       <a href="https://t.me/WebdadeBot?start=cb_cia">
         <img src="assets/webdade-promo.gif" alt="Webdade — облачные серверы Иран и Kharej в Telegram" width="300">
       </a>
-      <br>
-      <a href="assets/sponsor_promo.mp4">▶ Смотреть полное промо-видео (HD)</a>
     </td>
     <td>
       <h3><a href="https://t.me/WebdadeBot?start=cb_cia">Webdade</a> — официальный спонсор</h3>

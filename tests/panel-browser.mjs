@@ -1585,7 +1585,7 @@ try {
  await streamPage.getByRole('button', { name: 'Clear protocol filters' }).click();
  assert.equal(await searchProtocol.inputValue(), '');
  assert.equal(await streamPage.locator('#f-method').inputValue(), selectedProtocol);
- assert.equal(await streamPage.locator('#proto-grid .proto-card').count(), 18);
+ assert.equal(await streamPage.locator('#proto-grid .proto-card').count(), 19);
  await streamPage.locator('#proto-tabs .original').click();
  assert.deepEqual(await streamPage.locator('#proto-grid code').allTextContents(), ['atlas','helios']);
  await streamPage.getByRole('button', {name:'Layer 4 (Port Fwd)', exact:true}).click();
