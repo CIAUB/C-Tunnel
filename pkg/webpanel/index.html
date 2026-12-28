@@ -1071,9 +1071,10 @@ dialog::backdrop{background:var(--scrim);backdrop-filter:blur(4px);-webkit-backd
   .workspace{display:block;padding-top:0}
   .rail{margin:10px 0 14px}
   .rail-menu{padding:0;gap:4px}
-  .panel-sponsor .sc-card{flex-direction:row;align-items:stretch}
+  .panel-sponsor .sc-card{flex-direction:row;align-items:stretch;block-size:calc(clamp(104px,18vw,140px) + 2px);min-block-size:calc(clamp(104px,18vw,140px) + 2px)}
   .panel-sponsor .sc-card>:is(.sc-link,.skel-sq){flex:0 0 clamp(104px,18vw,140px);align-self:center}
-  .panel-sponsor .sc-foot{flex:1;border:0;border-inline-start:1px solid var(--ln)}
+  .panel-sponsor .sc-foot{flex:1;border:0;border-inline-start:1px solid var(--ln);padding-block:6px;overflow:hidden}
+  .panel-sponsor .sc-cta span{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow:hidden}
   .dock{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:4px;padding:3px;border:1px solid var(--ln);border-radius:var(--r-card);background:var(--s1)}
   .dock button{justify-content:center;padding:6px 4px;gap:4px;min-height:48px}
   .dock .lbl,.dock button[aria-selected=true] .lbl{position:static;width:auto;height:auto;clip:auto;white-space:normal;line-height:1.15;text-align:center}

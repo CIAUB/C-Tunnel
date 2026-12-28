@@ -180,9 +180,11 @@ func verifyThroughForward(ctx context.Context, cfg l4.Config, spec VerifySpec, m
 	)
 	cfg.OnDialError = func(stage, reason string) {
 		errMu.Lock()
-		lastStage, lastWhy = stage, reason
+		if lastStage == "" || stage != "timeout" {
+			lastStage, lastWhy = stage, reason
+		}
 		errMu.Unlock()
-		if stage == "tls" || stage == "auth" {
+		if stage == "dial" || stage == "tls" || stage == "auth" {
 			select {
 			case fatalErr <- struct{}{}:
 			default:
@@ -198,12 +200,16 @@ func verifyThroughForward(ctx context.Context, cfg l4.Config, spec VerifySpec, m
 	runCtx, stopRun := context.WithCancel(ctx)
 	defer stopRun()
 	runDone := make(chan error, 1)
+	runExited := false
 	st := &l4.Stats{}
 	go func() {
 		runDone <- l4.Run(runCtx, cfg, st)
 	}()
 	defer func() {
 		stopRun()
+		if runExited {
+			return
+		}
 		select {
 		case <-runDone:
 		case <-time.After(3 * time.Second):
@@ -221,6 +227,7 @@ func verifyThroughForward(ctx context.Context, cfg l4.Config, spec VerifySpec, m
 				return res
 			}
 		case err := <-runDone:
+			runExited = true
 			if err != nil {
 				res.Stage, res.Reason = l4.ClassifyError(spec.Method, err)
 			} else if stage, why := getErr(); stage != "" {

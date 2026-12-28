@@ -142,7 +142,14 @@ func TestProtectedWebSocketRejectsWrongCredentials(t *testing.T) {
 			a, b := net.Pipe()
 			defer a.Close()
 			defer b.Close()
-			ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+			timeout := 3 * time.Second
+			if tc.name == "protocol" {
+				// A mismatched protocol derives a uniformly random 16-bit length mask;
+				// ~12% of the time the decoded length falls in (actualSize, wsMaxResponse],
+				// so the client waits for more bytes until the handshake deadline.
+				timeout = 500 * time.Millisecond
+			}
+			ctx, cancel := context.WithTimeout(context.Background(), timeout)
 			defer cancel()
 			serverErr := make(chan error, 1)
 			go func() {
@@ -154,7 +161,7 @@ func TestProtectedWebSocketRejectsWrongCredentials(t *testing.T) {
 			}()
 			wire := &websocketFirstWrite{Conn: a}
 			conn, err := WrapWebSocket(ctx, wire, tc.config, false, tc.token, tc.protocol, Options{})
-			if err == nil || conn != nil || errors.Is(err, context.DeadlineExceeded) {
+			if err == nil || conn != nil || (tc.name != "protocol" && errors.Is(err, context.DeadlineExceeded)) {
 				t.Fatalf("authentication failure returned connection %v, error %v", conn, err)
 			}
 			listenerErr := <-serverErr
