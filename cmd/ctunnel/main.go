@@ -19,6 +19,7 @@ import (
 	"ctunnel/pkg/catalog"
 	"ctunnel/pkg/cli"
 	"ctunnel/pkg/localproxy"
+	"ctunnel/pkg/mcp"
 	"ctunnel/pkg/speedtest"
 	"ctunnel/pkg/tunnel"
 	"ctunnel/pkg/version"
@@ -137,6 +138,12 @@ func main() {
 			log.Fatal(err)
 		}
 
+	case "mcp":
+		if err := mcp.RunCLI(args, cli.StoreDir); err != nil {
+			fmt.Fprintln(os.Stderr, "ctunnel mcp:", err)
+			os.Exit(1)
+		}
+
 	case "restart-all":
 		ok, failed := cli.RestartAll()
 		fmt.Printf("restarted %d tunnels (%d failed)\n", ok, failed)
@@ -180,6 +187,7 @@ func main() {
   linktest [-port N] <host>    latency, loss and speed to <host>
   speedtest-server [-listen IP] [-port N]   responder for linktest (default 7711/tcp)
   panel [-port N]              run the web panel in the foreground
+  mcp [--http addr] [--token tok] [--allow-remote] [--read-only]  run the MCP server
   restart-all                  restart every tunnel (Auto Refresh runs this)
   agent                        benchmark responder and failover (its service runs this)
   proxy-serve                  run the built-in SOCKS5/HTTP proxy (its service runs this)
