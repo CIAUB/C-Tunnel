@@ -141,6 +141,16 @@ func TestChooseOriginalGaming(t *testing.T) {
 			}
 		}
 	}
+	reader = bufio.NewReader(strings.NewReader("1\n2\n3\n"))
+	got, reverse, ok := chooseMethod(false)
+	if !ok || !reverse || got.Name != "game-kcp" {
+		t.Fatalf("reverse game-kcp selection = (%q, reverse=%t, ok=%t), want (game-kcp, true, true)", got.Name, reverse, ok)
+	}
+	reader = bufio.NewReader(strings.NewReader("1\n2\n3\n"))
+	got, reverse, ok = chooseMethod(true)
+	if !ok || !reverse || got.Name != "game-kcp" {
+		t.Fatalf("reverse IPv6 game-kcp selection = (%q, reverse=%t, ok=%t), want (game-kcp, true, true)", got.Name, reverse, ok)
+	}
 }
 func TestRestoreArchiveAcceptsLegacyDirectL4(t *testing.T) {
 	raw := []byte(`{"panel_code":"saved","panel_port":8443,"tunnels":[{"name":"old","method":"tcp","role":"iran","direct_l4":true,"local_ip":"192.0.2.1","remote_ip":"192.0.2.2","index":1,"token":"00000000000000000000000000000000"}]}`)

@@ -19,6 +19,10 @@ func TestConnectionTestScopesAndDeployment(t *testing.T) {
 			t.Errorf("accepted direct deployment of %s", m)
 		}
 	}
+	revGameKCP := conntest.Result{Method: "game-kcp", Family: "Gaming", Mode: "REVERSE", Sent: conntest.Probes, Received: conntest.Probes, DownMbps: 12, UpMbps: 15}
+	if got, ok := chooseBest([]conntest.Result{revGameKCP}); !ok || got.Method != "game-kcp" {
+		t.Errorf("expected reverse game-kcp to be accepted by chooseBest, got (%+v, ok=%t)", got, ok)
+	}
 }
 
 func TestOnlyRestoreAllowsLegacyDirectL4(t *testing.T) {
@@ -59,4 +63,12 @@ func TestOnlyRestoreAllowsLegacyDirectL4(t *testing.T) {
 	check("POST", "/api/tunnels", tc, 200)
 	tc["reverse"] = false
 	check("PUT", "/api/tunnels/old", tc, 400)
+
+	gkcp := map[string]any{"name": "gkcp", "method": "game-kcp", "role": "iran", "local_ip": "198.51.100.1", "remote_ip": "0.0.0.0", "ports": []string{"27015"}, "reverse": false}
+	check("POST", "/api/tunnels", gkcp, 400)
+	gkcp["direct_l4"] = true
+	check("POST", "/api/tunnels", gkcp, 400)
+	delete(gkcp, "direct_l4")
+	gkcp["reverse"] = true
+	check("POST", "/api/tunnels", gkcp, 200)
 }

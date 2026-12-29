@@ -127,8 +127,8 @@ func TestLookupAllMethods(t *testing.T) {
 			frp++
 		}
 	}
-	if active != 22 || legacy != 32 {
-		t.Fatalf("active=%d legacy=%d, want 22 active and 32 legacy", active, legacy)
+	if active != 23 || legacy != 31 {
+		t.Fatalf("active=%d legacy=%d, want 23 active and 31 legacy", active, legacy)
 	}
 	if frp != 5 {
 		t.Fatalf("SupportsFRP count = %d, want 5 (xgre, xgre-ip, 6to4, ipip, gre)", frp)
@@ -148,7 +148,7 @@ func TestLookupAllMethods(t *testing.T) {
 	}
 	reverse := map[string]bool{
 		"ipip": true, "gre": true, "xgre": true, "stealth-tcp": true, "stealth-ws": true,
-		"game-udp": true, "game-fec": true, "game-dup": true,
+		"game-udp": true, "game-fec": true, "game-dup": true, "game-kcp": true,
 		"tcp": true, "tcpmux": true, "ws": true, "wsmux": true, "wss": true, "wssmux": true, "udp": true, MethodQUICDatagram: true, MethodAtlas: true, MethodHelios: true, MethodFakeTCP: true,
 	}
 	for _, m := range Methods {
@@ -195,6 +195,42 @@ func TestDTLS13SeamlessMigrationToGameDTLS(t *testing.T) {
 	}
 	if st.Tunnels[2].Method != "wireguard" || st.Tunnels[2].Profile != ProfileEco {
 		t.Fatalf("legacy wireguard tunnel should stay manageable with eco default: %+v", st.Tunnels[2])
+	}
+}
+
+func TestGameKCPCatalogAndBackwardCompat(t *testing.T) {
+	m, ok := LookupMethod("49")
+	if !ok || m.Name != "game-kcp" || m.Family != FamilyGaming || m.Legacy || !m.NeedsPort || !m.Userspace {
+		t.Fatalf("unexpected game-kcp entry: %+v ok=%v", m, ok)
+	}
+	if !m.L4() || !m.Gaming() || !m.Original() || !m.SupportsIPv6Endpoint() || !m.Available(true) || m.Available(false) {
+		t.Fatalf("unexpected game-kcp flags: L4=%v Gaming=%v Original=%v IPv6=%v Rev=%v Dir=%v",
+			m.L4(), m.Gaming(), m.Original(), m.SupportsIPv6Endpoint(), m.Available(true), m.Available(false))
+	}
+
+	dir := t.TempDir()
+	raw := `{
+  "panel_code": "testcode1234",
+  "tunnels": [
+    {"name": "gm-rev", "role": "iran", "method": "game-kcp", "reverse": true, "local_ip": "198.51.100.1", "remote_ip": "0.0.0.0", "port": 24049, "ports": ["27015"]},
+    {"name": "gm-dir", "role": "iran", "method": "game-kcp", "direct_l4": true, "local_ip": "198.51.100.1", "remote_ip": "203.0.113.9", "port": 24050, "ports": ["27016"]}
+  ]
+}`
+	if err := os.WriteFile(filepath.Join(dir, "state.json"), []byte(raw), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	st, err := LoadStore(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(st.Tunnels) != 2 {
+		t.Fatalf("expected 2 tunnels, got %d", len(st.Tunnels))
+	}
+	if st.Tunnels[0].Method != "game-kcp" || !st.Tunnels[0].Reverse || st.Tunnels[0].LegacyDirectL4() || !st.Tunnels[0].InterfaceLess() || st.Tunnels[0].Profile != ProfileEco {
+		t.Fatalf("unexpected reverse game-kcp config: %+v", st.Tunnels[0])
+	}
+	if st.Tunnels[1].Method != "game-kcp" || !st.Tunnels[1].DirectL4 || !st.Tunnels[1].LegacyDirectL4() || !st.Tunnels[1].InterfaceLess() || st.Tunnels[1].Profile != ProfileEco {
+		t.Fatalf("unexpected legacy direct game-kcp config: %+v", st.Tunnels[1])
 	}
 }
 

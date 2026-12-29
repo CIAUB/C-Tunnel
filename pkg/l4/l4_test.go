@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"net"
+	"runtime"
 	"strconv"
 	"strings"
 	"testing"
@@ -539,4 +540,116 @@ func TestLegacyPersistedProfilesInheritTightenedSmuxCaps(t *testing.T) {
 				tc.profile, cfg.MaxReceiveBuffer, cfg.MaxStreamBuffer, tc.wantRecvBuf, tc.wantStreamBf)
 		}
 	}
+}
+
+func TestGameKCPForwardAndReconnect(t *testing.T) {
+	target := services(t)
+	tunPort, fwd := freePort(t), freePort(t)
+	for fwd == tunPort {
+		fwd = freePort(t)
+	}
+
+	sctx, stopServer := context.WithCancel(context.Background())
+	ready := make(chan struct{})
+	adopted := make(chan struct{}, 1)
+	st := &Stats{}
+	iran := Config{
+		Role:      "iran",
+		Transport: "game-kcp",
+		Port:      tunPort,
+		Token:     testToken,
+		Profile:   "eco",
+		Forwards:  []Forward{{Listen: fwd, Target: target}},
+		OnReady:   func() { close(ready) },
+		Logf: func(format string, args ...any) {
+			if strings.Contains(format, "dropped") {
+				select {
+				case adopted <- struct{}{}:
+				default:
+				}
+			}
+		},
+	}
+	serverDone := make(chan struct{})
+	go func() {
+		defer close(serverDone)
+		if err := Run(sctx, iran, st); err != nil {
+			t.Errorf("iran game-kcp: %v", err)
+		}
+	}()
+	t.Cleanup(func() { stopServer(); <-serverDone })
+	select {
+	case <-ready:
+	case <-time.After(10 * time.Second):
+		t.Fatal("iran game-kcp did not become ready")
+	}
+
+	startClient := func() (context.CancelFunc, <-chan struct{}) {
+		cctx, stopClient := context.WithCancel(context.Background())
+		done := make(chan struct{})
+		kharej := Config{
+			Role:      "kharej",
+			Transport: "game-kcp",
+			Port:      tunPort,
+			RemoteIP:  "127.0.0.1",
+			Token:     testToken,
+			Profile:   "eco",
+			Conns:     1,
+		}
+		go func() { defer close(done); _ = Run(cctx, kharej, nil) }()
+		deadline := time.Now().Add(10 * time.Second)
+		for st.Links.Load() == 0 && time.Now().Before(deadline) {
+			time.Sleep(15 * time.Millisecond)
+		}
+		if st.Links.Load() == 0 {
+			stopClient()
+			<-done
+			t.Fatal("game-kcp client did not connect")
+		}
+		return stopClient, done
+	}
+
+	stop1, done1 := startClient()
+	roundTrip(t, fwd, 256<<10, false)
+	udpTrip(t, fwd)
+	// Capture baseline after kcp-go starts its one-time global sendWorker pool.
+	baseG := runtime.NumGoroutine()
+	stop1()
+	<-done1
+
+	// Reconnecting with a fresh client runID causes server.adopt to close the
+	// stale KCP/smux session immediately (raw UDP KCP has no transport FIN).
+	stop2, done2 := startClient()
+	select {
+	case <-adopted:
+	case <-time.After(10 * time.Second):
+		t.Fatal("server did not adopt reconnected game-kcp client and drop stale session")
+	}
+	dropDeadline := time.Now().Add(5 * time.Second)
+	for st.Links.Load() != 1 && time.Now().Before(dropDeadline) {
+		time.Sleep(20 * time.Millisecond)
+	}
+	if st.Links.Load() != 1 {
+		t.Fatalf("expected Links to settle at 1 after reconnect, got %d", st.Links.Load())
+	}
+	roundTrip(t, fwd, 256<<10, false)
+	udpTrip(t, fwd)
+	stop2()
+	<-done2
+
+	stopServer()
+	<-serverDone
+	if st.Links.Load() != 0 {
+		t.Fatalf("expected Links to drop to 0 after server stop, got %d", st.Links.Load())
+	}
+
+	leakDeadline := time.Now().Add(3 * time.Second)
+	for time.Now().Before(leakDeadline) {
+		runtime.GC()
+		if runtime.NumGoroutine() <= baseG {
+			return
+		}
+		time.Sleep(30 * time.Millisecond)
+	}
+	t.Fatalf("goroutine leak after game-kcp reconnect/teardown: base=%d after=%d", baseG, runtime.NumGoroutine())
 }

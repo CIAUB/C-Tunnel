@@ -469,10 +469,21 @@ func TestRetiredMethodsAndWrongDirectionsNeverWin(t *testing.T) {
 			t.Errorf("recommended %+v", best)
 		}
 	}
-	for _, name := range []string{"pck", "udpmux", "game-kcp", "direct+tcp", "29"} {
+	for _, name := range []string{"pck", "udpmux", "direct+tcp", "29"} {
 		if validL4(name) {
 			t.Errorf("accepted layer 4 request for %s", name)
 		}
+	}
+	if !validL4("game-kcp") {
+		t.Errorf("expected validL4(game-kcp) == true")
+	}
+	revGameKCP := Result{Method: "game-kcp", Family: string(catalog.FamilyGaming), Mode: "REVERSE", Sent: Probes, Received: Probes, DownMbps: 100, UpMbps: 120}
+	if !revGameKCP.Valid() {
+		t.Errorf("expected valid REVERSE game-kcp result, got invalid: %+v", revGameKCP)
+	}
+	dirGameKCP := Result{Method: "game-kcp", Family: string(catalog.FamilyGaming), Mode: "DIRECT", Sent: Probes, Received: Probes, DownMbps: 100, UpMbps: 120}
+	if dirGameKCP.Valid() {
+		t.Errorf("expected DIRECT game-kcp result to be rejected: %+v", dirGameKCP)
 	}
 }
 

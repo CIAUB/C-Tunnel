@@ -435,13 +435,32 @@ func TestToolsExecutionSafeguardsAndRedaction(t *testing.T) {
 		t.Fatalf("system status failed: %+v", res)
 	}
 
-	// Protocols catalog includes Atlas, Helios, Gaming, FakeTCP, xGRE, WS/WSS/MUX, QUIC-DATAGRAM
+	// Protocols catalog includes Atlas, Helios, Gaming (including game-kcp), FakeTCP, xGRE, WS/WSS/MUX, QUIC-DATAGRAM
 	res = callTool(t, s, "ctunnel_list_protocols", map[string]any{"mode": "all"})
 	txt := res.Content[0].Text
-	for _, want := range []string{"C-Tunnel Originals", "atlas", "helios", "game-udp", "faketcp", "xgre", "wsmux", "wssmux", "quic-datagram"} {
+	for _, want := range []string{"C-Tunnel Originals", "atlas", "helios", "game-udp", "game-kcp", "faketcp", "xgre", "wsmux", "wssmux", "quic-datagram"} {
 		if !strings.Contains(txt, want) {
 			t.Fatalf("protocols output missing %q", want)
 		}
+	}
+	var protoResp struct {
+		Count     int            `json:"count"`
+		Protocols []ProtocolInfo `json:"protocols"`
+	}
+	if err := json.Unmarshal([]byte(txt), &protoResp); err != nil {
+		t.Fatalf("decode protocols output: %v", err)
+	}
+	var foundGameKCP bool
+	for _, p := range protoResp.Protocols {
+		if p.Name == "game-kcp" {
+			foundGameKCP = true
+			if !p.ReverseAvailable || p.DirectAvailable || p.Family != "Gaming" || p.Group != "C-Tunnel Originals" || p.Legacy || !p.NeedsPort || !p.Userspace {
+				t.Fatalf("unexpected game-kcp protocol metadata: %+v", p)
+			}
+		}
+	}
+	if !foundGameKCP {
+		t.Fatalf("game-kcp missing from ctunnel_list_protocols")
 	}
 
 	// List & get tunnel redact secret token
@@ -467,6 +486,28 @@ func TestToolsExecutionSafeguardsAndRedaction(t *testing.T) {
 	})
 	if res.IsError || fb.createdCalls != 0 || strings.Contains(res.Content[0].Text, testSecretHex) {
 		t.Fatalf("create dry_run failed or leaked secret: calls=%d res=%+v", fb.createdCalls, res)
+	}
+	res = callTool(t, s, "ctunnel_create_tunnel", map[string]any{
+		"name":     "ir-gkcp",
+		"role":     "iran",
+		"method":   "game-kcp",
+		"local_ip": "1.2.3.4",
+		"reverse":  true,
+		"ports":    []string{"27015"},
+		"token":    testSecretHex,
+		"dry_run":  true,
+	})
+	if res.IsError || fb.createdCalls != 0 || strings.Contains(res.Content[0].Text, testSecretHex) {
+		t.Fatalf("game-kcp create dry_run failed or leaked secret: calls=%d res=%+v", fb.createdCalls, res)
+	}
+	res = callTool(t, s, "ctunnel_connection_test", map[string]any{
+		"method": "game-kcp",
+		"host":   "1.2.3.4",
+		"port":   24049,
+		"token":  testSecretHex,
+	})
+	if res.IsError || strings.Contains(res.Content[0].Text, testSecretHex) || fb.lastConnSpec.Method != "game-kcp" {
+		t.Fatalf("game-kcp connection_test unexpected result: spec=%+v res=%+v", fb.lastConnSpec, res)
 	}
 	res = callTool(t, s, "ctunnel_update_tunnel", map[string]any{
 		"name":    "ir-atlas",

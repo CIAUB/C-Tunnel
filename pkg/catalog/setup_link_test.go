@@ -20,7 +20,7 @@ func legacySetup(t *testing.T, data any) string {
 }
 
 func TestCompactSetupProtocols(t *testing.T) {
-	for _, name := range []string{"ws", "wsmux", "wss", "wssmux", MethodAtlas, MethodHelios, MethodQUICDatagram, MethodFakeTCP} {
+	for _, name := range []string{"ws", "wsmux", "wss", "wssmux", "game-kcp", MethodAtlas, MethodHelios, MethodQUICDatagram, MethodFakeTCP} {
 		t.Run(name, func(t *testing.T) {
 			tc := TunnelConfig{Name: "demo", Role: "iran", Method: name, Index: 1, LocalIP: "192.0.2.1", RemoteIP: "198.51.100.2", Port: 443, MTU: 1420, Token: GenerateToken(), Reverse: true, Profile: ProfileEco, Ports: []string{"8443", "8080=80"}}
 			want := PeerConfig(tc)

@@ -234,6 +234,7 @@ func TestL4LeakSoak(t *testing.T) {
 		{"game-udp", "game-udp", false, true},
 		{"game-fec", "game-fec", false, true},
 		{"game-dup", "game-dup", false, true},
+		{"game-kcp", "game-kcp", false, true},
 	}
 
 	cycles := soakScale(24)

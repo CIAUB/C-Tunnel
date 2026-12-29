@@ -132,6 +132,7 @@ var methodMenu = []methodFamily{
 	{originalsFamily, "C-Tunnel Originals", "C-Tunnel Originals · Gaming", "C-Tunnel Originals · Core Engines and Gaming", []methodGroup{
 		{"Core Engines", "Reverse forwarding over pinned TLS 1.3", []string{catalog.MethodAtlas, catalog.MethodHelios}},
 		{"Gaming", "Low latency, loss recovery or duplicate delivery", []string{"game-udp", "game-fec", "game-dup"}},
+		{"Gaming L4 Port-Forward", "game-kcp: NoDelay KCP + fast UDP forwarding without TUN", []string{"game-kcp"}},
 	}},
 	{catalog.FamilyStealth, "Stealth",
 		"Encrypted Direct L3 tunnels over TCP and WebSocket",
@@ -436,7 +437,7 @@ func setupWizard(role string) {
 	case m.L4():
 		proto := "TCP"
 		switch m.Name {
-		case "udp", catalog.MethodQUICDatagram, catalog.MethodFakeTCP:
+		case "udp", "game-kcp", catalog.MethodQUICDatagram, catalog.MethodFakeTCP:
 			proto = "UDP"
 		case catalog.MethodAtlas:
 			proto = "TCP and UDP"

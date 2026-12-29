@@ -46,7 +46,7 @@ func TestVerifyAllProtocolsTruePositive(t *testing.T) {
 			}
 			defer vs.Close()
 
-			wantUDP := method == catalog.MethodAtlas || method == "quicgram" || method == catalog.MethodFakeTCP
+			wantUDP := method == catalog.MethodAtlas || method == "quicgram" || method == catalog.MethodFakeTCP || method == "game-kcp"
 			udpAddr := ""
 			if wantUDP {
 				udpAddr = vs.UDPAddr
@@ -141,7 +141,7 @@ func TestVerifyZeroFalsePositives(t *testing.T) {
 
 	t.Run("WrongToken", func(t *testing.T) {
 		dir := t.TempDir()
-		for _, method := range []string{catalog.MethodAtlas, catalog.MethodHelios, catalog.MethodFakeTCP, "ws", "wss", "quic-datagram", "game-udp", "game-fec", "game-dup"} {
+		for _, method := range []string{catalog.MethodAtlas, catalog.MethodHelios, catalog.MethodFakeTCP, "ws", "wss", "quic-datagram", "game-kcp", "game-udp", "game-fec", "game-dup"} {
 			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 			vs, err := StartVerifyServer(ctx, "127.0.0.1", method, token, streamtls.IdentityPath(filepath.Join(dir, method)))
 			if err != nil {
@@ -229,6 +229,50 @@ func TestVerifyZeroFalsePositives(t *testing.T) {
 		if vr.OK || vr.Connected || vr.Stage != "dial" {
 			t.Fatalf("expected dial failure on closed port, got %+v", vr)
 		}
+	})
+
+	t.Run("GameKCPClosedPortAndNonKCPListener", func(t *testing.T) {
+		closedPort := verifyClosedPort(t)
+		vr := VerifyEndpoint(context.Background(), VerifySpec{
+			Method:   "game-kcp",
+			Host:     "127.0.0.1",
+			Port:     closedPort,
+			Token:    token,
+			EchoAddr: "127.0.0.1:1",
+			Timeout:  1500 * time.Millisecond,
+		})
+		if vr.OK || vr.Connected || vr.Stage == "" || vr.Stage == "ok" || vr.Reason == "" {
+			t.Fatalf("FALSE POSITIVE for game-kcp on closed/wrong port: %+v", vr)
+		}
+		t.Logf("game-kcp closed port rejected at stage=%s: %s", vr.Stage, vr.Reason)
+
+		udp, err := net.ListenUDP("udp4", &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1)})
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer udp.Close()
+		go func() {
+			buf := make([]byte, 2048)
+			for {
+				n, addr, err := udp.ReadFromUDP(buf)
+				if err != nil {
+					return
+				}
+				_, _ = udp.WriteToUDP(buf[:n], addr)
+			}
+		}()
+		vr = VerifyEndpoint(context.Background(), VerifySpec{
+			Method:   "game-kcp",
+			Host:     "127.0.0.1",
+			Port:     udp.LocalAddr().(*net.UDPAddr).Port,
+			Token:    token,
+			EchoAddr: "127.0.0.1:1",
+			Timeout:  1500 * time.Millisecond,
+		})
+		if vr.OK || vr.Connected || vr.Stage == "" || vr.Stage == "ok" || vr.Reason == "" {
+			t.Fatalf("FALSE POSITIVE for game-kcp against non-KCP UDP echo listener: %+v", vr)
+		}
+		t.Logf("game-kcp non-KCP UDP listener rejected at stage=%s: %s", vr.Stage, vr.Reason)
 	})
 
 	t.Run("HalfOpenBlackholeDropsPayload", func(t *testing.T) {
