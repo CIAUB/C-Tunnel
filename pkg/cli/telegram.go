@@ -22,6 +22,11 @@ func telegramLabel() string {
 	return "on"
 }
 
+var botLanguageOpts = []MenuOpt{
+	{"Persian", "default"},
+	{"English", ""},
+}
+
 func telegramMenu() {
 	for {
 		Header()
@@ -138,10 +143,7 @@ func telegramMenu() {
 			}
 			saveTelegram(cfg)
 		case 6:
-			switch ChooseOpt("Bot Language", []MenuOpt{
-				{"Persian (فارسی)", "default"},
-				{"English", ""},
-			}) {
+			switch ChooseOpt("Bot Language", botLanguageOpts) {
 			case 1:
 				cfg.Lang = "fa"
 				saveTelegram(cfg)

@@ -218,3 +218,59 @@ func TestRunInteractiveMenuFreshInstallSingleNineExits(t *testing.T) {
 		})
 	}
 }
+
+func assertNoPersianArabic(t *testing.T, label, value string) {
+	t.Helper()
+	for _, r := range value {
+		if r >= 0x0600 && r <= 0x06FF {
+			t.Errorf("%s contains Persian/Arabic rune %U in %q", label, r, value)
+			return
+		}
+	}
+}
+
+func TestCLILabelsContainNoPersianOrArabicText(t *testing.T) {
+	for _, f := range methodMenu {
+		assertNoPersianArabic(t, "methodMenu.family", string(f.family))
+		assertNoPersianArabic(t, "methodMenu.title", f.title)
+		assertNoPersianArabic(t, "methodMenu.direct", f.direct)
+		assertNoPersianArabic(t, "methodMenu.reverse", f.reverse)
+		for _, g := range f.groups {
+			assertNoPersianArabic(t, "methodGroup.title", g.title)
+			assertNoPersianArabic(t, "methodGroup.desc", g.desc)
+			for _, n := range g.methods {
+				assertNoPersianArabic(t, "methodGroup.method", n)
+			}
+		}
+	}
+
+	for _, tf := range testMethodFamilies {
+		assertNoPersianArabic(t, "testMethodFamilies.code", tf.code)
+		assertNoPersianArabic(t, "testMethodFamilies.fam", string(tf.fam))
+		assertNoPersianArabic(t, "testMethodFamilies.name", tf.name)
+	}
+
+	for _, opt := range botLanguageOpts {
+		assertNoPersianArabic(t, "botLanguageOpts.Title", opt.Title)
+		assertNoPersianArabic(t, "botLanguageOpts.Desc", opt.Desc)
+	}
+
+	for _, m := range catalog.Methods {
+		assertNoPersianArabic(t, "catalog.Method.Name", m.Name)
+		assertNoPersianArabic(t, "catalog.Method.Title", m.Title)
+		assertNoPersianArabic(t, "catalog.Method.Summary", m.Summary)
+		assertNoPersianArabic(t, "catalog.Method.Family", string(m.Family))
+
+		for _, reverse := range []bool{false, true} {
+			opt := methodOpt(m, reverse)
+			assertNoPersianArabic(t, "methodOpt.Title", opt.Title)
+			assertNoPersianArabic(t, "methodOpt.Desc", opt.Desc)
+
+			tc := catalog.TunnelConfig{Method: m.Name, Reverse: reverse, DirectL4: m.L4() && !reverse}
+			assertNoPersianArabic(t, "methodLabel", methodLabel(tc))
+			cat := CategorizeTunnel(tc)
+			assertNoPersianArabic(t, "CategorizeTunnel.Title", cat.Title)
+			assertNoPersianArabic(t, "CategorizeTunnel.Short", cat.Short)
+		}
+	}
+}

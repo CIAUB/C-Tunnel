@@ -259,3 +259,27 @@ func TestOneLineInstallCommand(t *testing.T) {
 		}
 	}
 }
+
+func TestCatalogLabelsContainNoPersianOrArabicText(t *testing.T) {
+	check := func(field, s string) {
+		t.Helper()
+		for _, r := range s {
+			if r >= 0x0600 && r <= 0x06FF {
+				t.Errorf("%s contains Persian/Arabic rune %U in %q", field, r, s)
+				return
+			}
+		}
+	}
+	for _, m := range Methods {
+		check("Name", m.Name)
+		check("Title", m.Title)
+		check("Summary", m.Summary)
+		check("Family", string(m.Family))
+	}
+	for _, p := range []string{ProfileAuto, ProfileEco, ProfileTurbo, ProfileHyper} {
+		check("ProfileLabel", ProfileLabel(p))
+		for _, live := range []string{ProfileEco, ProfileTurbo, ProfileHyper} {
+			check("DisplayProfile", DisplayProfile(p, live))
+		}
+	}
+}

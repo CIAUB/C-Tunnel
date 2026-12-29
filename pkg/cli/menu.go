@@ -129,9 +129,9 @@ var methodMenu = []methodFamily{
 			{"QUIC", "TCP streams and UDP datagrams with pinned TLS 1.3", []string{catalog.MethodQUICDatagram}},
 			{"Fake TCP", "TCP-header UDP tunnel with AEAD", []string{catalog.MethodFakeTCP}},
 		}},
-	{originalsFamily, "C-Tunnel Originals", "اختصاصی C-Tunnel · Gaming", "اختصاصی C-Tunnel · Core Engines and Gaming", []methodGroup{
-		{"Core Engines · هستهٔ اختصاصی", "Reverse forwarding over pinned TLS 1.3", []string{catalog.MethodAtlas, catalog.MethodHelios}},
-		{"Gaming · گیمینگ", "Low latency, loss recovery or duplicate delivery", []string{"game-udp", "game-fec", "game-dup"}},
+	{originalsFamily, "C-Tunnel Originals", "C-Tunnel Originals · Gaming", "C-Tunnel Originals · Core Engines and Gaming", []methodGroup{
+		{"Core Engines", "Reverse forwarding over pinned TLS 1.3", []string{catalog.MethodAtlas, catalog.MethodHelios}},
+		{"Gaming", "Low latency, loss recovery or duplicate delivery", []string{"game-udp", "game-fec", "game-dup"}},
 	}},
 	{catalog.FamilyStealth, "Stealth",
 		"Encrypted Direct L3 tunnels over TCP and WebSocket",
@@ -1090,6 +1090,21 @@ func connTestKharej(raw string) {
 	Pause()
 }
 
+type testMethodFamily struct {
+	code string
+	fam  catalog.Family
+	name string
+}
+
+var testMethodFamilies = []testMethodFamily{
+	{"F1", catalog.FamilyReverseL4, "Layer 4"},
+	{"F6", originalsFamily, "C-Tunnel Originals / Core Engines"},
+	{"F2", catalog.FamilyGaming, "C-Tunnel Originals / Gaming"},
+	{"F3", catalog.FamilyStealth, "Stealth"},
+	{"F4", catalog.FamilyKernelL3, "L3 Kernel"},
+	{"F5", catalog.FamilyKernelL2, "L2 Kernel"},
+}
+
 // selectTestMethods presents an interactive multi-select menu so the user can
 // toggle individual methods, select whole families, or enter comma-separated names.
 func selectTestMethods() ([]string, bool) {
@@ -1106,18 +1121,7 @@ func selectTestMethods() ([]string, bool) {
 		Subtle("Enter numbers to toggle (e.g. 1,3,5), F1-F6 for a whole family, A=all, N=none, or type method names.")
 		Subtle("QUIC DATAGRAM also accepts quicgram. Press Enter to start (0 = cancel).\n")
 
-		families := []struct {
-			code string
-			fam  catalog.Family
-			name string
-		}{
-			{"F1", catalog.FamilyReverseL4, "Layer 4"},
-			{"F6", originalsFamily, "C-Tunnel Originals / Core Engines · هستهٔ اختصاصی"},
-			{"F2", catalog.FamilyGaming, "C-Tunnel Originals / Gaming · گیمینگ"},
-			{"F3", catalog.FamilyStealth, "Stealth"},
-			{"F4", catalog.FamilyKernelL3, "L3 Kernel"},
-			{"F5", catalog.FamilyKernelL2, "L2 Kernel"},
-		}
+		families := testMethodFamilies
 		for _, fg := range families {
 			var members []int
 			selCount := 0
