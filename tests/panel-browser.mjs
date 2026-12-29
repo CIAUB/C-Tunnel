@@ -330,8 +330,23 @@ if (preview) {
 const { chromium } = require(process.env.PLAYWRIGHT_PATH || 'playwright');
 await mkdir('test-results', { recursive: true });
 const browser = await chromium.launch({ headless: true, executablePath: process.env.CHROMIUM_PATH || undefined, args: [`--proxy-server=http://127.0.0.1:${port}`] });
+async function ensureCardDetails(card) {
+ const toggle = card.locator('.tun-details-toggle');
+ if (await toggle.getAttribute('aria-expanded') !== 'true') {
+  await toggle.click();
+  await card.locator('.tun-details[data-open="true"]').waitFor({ state: 'visible' });
+ }
+}
+async function openCardMenuItem(card, name) {
+ const more = card.locator('.tun-more-btn');
+ if (await more.getAttribute('aria-expanded') !== 'true') {
+  await more.click();
+  await card.locator('.tun-menu-wrap[data-open="true"] .tun-menu').waitFor({ state: 'visible' });
+ }
+ await card.getByRole('menuitem', { name, exact: true }).click();
+}
 async function openTunnelEditor(page) {
- await page.getByRole('button', { name: 'Edit', exact: true }).click();
+ await openCardMenuItem(page.locator('#tunnels article.tun').first(), 'Edit');
  // The hash changes before its handler fills and opens the reused dialog.
  await page.locator('#dlg-new[open] #f-name:disabled').waitFor({ state: 'attached' });
 }
@@ -471,6 +486,9 @@ async function exerciseTunnelTelemetry() {
   assert.doesNotMatch(await overviewView.innerText(), /awaiting peer/i);
   await page.locator('#nav-tunnels').click();
   const card = page.getByRole('article', { name: first.name, exact: true });
+  assert.equal(await card.locator('.tun-details-toggle').getAttribute('aria-expanded'), 'false');
+  assert.equal(await card.locator('.tun-details').isVisible(), false);
+  await ensureCardDetails(card);
   assert.deepEqual(await card.locator('.tunnel-health dd').allTextContents(), ['10 ms', '0 ms', '0s']);
   assert.deepEqual(await card.locator('.rates b').allTextContents(), ['0', '22']);
   assert.equal(await card.locator('figcaption').textContent(), 'Peak 25.6 Mb/s');
@@ -478,8 +496,12 @@ async function exerciseTunnelTelemetry() {
   assert.equal(await card.locator('.kv .v').first().textContent(), '[2001:db8::8]:10000');
   assert.match(await card.locator('svg.tunnel-traffic-chart').getAttribute('aria-label'), /213\.8 b\/s/);
   assert.equal(await page.getByRole('article', { name: waiting.name, exact: true }).locator('.state').textContent(), 'Awaiting peer');
-  assert.deepEqual(await page.getByRole('article', { name: second.name, exact: true }).locator('.tunnel-health dd').allTextContents(), ['30 ms', '2 ms', '1h 1m 1s']);
-  assert.deepEqual(await page.getByRole('article', { name: third.name, exact: true }).locator('.tunnel-health dd').allTextContents(), ['—', '—', '—']);
+  const secondCard = page.getByRole('article', { name: second.name, exact: true });
+  await ensureCardDetails(secondCard);
+  assert.deepEqual(await secondCard.locator('.tunnel-health dd').allTextContents(), ['30 ms', '2 ms', '1h 1m 1s']);
+  const thirdCard = page.getByRole('article', { name: third.name, exact: true });
+  await ensureCardDetails(thirdCard);
+  assert.deepEqual(await thirdCard.locator('.tunnel-health dd').allTextContents(), ['—', '—', '—']);
 
   const sort = page.locator('#t-sort');
   const names = () => page.locator('#tunnels article.tun').evaluateAll(cards => cards.map(c => c.getAttribute('aria-label')));
@@ -501,6 +523,7 @@ async function exerciseTunnelTelemetry() {
   await page.reload();
   await page.locator('#app:not([aria-busy])').waitFor();
   await page.locator('#nav-tunnels').click();
+  await ensureCardDetails(card);
   assert.deepEqual(await card.locator('.rates b').allTextContents(), ['—', '—']);
   assert.deepEqual(await card.locator('.tunnel-health dd').allTextContents(), ['10 ms', '—', '0s']);
  } finally { await page.close(); }
@@ -825,6 +848,15 @@ async function exerciseTunnelControls(locale, viewport) {
   await search.fill('no-such-endpoint');
   assert.equal(await cards.count(), 0);
   await search.fill('');
+  assert.equal(await first.locator('.tun-details-toggle').getAttribute('aria-expanded'), 'false');
+  assert.equal(await first.locator('.tun-more-btn').getAttribute('aria-expanded'), 'false');
+  await first.locator('.tun-more-btn').focus();
+  await page.keyboard.press('ArrowDown');
+  await first.locator('.tun-menu-wrap[data-open="true"] .tun-menu').waitFor({ state: 'visible' });
+  await page.keyboard.press('Escape');
+  await first.locator('.tun-more-btn:focus').waitFor();
+  assert.equal(await first.locator('.tun-more-btn').getAttribute('aria-expanded'), 'false');
+  await ensureCardDetails(first);
   const single = first.getByRole('button', {name: (fa ? 'کپی قانون پورت ' : 'Copy port rule ') + '8443=443', exact:true});
   const copied = fa ? 'کپی شد ✓' : 'Copied ✓';
   await copyAndRead(page, single, '8443=443', copied);
@@ -1434,7 +1466,7 @@ try {
  assert.deepEqual(state.lastUpdate.remote_alternates, ['198.51.100.22', '198.51.100.23']);
  await page.locator('#dlg-link .dfoot [data-close]').click();
  // Live log: routed per tunnel, lines coloured by level, filterable.
- await page.getByRole('button', { name: 'Logs', exact: true }).click();
+ await openCardMenuItem(page.locator('#tunnels article.tun').first(), 'Logs');
  await page.locator('#log-list li.err').waitFor();
  assert.equal(await page.evaluate(() => location.hash), '#/t/t1/logs');
  await page.locator('#log-filter').fill('tunnel t1 up');
@@ -1625,7 +1657,10 @@ try {
  assert.equal(Object.hasOwn(state.lastCreate, 'stream_pin'), false);
  await streamPage.locator('#dlg-link .dfoot [data-close]').click();
  await streamPage.locator('#tunnels .tun .state').filter({ hasText: 'Waiting for listener link' }).waitFor();
- assert.equal(await streamPage.getByRole('button', { name: 'Restart', exact: true }).isVisible(), false);
+ await streamPage.locator('#tunnels .tun .tun-more-btn').first().click();
+ await streamPage.locator('#tunnels .tun .tun-menu-wrap[data-open="true"] .tun-menu').waitFor({ state: 'visible' });
+ assert.equal(await streamPage.getByRole('menuitem', { name: 'Restart', exact: true }).isVisible(), false);
+ await streamPage.keyboard.press('Escape');
  assert.equal(await streamPage.locator('#tunnels .tun').evaluate(e => e.scrollWidth <= e.clientWidth), true);
  await streamPage.getByRole('button', { name: 'Add from link', exact: true }).click();
  await streamPage.getByLabel('Setup link', { exact: true }).fill('ctunnel://listener-return');
@@ -1723,7 +1758,8 @@ try {
  assert.equal(state.lastCreate.stream_tls, true);
  assert.ok(['direct_l4', 'quic_congestion', 'quic_obfuscate', 'fec_mode', 'stream_padding'].every(key => !Object.hasOwn(state.lastCreate, key)));
  await streamPage.locator('#dlg-link .dfoot [data-close]').click();
- const atlasRuntime = streamPage.locator('.tun').filter({ hasText: 'Atlas UDP' });
+ const atlasRuntime = streamPage.locator('.tun').filter({ has: streamPage.locator('.tun-protocol', { hasText: /^Atlas$/ }) });
+ await ensureCardDetails(atlasRuntime);
  await atlasRuntime.locator('.atlas-resources').waitFor();
  assert.equal(await atlasRuntime.locator('.tun-protocol').textContent(), 'Atlas');
  assert.equal(await atlasRuntime.locator('.atlas-resources').textContent(),
@@ -1777,6 +1813,7 @@ try {
  await ui.locator('#view-test').waitFor();
  await ui.keyboard.press('ArrowRight');
  await ui.locator('#tunnels .state').filter({ hasText: 'Awaiting peer' }).waitFor();
+ await ensureCardDetails(ui.locator('#tunnels article.tun').first());
  assert.equal(await ui.locator('#tunnels .traffic-totals bdi').first().textContent(), '2 MiB', 'opening Tunnels must use the latest poll');
  await ui.keyboard.press('Home');
  await ui.locator('#view-overview').waitFor();
@@ -1862,6 +1899,7 @@ try {
  await ui.keyboard.press('Escape');
  await ui.locator('#nav-tunnels').click();
  const card = ui.locator('#tunnels .tun').first();
+ await ensureCardDetails(card);
  assert.equal(await card.locator('.fwd-pills button.port-pill:not(.port-more)').count(), 3);
  const more = card.getByRole('button', {name:'Show 1 more forwarded port', exact:true});
  assert.equal(await more.textContent(), '+1');
@@ -1889,10 +1927,10 @@ try {
  await ui.getByRole('button', { name: 'Reset Usage' }).click();
  await ui.locator('#c-ok').click();
  await ui.locator('#toast').filter({ hasText: 'Reset usage' }).waitFor();
- await ui.getByRole('button', { name: 'Delete t1', exact: true }).click();
+ await openCardMenuItem(card, 'Delete t1');
  await ui.keyboard.press('Escape');
  assert.equal(state.tunnels.length, 1);
- await ui.getByRole('button', { name: 'Delete t1', exact: true }).click();
+ await openCardMenuItem(card, 'Delete t1');
  await ui.locator('#c-ok').click();
  await ui.locator('#tunnels .tun').waitFor({ state: 'hidden' });
  assert.equal(state.tunnels.length, 0);
