@@ -611,4 +611,423 @@ exit 0
                 self.assertEqual((etc_dir / 'state.json').read_text(), state_body)
                 self.assertEqual((tun_dir / 'old-atlas.env').read_text(), env_body)
 
+    def kernel_sandbox(self, initial_routes=(), iptables_fail=False):
+        """Set up isolated mocked ip/sysctl/iptables helpers for ctunnel-kernel tests."""
+        import json
+        state_file = self.d / 'routes.json'
+        log_file = self.d / 'ip.log'
+        state_file.write_text(json.dumps(list(initial_routes), indent=2))
+        log_file.write_text('')
+
+        self.tool('modprobe', 'exit 0')
+        self.tool('sysctl', 'exit 0')
+        self.tool('tc', 'exit 0')
+        self.tool('nproc', 'echo 2')
+        self.tool('ping', 'exit 0')
+        if iptables_fail:
+            self.tool('iptables', 'if [[ "$*" == *"-S"* ]]; then exit 0; fi; exit 1')
+            self.tool('ip6tables', 'if [[ "$*" == *"-S"* ]]; then exit 0; fi; exit 1')
+        else:
+            self.tool('iptables', 'exit 0')
+            self.tool('ip6tables', 'exit 0')
+
+        ip_mock = self.bin / 'ip'
+        ip_mock.write_text(f'''#!/usr/bin/env python3
+import json, os, sys
+
+STATE = {str(state_file)!r}
+LOG = {str(log_file)!r}
+args = sys.argv[1:]
+with open(LOG, 'a') as f:
+    f.write(' '.join(args) + '\\n')
+
+def load():
+    with open(STATE) as f:
+        return json.load(f)
+
+def save(routes):
+    with open(STATE, 'w') as f:
+        json.dump(routes, f, indent=2)
+
+def norm_dst(d):
+    return d if '/' in d else d + '/32'
+
+def norm_proto(p):
+    return 'static' if p == '4' else p
+
+def parse_route_spec(tokens):
+    r = {{'dst': norm_dst(tokens[0]), 'table': 'main', 'proto': '', 'src': '',
+         'dev': '', 'via': '', 'metric': 0, 'scope': '', 'encap': [], 'nexthops': []}}
+    i = 1
+    in_encap = False
+    is_mp = False
+    nh = None
+    while i < len(tokens):
+        t = tokens[i]
+        if t == 'nexthop':
+            if nh is not None:
+                r['nexthops'].append(nh)
+            nh = {{'dev': '', 'weight': 1}}
+            is_mp = True
+            in_encap = False
+        elif t == 'encap':
+            in_encap = True
+            r['encap'].append('encap')
+        elif t == 'dev':
+            in_encap = False
+            i += 1
+            if is_mp:
+                nh['dev'] = tokens[i]
+            else:
+                r['dev'] = tokens[i]
+        elif t == 'weight':
+            i += 1
+            nh['weight'] = int(tokens[i])
+        elif t == 'via':
+            in_encap = False
+            i += 1
+            r['via'] = tokens[i]
+        elif t == 'proto':
+            in_encap = False
+            i += 1
+            r['proto'] = norm_proto(tokens[i])
+        elif t == 'table':
+            in_encap = False
+            i += 1
+            r['table'] = tokens[i]
+        elif t == 'metric':
+            in_encap = False
+            i += 1
+            r['metric'] = int(tokens[i])
+        elif t == 'scope':
+            in_encap = False
+            i += 1
+            r['scope'] = tokens[i]
+        elif t == 'src':
+            i += 1
+            if in_encap:
+                r['encap'].extend(['src', tokens[i]])
+            else:
+                r['src'] = tokens[i]
+        elif in_encap:
+            r['encap'].append(t)
+        i += 1
+    if nh is not None:
+        r['nexthops'].append(nh)
+    return r
+
+def format_oneline(r):
+    if r.get('raw'):
+        return r['raw']
+    parts = [r['dst'].removesuffix('/32') if r['dst'].endswith('/32') else r['dst']]
+    if r.get('encap'):
+        parts.extend(r['encap'])
+    if r.get('via'):
+        parts.extend(['via', r['via']])
+    if r.get('dev'):
+        parts.extend(['dev', r['dev']])
+    if r.get('proto'):
+        parts.extend(['proto', r['proto']])
+    if r.get('scope'):
+        parts.extend(['scope', r['scope']])
+    if r.get('src'):
+        parts.extend(['src', r['src']])
+    if r.get('metric', 0):
+        parts.extend(['metric', str(r['metric'])])
+    line = ' '.join(parts)
+    if r.get('nexthops'):
+        nhs = ['nexthop dev ' + n['dev'] + ' weight ' + str(n.get('weight', 1)) for n in r['nexthops']]
+        line += ' \\\\\\t' + ' \\\\\\t'.join(nhs)
+    return line
+
+if args[:2] == ['route', 'get'] or args[:3] == ['-4', 'route', 'get'] or args[:3] == ['-6', 'route', 'get']:
+    print('203.0.113.1 dev eth0 src 203.0.113.10 uid 0')
+    sys.exit(0)
+if args[:4] == ['-o', 'route', 'show', 'table']:
+    table = args[4]
+    exact = None
+    proto = ''
+    i = 5
+    while i < len(args):
+        if args[i] == 'exact':
+            exact = norm_dst(args[i + 1]); i += 2
+        elif args[i] == 'proto':
+            proto = norm_proto(args[i + 1]); i += 2
+        else:
+            i += 1
+    for r in load():
+        if r.get('table', 'main') != table:
+            continue
+        if exact is not None and norm_dst(r['dst']) != exact:
+            continue
+        if proto and norm_proto(r.get('proto', '')) != proto:
+            continue
+        print(format_oneline(r))
+    sys.exit(0)
+if args[:2] == ['route', 'replace']:
+    new_r = parse_route_spec(args[2:])
+    routes = [r for r in load() if not (
+        r.get('table', 'main') == new_r['table']
+        and norm_dst(r['dst']) == new_r['dst']
+        and r.get('metric', 0) == new_r['metric']
+        and norm_proto(r.get('proto', '')) == new_r['proto']
+    )]
+    routes.append(new_r)
+    save(routes)
+    sys.exit(0)
+if args[:2] == ['route', 'del']:
+    spec = parse_route_spec(args[2:])
+    routes = load()
+    kept = []
+    deleted = False
+    for r in routes:
+        match = (
+            not deleted
+            and r.get('table', 'main') == spec['table']
+            and norm_dst(r['dst']) == spec['dst']
+            and (not spec['proto'] or norm_proto(r.get('proto', '')) == spec['proto'])
+            and r.get('metric', 0) == spec['metric']
+            and (not spec['src'] or r.get('src', '') == spec['src'])
+            and (not spec['dev'] or r.get('dev', '') == spec['dev'])
+            and (not spec['via'] or r.get('via', '') == spec['via'])
+            and (not spec['nexthops'] or r.get('nexthops', []) == spec['nexthops'])
+        )
+        if match:
+            deleted = True
+        else:
+            kept.append(r)
+    save(kept)
+    sys.exit(0 if deleted else 2)
+sys.exit(0)
+''')
+        ip_mock.chmod(0o755)
+        return state_file, log_file
+
+    def run_kernel(self, env_vars, action):
+        import json
+        tunnels = self.d / 'tunnels'
+        tunnels.mkdir(exist_ok=True)
+        name = env_vars['NAME']
+        lines = [f'{k}="{v}"' for k, v in env_vars.items()]
+        (tunnels / f'{name}.env').write_text('\n'.join(lines) + '\n')
+        text = (ROOT / 'scripts/ctunnel-kernel.sh').read_text()
+        body = text[:text.index('\ncase "${1:-}" in')]
+        runner = self.d / f'run-{name}-{action}.sh'
+        runner.write_text(body + f'\ncmd_{action} "{name}"\n')
+        res = subprocess.run(
+            ['bash', str(runner)],
+            env=dict(self.env, CT_DIR=str(self.d), CT_SYSFS=str(self.d / 'sys'),
+                     CT_BOOT_ID=str(self.d / 'boot_id')),
+            capture_output=True, text=True,
+        )
+        routes = json.loads((self.d / 'routes.json').read_text())
+        calls = (self.d / 'ip.log').read_text().splitlines()
+        return res, routes, calls
+
+    def test_xgre_multipath_uses_proto_static_and_never_proto_77(self):
+        self.kernel_sandbox()
+        env = {
+            'NAME': 'xgre1', 'DEV': 'ct-xgre1', 'KIND': 'xgre', 'ROLE': 'kharej',
+            'INDEX': '3', 'PROFILE': 'hyper', 'REVERSE': '1', 'LANES': '4',
+            'LOCAL_IP': '198.51.100.2', 'REMOTE_IP': '203.0.113.2',
+            'TUN_LOCAL4': '10.77.3.2', 'TUN_REMOTE4': '10.77.3.1', 'MTU': '1400',
+        }
+        res, routes, calls = self.run_kernel(env, 'up')
+        self.assertEqual(res.returncode, 0, res.stderr)
+        replace_calls = [c for c in calls if c.startswith('route replace ')]
+        self.assertEqual(replace_calls, [
+            'route replace 10.77.3.1/32 proto static src 10.77.3.2 '
+            'nexthop dev ct-xgre1 weight 1 nexthop dev ct-xgre1.1 weight 1 '
+            'nexthop dev ct-xgre1.2 weight 1 nexthop dev ct-xgre1.3 weight 1'
+        ])
+        self.assertFalse(any('route replace' in c and 'proto 77' in c for c in calls))
+        self.assertEqual(len(routes), 1)
+        self.assertEqual(routes[0]['proto'], 'static')
+        self.assertEqual(routes[0]['src'], '10.77.3.2')
+        self.assertEqual(len(routes[0]['nexthops']), 4)
+
+        # xgre-ip with 4 lanes also installs its carrier multipath route with proto static.
+        self.kernel_sandbox()
+        env_ip = dict(env, NAME='xgreip1', DEV='ct-xgreip1', KIND='xgre-ip', INDEX='2',
+                      TUN_LOCAL4='10.77.2.2', TUN_REMOTE4='10.77.2.1')
+        res, routes, calls = self.run_kernel(env_ip, 'up')
+        self.assertEqual(res.returncode, 0, res.stderr)
+        replace_calls = [c for c in calls if c.startswith('route replace ')]
+        self.assertEqual(replace_calls, [
+            'route replace 172.30.2.1/32 proto static src 172.30.2.2 '
+            'nexthop dev ct-xgreip1-x weight 1 nexthop dev ct-xgreip1-x.1 weight 1 '
+            'nexthop dev ct-xgreip1-x.2 weight 1 nexthop dev ct-xgreip1-x.3 weight 1'
+        ])
+        self.assertFalse(any('route replace' in c and 'proto 77' in c for c in calls))
+        self.assertEqual(routes[0]['proto'], 'static')
+
+        # IPv6 outer xgre with 4 lanes still uses proto static for the inner IPv4 multipath route.
+        self.kernel_sandbox()
+        env_v6 = dict(env, REVERSE='0', LOCAL_IP='2001:db8::2', REMOTE_IP='2001:db8::1')
+        res, routes, calls = self.run_kernel(env_v6, 'up')
+        self.assertEqual(res.returncode, 0, res.stderr)
+        self.assertFalse(any('route replace' in c and 'proto 77' in c for c in calls))
+        self.assertEqual(routes[0]['proto'], 'static')
+        self.assertEqual(len(routes[0]['nexthops']), 4)
+
+    def test_single_lane_routes_use_proto_static_and_never_proto_77(self):
+        for local_ip, remote_ip, outer, limit in (
+            ('198.51.100.1', '203.0.113.1', 'ip', 'ttl'),
+            ('2001:db8::1', '2001:db8::2', 'ip6', 'hoplimit'),
+        ):
+            with self.subTest(outer=outer):
+                self.kernel_sandbox()
+                env = {
+                    'NAME': 'budp1', 'DEV': 'ct-budp1', 'KIND': 'bareudp', 'ROLE': 'iran',
+                    'INDEX': '4', 'PORT': '6635', 'LANES': '1',
+                    'LOCAL_IP': local_ip, 'REMOTE_IP': remote_ip,
+                    'TUN_LOCAL4': '10.77.4.1', 'TUN_REMOTE4': '10.77.4.2', 'MTU': '1400',
+                }
+                res, routes, calls = self.run_kernel(env, 'up')
+                self.assertEqual(res.returncode, 0, res.stderr)
+                replace_calls = [c for c in calls if c.startswith('route replace ')]
+                self.assertEqual(replace_calls, [
+                    f'route replace 10.77.4.2/32 dev ct-budp1 proto static src 10.77.4.1 '
+                    f'encap {outer} id 0 dst {remote_ip} src {local_ip} {limit} 64'
+                ])
+                self.assertFalse(any('route replace' in c and 'proto 77' in c for c in calls))
+                self.assertEqual(routes[0]['proto'], 'static')
+                self.assertEqual(routes[0]['dev'], 'ct-budp1')
+
+        # Single-lane xgre never emits proto 77 either.
+        self.kernel_sandbox()
+        env_single = {
+            'NAME': 'xgres1', 'DEV': 'ct-xgres1', 'KIND': 'xgre', 'ROLE': 'iran',
+            'INDEX': '5', 'LANES': '1', 'LOCAL_IP': '198.51.100.1', 'REMOTE_IP': '203.0.113.1',
+            'TUN_LOCAL4': '10.77.5.1', 'TUN_REMOTE4': '10.77.5.2', 'MTU': '1400',
+        }
+        res, routes, calls = self.run_kernel(env_single, 'up')
+        self.assertEqual(res.returncode, 0, res.stderr)
+        self.assertFalse(any('proto 77' in c and 'replace' in c for c in calls))
+        self.assertEqual(routes, [])
+
+    def test_down_cleans_only_tunnel_static_and_legacy_proto_77_routes(self):
+        tunnel_static = {
+            'id': 'tun-static', 'dst': '10.77.3.1/32', 'proto': 'static', 'src': '10.77.3.2',
+            'nexthops': [
+                {'dev': 'ct-xgre1', 'weight': 1}, {'dev': 'ct-xgre1.1', 'weight': 1},
+                {'dev': 'ct-xgre1.2', 'weight': 1}, {'dev': 'ct-xgre1.3', 'weight': 1},
+            ],
+        }
+        tunnel_legacy = {
+            'id': 'tun-legacy', 'dst': '10.77.3.1/32', 'proto': '77', 'src': '10.77.3.2',
+            'nexthops': [
+                {'dev': 'ct-xgre1', 'weight': 1}, {'dev': 'ct-xgre1.1', 'weight': 1},
+                {'dev': 'ct-xgre1.2', 'weight': 1}, {'dev': 'ct-xgre1.3', 'weight': 1},
+            ],
+        }
+        unrelated = [
+            {'id': 'host-other-dst', 'dst': '198.51.100.10/32', 'via': '203.0.113.1', 'dev': 'eth0', 'proto': 'static'},
+            {'id': 'host-same-dst-eth0', 'dst': '10.77.3.1/32', 'dev': 'eth0', 'proto': 'static', 'src': '10.77.3.2'},
+            {'id': 'host-diff-src', 'dst': '10.77.3.1/32', 'dev': 'ct-xgre1', 'proto': 'static', 'src': '10.77.9.9'},
+            {'id': 'host-metric-100', 'dst': '10.77.3.1/32', 'dev': 'ct-xgre1', 'proto': 'static', 'src': '10.77.3.2', 'metric': 100},
+            {'id': 'host-via-gw', 'dst': '10.77.3.1/32', 'via': '10.77.3.254', 'dev': 'ct-xgre1', 'proto': 'static', 'src': '10.77.3.2'},
+            {'id': 'mixed-nh', 'dst': '10.77.3.1/32', 'proto': 'static', 'src': '10.77.3.2',
+             'nexthops': [{'dev': 'ct-xgre1', 'weight': 1}, {'dev': 'eth0', 'weight': 1}]},
+            {'id': 'other-tun-prefix', 'dst': '10.77.3.1/32', 'dev': 'ct-xgre10', 'proto': 'static', 'src': '10.77.3.2'},
+            {'id': 'dot-zero-dev', 'dst': '10.77.3.1/32', 'dev': 'ct-xgre1.0', 'proto': 'static', 'src': '10.77.3.2'},
+            {'id': 'host-legacy-eth0', 'dst': '10.77.3.1/32', 'dev': 'eth0', 'proto': '77'},
+            {'id': 'other-table', 'dst': '10.77.3.1/32', 'table': '100', 'dev': 'ct-xgre1', 'proto': 'static', 'src': '10.77.3.2'},
+        ]
+        self.kernel_sandbox([tunnel_static, tunnel_legacy, *unrelated])
+        env = {
+            'NAME': 'xgre1', 'DEV': 'ct-xgre1', 'KIND': 'xgre', 'ROLE': 'kharej',
+            'INDEX': '3', 'LANES': '2', 'LOCAL_IP': '198.51.100.2', 'REMOTE_IP': '203.0.113.2',
+            'TUN_LOCAL4': '10.77.3.2', 'TUN_REMOTE4': '10.77.3.1', 'MTU': '1400',
+        }
+        res, routes, _ = self.run_kernel(env, 'down')
+        self.assertEqual(res.returncode, 0, res.stderr)
+        self.assertEqual([r['id'] for r in routes], [r['id'] for r in unrelated])
+
+        # bareudp teardown deletes encap route without confusing encap src with route src.
+        bare_route = {
+            'id': 'bare-static', 'dst': '10.77.4.2/32', 'dev': 'ct-budp1', 'proto': 'static',
+            'scope': 'link', 'src': '10.77.4.1',
+            'encap': ['encap', 'ip', 'id', '0', 'src', '198.51.100.1', 'dst', '203.0.113.1', 'ttl', '64'],
+        }
+        host_keep = {'id': 'host-keep', 'dst': '10.77.4.2/32', 'dev': 'eth0', 'proto': 'static', 'src': '10.77.4.1'}
+        self.kernel_sandbox([bare_route, host_keep])
+        res, routes, _ = self.run_kernel(
+            dict(env, NAME='budp1', DEV='ct-budp1', KIND='bareudp', ROLE='iran',
+                 TUN_LOCAL4='10.77.4.1', TUN_REMOTE4='10.77.4.2', LANES='1'),
+            'down',
+        )
+        self.assertEqual(res.returncode, 0, res.stderr)
+        self.assertEqual([r['id'] for r in routes], ['host-keep'])
+
+        # xgre-ip teardown removes both static and legacy proto 77 carrier routes.
+        xip_static = {
+            'id': 'xip-static', 'dst': '172.30.2.1/32', 'proto': 'static', 'src': '172.30.2.2',
+            'nexthops': [{'dev': 'ct-xip-x', 'weight': 1}, {'dev': 'ct-xip-x.1', 'weight': 1}],
+        }
+        xip_legacy = {
+            'id': 'xip-legacy', 'dst': '172.30.2.1/32', 'proto': '77', 'src': '172.30.2.2',
+            'nexthops': [{'dev': 'ct-xip-x', 'weight': 1}, {'dev': 'ct-xip-x.1', 'weight': 1}],
+        }
+        xip_host = {'id': 'xip-host', 'dst': '172.30.2.1/32', 'dev': 'eth0', 'proto': 'static', 'src': '172.30.2.2'}
+        self.kernel_sandbox([xip_static, xip_legacy, xip_host])
+        res, routes, _ = self.run_kernel(
+            dict(env, NAME='xip', DEV='ct-xip', KIND='xgre-ip', ROLE='kharej', INDEX='2',
+                 TUN_LOCAL4='10.77.2.2', TUN_REMOTE4='10.77.2.1', LANES='2'),
+            'down',
+        )
+        self.assertEqual(res.returncode, 0, res.stderr)
+        self.assertEqual([r['id'] for r in routes], ['xip-host'])
+
+        # Empty TUN_REMOTE4 never emits `ip route del 0.0.0.0/32`.
+        self.kernel_sandbox()
+        res, _, calls = self.run_kernel(
+            dict(env, NAME='sit1', DEV='ct-sit1', KIND='sit', TUN_LOCAL4='', TUN_REMOTE4='', LANES='1'),
+            'down',
+        )
+        self.assertEqual(res.returncode, 0, res.stderr)
+        self.assertFalse(any('0.0.0.0/32' in c for c in calls))
+
+    def test_idempotent_upgrade_reup_and_error_cleanup(self):
+        host_route = {'id': 'host-static', 'dst': '198.51.100.10/32', 'via': '203.0.113.1', 'dev': 'eth0', 'proto': 'static'}
+        legacy_route = {
+            'id': 'legacy-77', 'dst': '10.77.3.1/32', 'proto': '77', 'src': '10.77.3.2',
+            'nexthops': [
+                {'dev': 'ct-xgre1', 'weight': 1}, {'dev': 'ct-xgre1.1', 'weight': 1},
+                {'dev': 'ct-xgre1.2', 'weight': 1}, {'dev': 'ct-xgre1.3', 'weight': 1},
+            ],
+        }
+        self.kernel_sandbox([host_route, legacy_route])
+        env = {
+            'NAME': 'xgre1', 'DEV': 'ct-xgre1', 'KIND': 'xgre', 'ROLE': 'kharej',
+            'INDEX': '3', 'PROFILE': 'hyper', 'REVERSE': '1', 'LANES': '4',
+            'LOCAL_IP': '198.51.100.2', 'REMOTE_IP': '203.0.113.2',
+            'TUN_LOCAL4': '10.77.3.2', 'TUN_REMOTE4': '10.77.3.1', 'MTU': '1400',
+        }
+        # First up migrates legacy proto 77 -> proto static.
+        res, routes, _ = self.run_kernel(env, 'up')
+        self.assertEqual(res.returncode, 0, res.stderr)
+        self.assertEqual([r.get('proto') for r in routes], ['static', 'static'])
+        self.assertEqual(routes[0]['id'], 'host-static')
+        self.assertEqual(len(routes[1]['nexthops']), 4)
+
+        # Second up (changing LANES 4 -> 2) is idempotent and leaves host route untouched.
+        res, routes, _ = self.run_kernel(dict(env, LANES='2'), 'up')
+        self.assertEqual(res.returncode, 0, res.stderr)
+        self.assertEqual([r.get('proto') for r in routes], ['static', 'static'])
+        self.assertEqual(routes[0]['id'], 'host-static')
+        self.assertEqual(len(routes[1]['nexthops']), 2)
+
+        # Error after route creation rolls back the tunnel's route while keeping host routes.
+        self.kernel_sandbox([host_route], iptables_fail=True)
+        env_budp = {
+            'NAME': 'budp1', 'DEV': 'ct-budp1', 'KIND': 'bareudp', 'ROLE': 'iran',
+            'INDEX': '4', 'PORT': '6635', 'LANES': '1',
+            'LOCAL_IP': '198.51.100.1', 'REMOTE_IP': '203.0.113.1',
+            'TUN_LOCAL4': '10.77.4.1', 'TUN_REMOTE4': '10.77.4.2', 'MTU': '1400',
+        }
+        res, routes, _ = self.run_kernel(env_budp, 'up')
+        self.assertNotEqual(res.returncode, 0)
+        self.assertEqual([r['id'] for r in routes], ['host-static'])
+
 if __name__ == '__main__': unittest.main()

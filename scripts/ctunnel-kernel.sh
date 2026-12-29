@@ -218,8 +218,148 @@ ipsec_down() {
     ip xfrm state delete src "${REMOTE_IP}" dst "${LOCAL_IP}" proto esp spi "${IPSEC_SPI_IN}" 2>/dev/null || true
 }
 
+# Return 0 if ifname is dev_base or one of its ECMP lane devices (dev_base.<N>).
+is_tunnel_dev() {
+    local ifname="$1" dev_base="$2" suffix
+    [[ "${ifname}" == "${dev_base}" ]] && return 0
+    [[ "${ifname}" == "${dev_base}."* ]] || return 1
+    suffix="${ifname#"${dev_base}."}"
+    [[ "${suffix}" =~ ^[1-9][0-9]*$ ]]
+}
+
+# Remove only routes belonging to this tunnel (exact /32 dst in table main,
+# metric 0, matching src for proto static, and tunnel device or all-lane
+# multipath nexthops). Also cleans up legacy v2.2.1 proto 77 routes for this
+# exact tunnel without touching unrelated host routes.
+route_del_tunnel() {
+    local dst="$1" src="$2" dev_base="$3" proto line
+    [[ -n "${dst}" && "${dst}" != "0.0.0.0" && -n "${dev_base}" ]] || return 0
+    for proto in static 77; do
+        while IFS= read -r line; do
+            [[ -n "${line}" ]] || continue
+            line="${line//$'\\\t'/ }"
+            local toks=() i=1 tok r_proto="" r_src="" r_dev="" r_metric=""
+            local has_via=0 bad_route=0 in_encap=0 is_mp=0 nh_dev="" nh_weight=""
+            local nh_args=() encap_args=() cmd=()
+            read -r -a toks <<< "${line}" || true
+            [[ "${toks[0]:-}" == "${dst}" || "${toks[0]:-}" == "${dst}/32" ]] || continue
+            while (( i < ${#toks[@]} )); do
+                tok="${toks[i]}"
+                case "${tok}" in
+                    nexthop)
+                        if [[ -n "${nh_dev}" ]]; then
+                            is_tunnel_dev "${nh_dev}" "${dev_base}" || { bad_route=1; break; }
+                            nh_args+=(nexthop dev "${nh_dev}")
+                            [[ -n "${nh_weight}" ]] && nh_args+=(weight "${nh_weight}")
+                        elif (( is_mp )); then
+                            bad_route=1
+                            break
+                        fi
+                        is_mp=1
+                        in_encap=0
+                        nh_dev=""
+                        nh_weight=""
+                        ;;
+                    encap)
+                        in_encap=1
+                        encap_args+=(encap)
+                        ;;
+                    dev)
+                        in_encap=0
+                        (( i + 1 < ${#toks[@]} )) && {
+                            i=$(( i + 1 ))
+                            if (( is_mp )); then nh_dev="${toks[i]}"; else r_dev="${toks[i]}"; fi
+                        }
+                        ;;
+                    weight)
+                        (( i + 1 < ${#toks[@]} )) && { i=$(( i + 1 )); nh_weight="${toks[i]}"; }
+                        ;;
+                    via)
+                        in_encap=0
+                        has_via=1
+                        break
+                        ;;
+                    proto)
+                        in_encap=0
+                        (( i + 1 < ${#toks[@]} )) && { i=$(( i + 1 )); r_proto="${toks[i]}"; }
+                        ;;
+                    src)
+                        if (( in_encap )); then
+                            (( i + 1 < ${#toks[@]} )) && { i=$(( i + 1 )); encap_args+=(src "${toks[i]}"); }
+                        else
+                            (( i + 1 < ${#toks[@]} )) && { i=$(( i + 1 )); r_src="${toks[i]}"; }
+                        fi
+                        ;;
+                    metric)
+                        in_encap=0
+                        (( i + 1 < ${#toks[@]} )) && { i=$(( i + 1 )); r_metric="${toks[i]}"; }
+                        ;;
+                    table)
+                        in_encap=0
+                        (( i + 1 < ${#toks[@]} )) && {
+                            i=$(( i + 1 ))
+                            [[ "${toks[i]}" == "main" ]] || { bad_route=1; break; }
+                        }
+                        ;;
+                    scope)
+                        in_encap=0
+                        (( i + 1 < ${#toks[@]} )) && i=$(( i + 1 ))
+                        ;;
+                    onlink|linkdown|dead|pervasive)
+                        in_encap=0
+                        ;;
+                    *)
+                        if (( in_encap )); then
+                            encap_args+=("${tok}")
+                        fi
+                        ;;
+                esac
+                i=$(( i + 1 ))
+            done
+            (( has_via || bad_route )) && continue
+            [[ -z "${r_metric}" || "${r_metric}" == "0" ]] || continue
+            if [[ "${proto}" == "static" ]]; then
+                [[ "${r_proto}" == "static" || "${r_proto}" == "4" ]] || continue
+                [[ -n "${src}" && "${r_src}" == "${src}" ]] || continue
+            else
+                [[ "${r_proto}" == "77" ]] || continue
+            fi
+            if (( is_mp )); then
+                if [[ -n "${nh_dev}" ]]; then
+                    is_tunnel_dev "${nh_dev}" "${dev_base}" || continue
+                    nh_args+=(nexthop dev "${nh_dev}")
+                    [[ -n "${nh_weight}" ]] && nh_args+=(weight "${nh_weight}")
+                else
+                    continue
+                fi
+                (( ${#nh_args[@]} > 0 )) || continue
+                cmd=(ip route del "${dst}/32" table main proto "${proto}")
+                [[ -n "${r_src}" ]] && cmd+=(src "${r_src}")
+                cmd+=("${nh_args[@]}")
+                "${cmd[@]}" 2>/dev/null || true
+            else
+                [[ -n "${r_dev}" ]] && is_tunnel_dev "${r_dev}" "${dev_base}" || continue
+                cmd=(ip route del "${dst}/32" table main dev "${r_dev}" proto "${proto}")
+                [[ -n "${r_src}" ]] && cmd+=(src "${r_src}")
+                (( ${#encap_args[@]} > 0 )) && cmd+=("${encap_args[@]}")
+                "${cmd[@]}" 2>/dev/null || true
+            fi
+        done < <(ip -o route show table main exact "${dst}/32" proto "${proto}" 2>/dev/null || true)
+    done
+}
+
+routes_down() {
+    route_del_tunnel "${TUN_REMOTE4:-}" "${TUN_LOCAL4:-}" "${DEV}"
+    if [[ "${KIND}" == "xgre-ip" && -n "${INDEX:-}" ]]; then
+        local x_local="172.30.${INDEX}.1" x_remote="172.30.${INDEX}.2"
+        [[ "${ROLE}" == "kharej" ]] && { x_local="172.30.${INDEX}.2"; x_remote="172.30.${INDEX}.1"; }
+        route_del_tunnel "${x_remote}" "${x_local}" "${DEV}-x"
+    fi
+}
+
 links_down() {
     local i
+    routes_down
     ip link del "${DEV}" 2>/dev/null || true
     ip link del "${DEV}-r" 2>/dev/null || true
     ip link del "${DEV}-x" 2>/dev/null || true
@@ -231,7 +371,6 @@ links_down() {
     if [[ "${PORT:-0}" -gt 0 ]] && uses_fou; then
         fou_socket del port "${PORT}" 2>/dev/null || true
     fi
-    ip route del "${TUN_REMOTE4:-0.0.0.0}/32" proto 77 2>/dev/null || true
     if [[ "${KIND}" == "l2tpv3" ]]; then
         ip l2tp del session tunnel_id "${TUNNEL_ID}" session_id "${TUNNEL_ID}" 2>/dev/null || true
         ip l2tp del tunnel tunnel_id "${TUNNEL_ID}" 2>/dev/null || true
@@ -264,7 +403,7 @@ gre_up() {
     done
     if [[ "${LANES}" -gt 1 ]]; then
         sysctl -qw net.ipv4.fib_multipath_hash_policy=1 || true
-        ip route replace "${TUN_REMOTE4}/32" proto 77 src "${TUN_LOCAL4}" "${nexthops[@]}"
+        ip route replace "${TUN_REMOTE4}/32" proto static src "${TUN_LOCAL4}" "${nexthops[@]}"
     fi
 }
 
@@ -290,7 +429,7 @@ xgre_ip_up() {
     done
     if [[ "${LANES}" -gt 1 ]]; then
         sysctl -qw net.ipv4.fib_multipath_hash_policy=1 || true
-        ip route replace "${x_remote}/32" proto 77 src "${x_local}" "${nexthops[@]}"
+        ip route replace "${x_remote}/32" proto static src "${x_local}" "${nexthops[@]}"
     fi
     ip link add name "${DEV}" type ipip local "${x_local}" remote "${x_remote}" ttl 255
     tune_dev "${DEV}"
@@ -311,6 +450,8 @@ cmd_up() {
     fi
     links_down
     fw_clear
+    local _ct_up_ok=0
+    trap 'rc=$?; if [[ "${_ct_up_ok:-0}" -eq 0 ]]; then links_down >/dev/null 2>&1 || true; fi; exit "${rc}"' EXIT
     modload ip_gre ip6_gre ipip sit ip6_tunnel tun
     if [[ "${REVERSE}" == "1" || "${CARRIER}" == "1" ]]; then
         case "${KIND}" in
@@ -396,7 +537,7 @@ cmd_up() {
             # names the outer destination (lightweight tunnel encap).
             local outer=ip limit=ttl firewall=iptables prefix=32
             if [[ "${LOCAL_IP}" == *:* ]]; then outer=ip6; limit=hoplimit; firewall=ip6tables; prefix=128; fi
-            ip route replace "${TUN_REMOTE4}/32" dev "${DEV}" proto 77 src "${TUN_LOCAL4}" \
+            ip route replace "${TUN_REMOTE4}/32" dev "${DEV}" proto static src "${TUN_LOCAL4}" \
                 encap "${outer}" id 0 dst "${REMOTE_IP}" src "${LOCAL_IP}" "${limit}" 64
             # Unlike GRE, bareudp takes UDP from any address and hands what is inside
             # to the stack. Only the peer may feed it, or anyone could inject packets.
@@ -457,6 +598,8 @@ cmd_up() {
         *) die "unknown KIND ${KIND}" ;;
     esac
     fw_apply
+    _ct_up_ok=1
+    trap - EXIT
     if [[ "${REVERSE}" == "1" && "${ROLE}" == "kharej" && -n "${TUN_REMOTE4:-}" ]]; then
         (ping -c 3 -W 1 -I "${DEV}" "${TUN_REMOTE4}" >/dev/null 2>&1 || true) &
     fi
