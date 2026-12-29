@@ -10,6 +10,7 @@ import "time"
 
 const (
 	ctlTick        = 25 * time.Millisecond
+	idleTick       = 250 * time.Millisecond
 	rttTau         = 400 * time.Millisecond
 	stepEvery      = 500 * time.Millisecond
 	cutWait        = 1500 * time.Millisecond

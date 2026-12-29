@@ -94,8 +94,8 @@ func (s *Server) handleTelegram(w http.ResponseWriter, r *http.Request) {
 			if in.AutoBackupHours != nil {
 				c.AutoBackupHours = *in.AutoBackupHours
 			}
-			if in.Lang != "" {
-				c.Lang = in.Lang
+			if lang := strings.ToLower(strings.TrimSpace(in.Lang)); lang != "" {
+				c.Lang = lang
 			}
 			c.Down, c.Failover, c.Restart, c.Daily = in.Down, in.Failover, in.Restart, in.Daily
 		}

@@ -23,8 +23,20 @@ func telegramLabel() string {
 }
 
 var botLanguageOpts = []MenuOpt{
-	{"Persian", "default"},
-	{"English", ""},
+	{"Auto (Telegram Default)", "detect from Telegram client language"},
+	{"English", "always reply in English"},
+	{"Persian", "always reply in Persian"},
+}
+
+func botLanguageLabel(lang string) string {
+	switch strings.ToLower(strings.TrimSpace(lang)) {
+	case "en":
+		return "English"
+	case "fa":
+		return "Persian"
+	default:
+		return "Auto (Telegram Default)"
+	}
 }
 
 func telegramMenu() {
@@ -80,11 +92,7 @@ func telegramMenu() {
 		} else {
 			KV("Daily Report", "off")
 		}
-		langName := "Persian (fa)"
-		if cfg.Lang == "en" {
-			langName = "English (en)"
-		}
-		KV("Bot Language", langName)
+		KV("Bot Language", botLanguageLabel(cfg.Lang))
 		s := notify.ReadStatus()
 		if !s.LastSent.IsZero() {
 			KV("Last Alert", s.LastSent.Format("2006-01-02 15:04"))
@@ -100,7 +108,7 @@ func telegramMenu() {
 			{"Mini App URL", "direct passwordless Web Panel access inside Telegram"},
 			{"Auto-Backup", "send automatic backup every N hours"},
 			{"Choose Alerts", "down, failover, restart, daily report"},
-			{"Bot Language", "Persian or English"},
+			{"Bot Language", "auto-detect, English, or Persian"},
 			{"Send Test Message", "verify Telegram connection"},
 			{"Remove Bot", "stop all alerts"},
 		}) {
@@ -145,10 +153,13 @@ func telegramMenu() {
 		case 6:
 			switch ChooseOpt("Bot Language", botLanguageOpts) {
 			case 1:
-				cfg.Lang = "fa"
+				cfg.Lang = "auto"
 				saveTelegram(cfg)
 			case 2:
 				cfg.Lang = "en"
+				saveTelegram(cfg)
+			case 3:
+				cfg.Lang = "fa"
 				saveTelegram(cfg)
 			}
 		case 7:

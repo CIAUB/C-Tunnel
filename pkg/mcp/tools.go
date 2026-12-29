@@ -1010,7 +1010,7 @@ func defaultTools() []toolDef {
 					"restart":           map[string]any{"type": "boolean"},
 					"daily":             map[string]any{"type": "boolean"},
 					"daily_at":          map[string]any{"type": "string"},
-					"lang":              map[string]any{"type": "string", "enum": []string{"fa", "en"}},
+					"lang":              map[string]any{"type": "string", "enum": []string{"auto", "fa", "en"}},
 					"remove":            map[string]any{"type": "boolean"},
 					"send_test":         map[string]any{"type": "boolean", "default": false, "description": "Only for health_check: send a test message to configured admins."},
 				}, "action"),

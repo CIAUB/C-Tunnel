@@ -254,6 +254,9 @@ func TestCLILabelsContainNoPersianOrArabicText(t *testing.T) {
 		assertNoPersianArabic(t, "botLanguageOpts.Title", opt.Title)
 		assertNoPersianArabic(t, "botLanguageOpts.Desc", opt.Desc)
 	}
+	for _, lang := range []string{"", "auto", "en", "fa"} {
+		assertNoPersianArabic(t, "botLanguageLabel", botLanguageLabel(lang))
+	}
 
 	for _, m := range catalog.Methods {
 		assertNoPersianArabic(t, "catalog.Method.Name", m.Name)
@@ -271,6 +274,32 @@ func TestCLILabelsContainNoPersianOrArabicText(t *testing.T) {
 			cat := CategorizeTunnel(tc)
 			assertNoPersianArabic(t, "CategorizeTunnel.Title", cat.Title)
 			assertNoPersianArabic(t, "CategorizeTunnel.Short", cat.Short)
+		}
+	}
+}
+
+func TestBotLanguageOptionsAndLabels(t *testing.T) {
+	wantOpts := []string{"Auto (Telegram Default)", "English", "Persian"}
+	if len(botLanguageOpts) != len(wantOpts) {
+		t.Fatalf("len(botLanguageOpts) = %d, want %d", len(botLanguageOpts), len(wantOpts))
+	}
+	for i, want := range wantOpts {
+		if botLanguageOpts[i].Title != want {
+			t.Fatalf("botLanguageOpts[%d].Title = %q, want %q", i, botLanguageOpts[i].Title, want)
+		}
+	}
+	for _, tc := range []struct {
+		lang string
+		want string
+	}{
+		{"", "Auto (Telegram Default)"},
+		{"auto", "Auto (Telegram Default)"},
+		{"AUTO", "Auto (Telegram Default)"},
+		{"en", "English"},
+		{"fa", "Persian"},
+	} {
+		if got := botLanguageLabel(tc.lang); got != tc.want {
+			t.Errorf("botLanguageLabel(%q) = %q, want %q", tc.lang, got, tc.want)
 		}
 	}
 }

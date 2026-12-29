@@ -79,8 +79,24 @@ func (b *receiveBatching) update(received uint64, elapsed time.Duration) bool {
 
 // Run drives the controller loop until done closes.
 func (c *Controller) Run(done <-chan struct{}) {
-	t := time.NewTicker(ctlTick)
+	idle := c.cfg.Active != nil && !c.cfg.Active()
+	interval := ctlTick
+	if idle {
+		interval = idleTick
+	}
+	t := time.NewTicker(interval)
 	defer t.Stop()
+	setIdle := func(wantIdle bool) {
+		if wantIdle == idle {
+			return
+		}
+		idle = wantIdle
+		if idle {
+			t.Reset(idleTick)
+		} else {
+			t.Reset(ctlTick)
+		}
+	}
 
 	st := newCtlState(c.cfg.Ceiling)
 	rtts := map[Session]*delayFilter{}
@@ -105,12 +121,19 @@ func (c *Controller) Run(done <-chan struct{}) {
 		lastTick = now
 
 		if c.cfg.Active != nil && !c.cfg.Active() {
+			setIdle(true)
 			continue
 		}
 
 		ks, tx, sent := c.cfg.Sessions()
 		if len(ks) == 0 {
+			setIdle(true)
 			continue
+		}
+		wasIdle := idle
+		if wasIdle {
+			setIdle(false)
+			dt = ctlTick
 		}
 
 		in := ctlInput{
@@ -166,7 +189,11 @@ func (c *Controller) Run(done <-chan struct{}) {
 
 		if c.cfg.WantBatching || c.cfg.ReceivedBytes != nil {
 			if c.cfg.ReceivedBytes != nil {
-				batching = receiveLoad.update(c.cfg.ReceivedBytes(), dt)
+				if wasIdle {
+					receiveLoad.previous = c.cfg.ReceivedBytes()
+				} else {
+					batching = receiveLoad.update(c.cfg.ReceivedBytes(), dt)
+				}
 			} else {
 				batching = batchingFor(batching, in.sample, in.base, c.cfg.Tick)
 			}

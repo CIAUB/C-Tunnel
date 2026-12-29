@@ -2095,7 +2095,7 @@ dialog::backdrop{background:var(--scrim);backdrop-filter:blur(4px);-webkit-backd
       <div><label for="tg-autobk" data-i18n="telegram.autobk">Auto-Backup schedule</label><select id="tg-autobk"><option value="0" data-i18n="telegram.autobk_0">Disabled</option><option value="6">Every 6 hours</option><option value="12">Every 12 hours</option><option value="24">Every 24 hours</option><option value="48">Every 48 hours</option><option value="72">Every 72 hours</option><option value="168" data-i18n="telegram.autobk_7d">Every 7 days</option></select></div>
     </div>
     <div><label for="tg-miniapp" data-i18n="telegram.miniapp">Bot Web Panel URL (optional override, HTTP or HTTPS)</label><input id="tg-miniapp" dir="ltr" class="mono" type="url" autocomplete="off" data-i18n-placeholder="telegram.miniapp_ph" placeholder="Auto-detected (http://IP:6969/panel-... or https://domain/...)"><p id="tg-miniapp-hint" class="hint"></p></div>
-    <div><label for="tg-lang" data-i18n="telegram.lang">Bot language</label><select id="tg-lang"><option value="fa">فارسی</option><option value="en">English</option></select></div>
+    <div><label for="tg-lang" data-i18n="telegram.lang">Bot language</label><select id="tg-lang"><option value="auto" data-i18n="telegram.lang_auto">Auto (Telegram default)</option><option value="fa">فارسی</option><option value="en">English</option></select></div>
     <div><label id="tg-ev-l" data-i18n="telegram.events">Send an alert when</label>
       <div class="tg-events" role="group" aria-labelledby="tg-ev-l">
         <label class="switch"><input id="tg-down" type="checkbox"><span data-i18n="telegram.ev_down">a tunnel goes down or comes back</span></label>
@@ -5340,7 +5340,7 @@ function fillTelegram(tg) {
   }
   for (const k of ["down", "failover", "restart", "daily"]) $("tg-" + k).checked = !!tg[k];
   $("tg-daily-at").value = tg.daily_at || "09:00";
-  $("tg-lang").value = tg.lang === "en" ? "en" : "fa";
+  $("tg-lang").value = tg.lang === "en" || tg.lang === "fa" ? tg.lang : "auto";
   $("tg-iran").hidden = !tg.iran;
   $("tg-remove").hidden = !tg.token;
   const st = tg.status || {}, buttons = st.buttons && st.buttons !== "ok" ? t("telegram.buttons_status", { status: st.buttons }) : "";

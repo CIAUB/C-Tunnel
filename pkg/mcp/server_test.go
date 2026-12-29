@@ -550,6 +550,17 @@ func TestToolsExecutionSafeguardsAndRedaction(t *testing.T) {
 	if r := callTool(t, s, "ctunnel_telegram_bot", map[string]any{"action": "health_check"}); r.IsError || fb.tgSendTest {
 		t.Fatalf("telegram health_check failed: %+v", r)
 	}
+	for _, tool := range s.Tools() {
+		if tool.Name != "ctunnel_telegram_bot" {
+			continue
+		}
+		props, _ := tool.InputSchema["properties"].(map[string]any)
+		langSchema, _ := props["lang"].(map[string]any)
+		enum, _ := langSchema["enum"].([]string)
+		if strings.Join(enum, ",") != "auto,fa,en" {
+			t.Fatalf("ctunnel_telegram_bot lang enum = %v, want [auto fa en]", enum)
+		}
+	}
 	if r := callTool(t, s, "ctunnel_check_update", nil); r.IsError || !strings.Contains(r.Content[0].Text, "2.3.0") {
 		t.Fatalf("check_update failed: %+v", r)
 	}
@@ -770,6 +781,9 @@ func TestSystemBackendTempDirSafety(t *testing.T) {
 		Lang:      ptr("en"),
 	}); err != nil {
 		t.Fatalf("TelegramConfigure failed: %v", err)
+	}
+	if autoRes, err := b.TelegramConfigure(TelegramConfigPatch{Lang: ptr("auto")}); err != nil || autoRes.Lang != "auto" {
+		t.Fatalf("TelegramConfigure(auto) = (%+v, %v), want lang=auto", autoRes, err)
 	}
 	link, err := b.PanelTempLink(2 * time.Hour) // asks for 2h, must clamp to 30m
 	if err != nil {
