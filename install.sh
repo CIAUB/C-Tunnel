@@ -468,6 +468,25 @@ if [[ -f /etc/systemd/system/ctunnel-proxy.service ]]; then
         systemctl try-restart "$failed_service" || die "files installed, but proxy restart failed; inspect journalctl -u $failed_service"
     fi
 fi
+
+# Re-apply active kernel tunnels so updated ctunnel-kernel migrates legacy routes (e.g. proto 77 -> static).
+install_stage=list-kernel-tunnels
+kernel_tunnels="$(systemctl list-units --all --type=service --plain --no-legend 'ctunnel@*.service')"
+install_stage=restart-service
+while read -r kernel_unit _ kernel_state _; do
+    [[ "$kernel_unit" == ctunnel@?*.service ]] || continue
+    case "$kernel_state" in
+        activating|reloading)
+            failed_service="$kernel_unit"
+            systemctl restart "$kernel_unit" || die "files installed, but kernel tunnel restart failed; inspect journalctl -u $kernel_unit"
+            ;;
+        active)
+            failed_service="$kernel_unit"
+            systemctl try-restart "$kernel_unit" || die "files installed, but kernel tunnel restart failed; inspect journalctl -u $kernel_unit"
+            ;;
+    esac
+done <<< "$kernel_tunnels"
+failed_service=-
 install_stage=read-version
 
 echo

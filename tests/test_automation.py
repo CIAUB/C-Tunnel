@@ -504,10 +504,12 @@ if [[ "$url" == *mode=json* ]]; then cp "$FIXTURE/metadata" "$2"; else cp "$FIXT
                 (sysd_dir / 'ctunnel-panel.service').write_text('[Service]\nEnvironment=GOGC=80 GOMEMLIMIT=192MiB\n')
                 (sysd_dir / 'ctunnel-agent.service').write_text('[Service]\nExecStart=/usr/local/bin/ctunnel agent\n')
                 (sysd_dir / 'ctunnel-proxy.service').write_text('[Service]\nExecStart=/usr/local/bin/ctunnel proxy-serve\n')
-                state_body = '{"tunnels":[{"name":"old-atlas","method":"atlas","profile":"hyper"}]}\n'
+                state_body = '{"tunnels":[{"name":"old-atlas","method":"atlas","profile":"hyper"},{"name":"xgre-mp","method":"xgre","profile":"hyper"}]}\n'
                 env_body = 'NAME="old-atlas"\nKIND="atlas"\nPROFILE="hyper"\nSECRET="keep-secret"\n'
+                xgre_env_body = 'NAME="xgre-mp"\nKIND="xgre"\nDEV="ct-xgre-mp"\nROLE="kharej"\nLANES="4"\nLOCAL_IP="198.51.100.2"\nREMOTE_IP="203.0.113.2"\nTUN_LOCAL4="10.77.3.2"\nTUN_REMOTE4="10.77.3.1"\nMTU="1400"\n'
                 (etc_dir / 'state.json').write_text(state_body)
                 (tun_dir / 'old-atlas.env').write_text(env_body)
+                (tun_dir / 'xgre-mp.env').write_text(xgre_env_body)
 
                 # Build staged release assets directly from the real repo unit files.
                 work = root / 'work'
@@ -558,9 +560,20 @@ if [[ "$1" == is-active && "$2" == ctunnel-proxy.service ]]; then
     exit 0
 fi
 if [[ "$1" == list-units ]]; then
-    echo "ctunnel-engine@old-atlas.service loaded active running C-Tunnel engine"
-    echo "ctunnel-engine@old-wsmux.service loaded activating auto-restart C-Tunnel engine"
-    echo "ctunnel-engine@stopped-tun.service loaded inactive dead C-Tunnel engine"
+    if [[ "${{@: -1}}" == "ctunnel-engine@*.service" ]]; then
+        echo "ctunnel-engine@old-atlas.service loaded active running C-Tunnel engine"
+        echo "ctunnel-engine@old-wsmux.service loaded activating auto-restart C-Tunnel engine"
+        echo "ctunnel-engine@stopped-tun.service loaded inactive dead C-Tunnel engine"
+    elif [[ "${{@: -1}}" == "ctunnel@*.service" ]]; then
+        echo "ctunnel@xgre-mp.service loaded active exited C-Tunnel kernel tunnel xgre-mp"
+        echo "ctunnel@xgre-act.service loaded activating start C-Tunnel kernel tunnel xgre-act"
+        echo "ctunnel@xgre-rel.service loaded reloading reload C-Tunnel kernel tunnel xgre-rel"
+        echo "ctunnel@xgre-off.service loaded inactive dead C-Tunnel kernel tunnel xgre-off"
+        echo "ctunnel@xgre-fail.service loaded failed failed C-Tunnel kernel tunnel xgre-fail"
+        echo "ctunnel@.service loaded active exited template"
+        echo ""
+        echo "ctunnel-engine@wrong-prefix.service loaded active running wrong prefix"
+    fi
 fi
 exit 0
 ''')
@@ -587,8 +600,10 @@ exit 0
                                      capture_output=True, text=True)
                 self.assertEqual(res.returncode, 0, res.stderr)
 
-                # 1. Existing binaries & unit files migrated with Low-RAM defaults.
+                # 1. Existing binaries, kernel helper & unit files migrated with Low-RAM defaults.
+                self.assertEqual((bin_dir / 'ctunnel').read_bytes(), assets_content['ctunnel-linux-amd64'])
                 self.assertEqual((bin_dir / 'ctunnel-engine').read_bytes(), b'new-fixed-engine-binary')
+                self.assertEqual((lib_dir / 'ctunnel-kernel').read_bytes(), assets_content['ctunnel-kernel.sh'].replace(b'\r\n', b'\n'))
                 self.assertIn('Environment=GOGC=80 GOMEMLIMIT=256MiB', (sysd_dir / 'ctunnel-engine@.service').read_text())
                 self.assertIn('Environment=GOGC=80 GOMEMLIMIT=128MiB', (sysd_dir / 'ctunnel-panel.service').read_text())
                 self.assertIn('Environment=GOGC=80 GOMEMLIMIT=96MiB', (sysd_dir / 'ctunnel-agent.service').read_text())
@@ -607,9 +622,42 @@ exit 0
                 self.assertGreater(calls.index(want_panel_cmd), reload_idx)
                 self.assertGreater(calls.index('try-restart ctunnel-proxy.service'), reload_idx)
 
+                # Active/activating/reloading ctunnel@*.service kernel tunnels are restarted after daemon-reload;
+                # inactive, failed, template, blank, and non-ctunnel@ entries are untouched.
+                self.assertGreater(calls.index('try-restart ctunnel@xgre-mp.service'), reload_idx)
+                self.assertGreater(calls.index('restart ctunnel@xgre-act.service'), reload_idx)
+                self.assertGreater(calls.index('restart ctunnel@xgre-rel.service'), reload_idx)
+                for ignored in (
+                    'ctunnel@xgre-off.service',
+                    'ctunnel@xgre-fail.service',
+                    'ctunnel@.service',
+                    'ctunnel-engine@wrong-prefix.service',
+                ):
+                    self.assertFalse(
+                        any(c in (f'restart {ignored}', f'try-restart {ignored}', f'start {ignored}') for c in calls),
+                        f'unexpected lifecycle call for {ignored}: {calls}',
+                    )
+
                 # 3. Existing persisted tunnel configs untouched.
                 self.assertEqual((etc_dir / 'state.json').read_text(), state_body)
                 self.assertEqual((tun_dir / 'old-atlas.env').read_text(), env_body)
+                self.assertEqual((tun_dir / 'xgre-mp.env').read_text(), xgre_env_body)
+
+    def test_failed_kernel_tunnel_restart_reports_failure_stage_and_unit(self):
+        script = (ROOT / 'install.sh').read_text()
+        cleanup = script[script.index('install_stage=preflight'):script.index('# bash -c SCRIPT VERSION')]
+        kernel_restart = script[script.index('install_stage=list-kernel-tunnels'):script.index('install_stage=read-version')]
+        self.tool('ctunnel', 'echo "ctunnel 2.2.1"')
+        self.tool('systemctl', '''if [[ "$1" == list-units ]]; then
+    echo "ctunnel@xgre-mp.service loaded active exited C-Tunnel kernel tunnel xgre-mp"
+else
+    exit 9
+fi''')
+        cleanup = cleanup.replace('/usr/local/bin/ctunnel version', 'ctunnel version')
+        run = subprocess.run(['bash', '-c', 'set -euo pipefail\ndie() { exit 1; }\n' + cleanup + kernel_restart],
+                             env=self.env, capture_output=True, text=True)
+        self.assertNotEqual(run.returncode, 0)
+        self.assertIn('CTUNNEL_FAILURE restart-service 2.2.1 ctunnel@xgre-mp.service', run.stderr)
 
     def kernel_sandbox(self, initial_routes=(), iptables_fail=False):
         """Set up isolated mocked ip/sysctl/iptables helpers for ctunnel-kernel tests."""
@@ -1029,5 +1077,58 @@ sys.exit(0)
         res, routes, _ = self.run_kernel(env_budp, 'up')
         self.assertNotEqual(res.returncode, 0)
         self.assertEqual([r['id'] for r in routes], ['host-static'])
+
+    def test_kernel_tunnel_restart_migrates_legacy_proto_77_to_static(self):
+        # Simulates systemd ExecStop (ctunnel-kernel down) -> ExecStart (ctunnel-kernel up)
+        # triggered when install.sh restarts an active ctunnel@<name>.service unit.
+        host_route = {'id': 'host-static', 'dst': '198.51.100.10/32', 'via': '203.0.113.1', 'dev': 'eth0', 'proto': 'static'}
+        legacy_xgre = {
+            'id': 'legacy-77', 'dst': '10.77.3.1/32', 'proto': '77', 'src': '10.77.3.2',
+            'nexthops': [
+                {'dev': 'ct-xgre1', 'weight': 1}, {'dev': 'ct-xgre1.1', 'weight': 1},
+            ],
+        }
+        self.kernel_sandbox([host_route, legacy_xgre])
+        env = {
+            'NAME': 'xgre1', 'DEV': 'ct-xgre1', 'KIND': 'xgre', 'ROLE': 'kharej',
+            'INDEX': '3', 'PROFILE': 'hyper', 'REVERSE': '1', 'LANES': '2',
+            'LOCAL_IP': '198.51.100.2', 'REMOTE_IP': '203.0.113.2',
+            'TUN_LOCAL4': '10.77.3.2', 'TUN_REMOTE4': '10.77.3.1', 'MTU': '1400',
+        }
+        res_down, routes_down, _ = self.run_kernel(env, 'down')
+        self.assertEqual(res_down.returncode, 0, res_down.stderr)
+        self.assertEqual([r['id'] for r in routes_down], ['host-static'])
+        env_path = self.d / 'tunnels' / 'xgre1.env'
+        env_before = env_path.read_text()
+
+        res_up, routes_up, calls_up = self.run_kernel(env, 'up')
+        self.assertEqual(res_up.returncode, 0, res_up.stderr)
+        self.assertEqual([r.get('proto') for r in routes_up], ['static', 'static'])
+        self.assertEqual(routes_up[0]['id'], 'host-static')
+        self.assertEqual(routes_up[1]['dst'], '10.77.3.1/32')
+        self.assertEqual(routes_up[1]['proto'], 'static')
+        self.assertEqual(len(routes_up[1]['nexthops']), 2)
+        self.assertFalse(any('route replace' in c and 'proto 77' in c for c in calls_up))
+        self.assertEqual(env_path.read_text(), env_before)
+
+        # Same ExecStop -> ExecStart migration for xgre-ip carrier multipath route.
+        legacy_xip = {
+            'id': 'legacy-xip-77', 'dst': '172.30.2.1/32', 'proto': '77', 'src': '172.30.2.2',
+            'nexthops': [
+                {'dev': 'ct-xip1-x', 'weight': 1}, {'dev': 'ct-xip1-x.1', 'weight': 1},
+            ],
+        }
+        self.kernel_sandbox([host_route, legacy_xip])
+        env_xip = dict(env, NAME='xip1', DEV='ct-xip1', KIND='xgre-ip', INDEX='2',
+                       TUN_LOCAL4='10.77.2.2', TUN_REMOTE4='10.77.2.1')
+        res_down, routes_down, _ = self.run_kernel(env_xip, 'down')
+        self.assertEqual(res_down.returncode, 0, res_down.stderr)
+        self.assertEqual([r['id'] for r in routes_down], ['host-static'])
+        res_up, routes_up, calls_up = self.run_kernel(env_xip, 'up')
+        self.assertEqual(res_up.returncode, 0, res_up.stderr)
+        self.assertEqual([r.get('proto') for r in routes_up], ['static', 'static'])
+        self.assertEqual(routes_up[1]['dst'], '172.30.2.1/32')
+        self.assertEqual(routes_up[1]['proto'], 'static')
+        self.assertFalse(any('route replace' in c and 'proto 77' in c for c in calls_up))
 
 if __name__ == '__main__': unittest.main()
