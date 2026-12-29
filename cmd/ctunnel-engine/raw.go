@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net"
 	"os"
+	"time"
 
 	"ctunnel/pkg/eoip"
 )
@@ -63,6 +64,7 @@ func runRawBridge(cfg config) error {
 		}(d)
 		go func(dev *os.File) {
 			buf := make([]byte, maxPacket)
+			errBackoff := 10 * time.Millisecond
 			for {
 				// Go strips the IPv4 header on ip4:<proto> sockets.
 				n, src, err := conn.ReadFromIP(buf)
@@ -71,8 +73,11 @@ func runRawBridge(cfg config) error {
 						errc <- err
 						return
 					}
+					time.Sleep(errBackoff)
+					errBackoff = min(errBackoff*2, 250*time.Millisecond)
 					continue
 				}
+				errBackoff = 10 * time.Millisecond
 				if !src.IP.Equal(remote) {
 					continue
 				}

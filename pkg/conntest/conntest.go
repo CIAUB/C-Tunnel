@@ -428,14 +428,18 @@ func ServeHost(ctx context.Context, host string, udpPort int, tokenHex string) (
 
 func (r *Responder) serve(c net.PacketConn) {
 	buf := make([]byte, 65535)
+	errBackoff := 10 * time.Millisecond
 	for {
 		n, src, err := c.ReadFrom(buf)
 		if err != nil {
 			if errors.Is(err, net.ErrClosed) {
 				return
 			}
+			time.Sleep(errBackoff)
+			errBackoff = min(errBackoff*2, 250*time.Millisecond)
 			continue
 		}
+		errBackoff = 10 * time.Millisecond
 		pkt := buf[:n]
 		if n < trailerLen || subtle.ConstantTimeCompare(pkt[n-tokenLen:], r.token) != 1 {
 			continue
@@ -2102,17 +2106,18 @@ func (s *session) throughputLiveDir(ctx context.Context, idx int, direct bool, o
 	if _, ok := s.controlMsg(ctx, ctlSend, idx, uint16(speedDuration/time.Millisecond), sendNonce, sendPayload); ok {
 		win := newRateWindow()
 		end := time.Now().Add(speedDuration)
+		endTimer := time.NewTimer(speedDuration)
+		defer endTimer.Stop()
 		tick := time.NewTicker(200 * time.Millisecond)
 		for {
-			rem := time.Until(end)
-			if rem <= 0 {
+			if !time.Now().Before(end) {
 				break
 			}
 			select {
 			case <-ctx.Done():
 				tick.Stop()
 				return up, 0
-			case <-time.After(rem):
+			case <-endTimer.C:
 				if onSample != nil {
 					if mbps, valid := win.push(got.Load(), time.Now()); valid {
 						onSample("download", mbps)

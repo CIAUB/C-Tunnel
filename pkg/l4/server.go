@@ -325,6 +325,7 @@ func (s *server) run(ctx context.Context) error {
 
 	s.cfg.Logf("%s listening on %d, forwarding %d port(s)", s.cfg.Transport, s.cfg.Port, len(s.cfg.Forwards))
 	go func() { <-ctx.Done(); ln.Close() }()
+	acceptAttempt := 0
 	for {
 		c, err := ln.Accept()
 		if err != nil {
@@ -334,9 +335,13 @@ func (s *server) run(ctx context.Context) error {
 			if errors.Is(err, net.ErrClosed) {
 				return err
 			}
-			time.Sleep(50 * time.Millisecond)
+			if !waitCtx(ctx, retryBackoff(acceptAttempt, acceptErrBase, acceptErrCap)) {
+				return nil
+			}
+			acceptAttempt++
 			continue
 		}
+		acceptAttempt = 0
 		ip := sourceIP(c)
 		if !s.pending.take(ip) {
 			c.Close()
@@ -412,14 +417,12 @@ func (s *server) dialDirect(ctx context.Context) error {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
+			attempt := 0
 			for ctx.Err() == nil {
 				if !Mux(s.cfg.Transport) {
 					if !s.claimDirectSlot() {
-						select {
-						case <-ctx.Done():
+						if !waitDirectSlot(ctx, s.refill) {
 							return
-						case <-s.refill:
-						case <-time.After(2 * time.Second):
 						}
 						continue
 					}
@@ -434,19 +437,23 @@ func (s *server) dialDirect(ctx context.Context) error {
 						if !isExpectedPeerClose(err) && ctx.Err() == nil {
 							s.logErr("direct connect to %s:%d: %v", s.cfg.RemoteIP, s.cfg.Port, err)
 						}
-						select {
-						case <-ctx.Done():
+						if !waitCtx(ctx, retryBackoff(attempt, reconnectBase, reconnectCap)) {
 							return
-						case <-time.After(2 * time.Second):
 						}
+						attempt++
 						continue
 					}
 					pushed := s.pool.push(pooledConn{c: c, runID: runID, auth: auth, pingGen: s.pingGen.Load()})
 					s.releaseDirectSlot()
 					if !pushed {
 						_ = c.Close()
+						if !waitCtx(ctx, retryBackoff(attempt, reconnectBase, reconnectCap)) {
+							return
+						}
+						attempt++
 						continue
 					}
+					attempt = 0
 					s.countLinks()
 					s.signal()
 					continue
@@ -459,18 +466,22 @@ func (s *server) dialDirect(ctx context.Context) error {
 					if !isExpectedPeerClose(err) && ctx.Err() == nil {
 						s.logErr("direct connect to %s:%d: %v", s.cfg.RemoteIP, s.cfg.Port, err)
 					}
-					select {
-					case <-ctx.Done():
+					if !waitCtx(ctx, retryBackoff(attempt, reconnectBase, reconnectCap)) {
 						return
-					case <-time.After(2 * time.Second):
 					}
+					attempt++
 					continue
 				}
 				sess, err := newCarrierMux(c, true, s.cfg.Profile)
 				if err != nil {
 					c.Close()
+					if !waitCtx(ctx, retryBackoff(attempt, reconnectBase, reconnectCap)) {
+						return
+					}
+					attempt++
 					continue
 				}
+				connectedAt := time.Now()
 				s.mu.Lock()
 				s.sessions = append(s.sessions, muxSession{sess: sess, runID: runID, auth: auth})
 				s.mu.Unlock()
@@ -486,10 +497,13 @@ func (s *server) dialDirect(ctx context.Context) error {
 				}
 				s.mu.Unlock()
 				s.st.Links.Add(-1)
-				select {
-				case <-ctx.Done():
-				case <-time.After(time.Second):
+				if time.Since(connectedAt) >= 10*time.Second {
+					attempt = 0
 				}
+				if !waitCtx(ctx, retryBackoff(attempt, reconnectBase, reconnectCap)) {
+					return
+				}
+				attempt++
 			}
 		}()
 	}
@@ -733,6 +747,7 @@ func (s *server) stream(ctx context.Context, target streamTarget) (net.Conn, err
 	deadline := time.NewTimer(streamWait)
 	defer deadline.Stop()
 	var retry <-chan time.Time
+	failAttempt := 0
 	for {
 		s.mu.Lock()
 		wait := s.ready
@@ -762,12 +777,28 @@ func (s *server) stream(ctx context.Context, target streamTarget) (net.Conn, err
 			if errors.Is(err, ErrUnsealedTarget) {
 				return nil, err
 			}
+			if failAttempt == 0 {
+				failAttempt++
+				select {
+				case <-ctx.Done():
+					return nil, ctx.Err()
+				case <-deadline.C:
+					return nil, err
+				default:
+				}
+				continue
+			}
+			backoff := retryBackoff(failAttempt-1, 5*time.Millisecond, 100*time.Millisecond)
+			failAttempt++
+			bt := time.NewTimer(backoff)
 			select {
 			case <-ctx.Done():
+				bt.Stop()
 				return nil, ctx.Err()
 			case <-deadline.C:
+				bt.Stop()
 				return nil, err
-			default:
+			case <-bt.C:
 			}
 			continue
 		}
@@ -827,16 +858,34 @@ func (s *server) take() (net.Conn, *sessionAuth, context.Context) {
 	return nil, nil, nil
 }
 
+func waitDirectSlot(ctx context.Context, refill <-chan struct{}) bool {
+	t := time.NewTimer(2 * time.Second)
+	defer t.Stop()
+	select {
+	case <-ctx.Done():
+		return false
+	case <-refill:
+		return true
+	case <-t.C:
+		return true
+	}
+}
+
 func (s *server) serveTCP(ctx context.Context, ln net.Listener, target int) {
+	acceptAttempt := 0
 	for {
 		u, err := ln.Accept()
 		if err != nil {
 			if ctx.Err() != nil || errors.Is(err, net.ErrClosed) {
 				return
 			}
-			time.Sleep(50 * time.Millisecond)
+			if !waitCtx(ctx, retryBackoff(acceptAttempt, acceptErrBase, acceptErrCap)) {
+				return
+			}
+			acceptAttempt++
 			continue
 		}
+		acceptAttempt = 0
 		go func() {
 			route, err := s.cfg.forwardTarget(u, target)
 			if err != nil {
@@ -970,14 +1019,20 @@ func (s *server) serveUDP(ctx context.Context, pc *net.UDPConn, target int) {
 	bp := dgramBufs.Get().(*[]byte)
 	defer dgramBufs.Put(bp)
 	buf := (*bp)[:65535]
+	readAttempt := 0
 	for {
 		n, addr, err := pc.ReadFromUDPAddrPort(buf)
 		if err != nil {
 			if ctx.Err() != nil || errors.Is(err, net.ErrClosed) {
 				return
 			}
+			if !waitCtx(ctx, retryBackoff(readAttempt, readErrBase, readErrCap)) {
+				return
+			}
+			readAttempt++
 			continue
 		}
+		readAttempt = 0
 		var evicted *udpFlow
 		mu.Lock()
 		f := flows[addr]
@@ -1207,15 +1262,20 @@ func listenUnix(path string) (net.Listener, error) {
 }
 
 func (s *server) serveLocal(ctx context.Context, ln net.Listener) {
+	acceptAttempt := 0
 	for {
 		u, err := ln.Accept()
 		if err != nil {
 			if ctx.Err() != nil || errors.Is(err, net.ErrClosed) {
 				return
 			}
-			time.Sleep(50 * time.Millisecond)
+			if !waitCtx(ctx, retryBackoff(acceptAttempt, acceptErrBase, acceptErrCap)) {
+				return
+			}
+			acceptAttempt++
 			continue
 		}
+		acceptAttempt = 0
 		go func() {
 			_ = u.SetDeadline(time.Now().Add(5 * time.Second))
 			var hdr [2]byte
@@ -1238,15 +1298,20 @@ func (s *server) serveLocal(ctx context.Context, ln net.Listener) {
 // serveProbe answers active echo/RTT probes on ProbeSocket by opening a real
 // kindEcho stream to the peer, sending 16 random bytes, and timing the echo.
 func (s *server) serveProbe(ctx context.Context, ln net.Listener) {
+	acceptAttempt := 0
 	for {
 		u, err := ln.Accept()
 		if err != nil {
 			if ctx.Err() != nil || errors.Is(err, net.ErrClosed) {
 				return
 			}
-			time.Sleep(50 * time.Millisecond)
+			if !waitCtx(ctx, retryBackoff(acceptAttempt, acceptErrBase, acceptErrCap)) {
+				return
+			}
+			acceptAttempt++
 			continue
 		}
+		acceptAttempt = 0
 		go func() {
 			defer u.Close()
 			_ = u.SetDeadline(time.Now().Add(4 * time.Second))

@@ -75,10 +75,16 @@ func ProbeAlive(tc catalog.TunnelConfig) bool {
 func MeasurePing(tc catalog.TunnelConfig) PingResult {
 	eff := Effective(tc)
 	st := GetStatus(eff)
+	return MeasurePingForStatus(eff, st)
+}
+
+// MeasurePingForStatus reuses an already-fetched Status snapshot so periodic
+// background samplers do not fork a redundant systemctl call per active tunnel.
+func MeasurePingForStatus(tc catalog.TunnelConfig, st Status) PingResult {
 	if !st.Up() {
 		return PingResult{LossPct: 100}
 	}
-	return measurePingFor(eff)
+	return measurePingFor(Effective(tc))
 }
 
 func isTCPDialableL4(method string) bool {

@@ -345,14 +345,18 @@ func (t *udpTunnel) netToDeviceBatch(dev *os.File, r int) error {
 	if t.offload {
 		gro = newCoalescer(func(b []byte) { _, _ = dev.Write(b) })
 	}
+	errBackoff := 10 * time.Millisecond
 	for {
 		n, err := ub.recv(bufs, sizes, segs, srcs)
 		if err != nil {
 			if errors.Is(err, net.ErrClosed) {
 				return err
 			}
+			time.Sleep(errBackoff)
+			errBackoff = min(errBackoff*2, 250*time.Millisecond)
 			continue
 		}
+		errBackoff = 10 * time.Millisecond
 		for i := 0; i < n; i++ {
 			if t.cfg.path.Peer.IsValid() && srcs[i].Addr().Unmap() != t.cfg.path.Peer {
 				continue
@@ -455,14 +459,18 @@ func (t *udpTunnel) netToDevice(dev *os.File) error {
 	plainBuf := make([]byte, maxPacket)
 	var dec dpi.FECDecoder
 	write := func(p []byte) { _, _ = dev.Write(p) }
+	errBackoff := 10 * time.Millisecond
 	for {
 		n, src, err := t.conn.ReadFromUDPAddrPort(buf)
 		if err != nil {
 			if errors.Is(err, net.ErrClosed) {
 				return err
 			}
+			time.Sleep(errBackoff)
+			errBackoff = min(errBackoff*2, 250*time.Millisecond)
 			continue
 		}
+		errBackoff = 10 * time.Millisecond
 		if t.cfg.path.Peer.IsValid() && src.Addr().Unmap() != t.cfg.path.Peer {
 			continue
 		}

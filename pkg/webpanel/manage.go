@@ -49,12 +49,13 @@ func (s *Server) background(ctx context.Context) {
 				continue
 			}
 			tc := tc
+			st := statuses[i]
 			if _, loaded := pingRunning.LoadOrStore(tc.Name, true); loaded {
 				continue
 			}
 			go func() {
 				defer pingRunning.Delete(tc.Name)
-				pr := tunnel.MeasurePing(tc)
+				pr := tunnel.MeasurePingForStatus(tc, st)
 				s.setPingResult(tc.Name, pr)
 			}()
 		}

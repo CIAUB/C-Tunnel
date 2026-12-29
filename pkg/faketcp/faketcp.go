@@ -893,14 +893,22 @@ func (s *Session) clientReadLoop() {
 
 func (s *Session) keepAliveLoop() {
 	interval := s.opts.KeepAliveInterval
-	tickEvery := interval / 2
-	if tickEvery < 50*time.Millisecond {
-		tickEvery = 50 * time.Millisecond
+	idleTimeout := s.opts.IdleTimeout
+	// Sleep until the earliest of the next keepalive or idle-timeout deadline
+	// instead of polling every 2s on idle sessions.
+	nextWait := func(now time.Time) time.Duration {
+		rxRem := idleTimeout - now.Sub(time.Unix(0, s.lastRX.Load()))
+		txRem := interval - now.Sub(time.Unix(0, s.lastTX.Load()))
+		w := min(rxRem, txRem)
+		if w < 50*time.Millisecond {
+			w = 50 * time.Millisecond
+		}
+		if w > interval {
+			w = interval
+		}
+		return w
 	}
-	if tickEvery > 2*time.Second {
-		tickEvery = 2 * time.Second
-	}
-	t := time.NewTicker(tickEvery)
+	t := time.NewTimer(nextWait(s.opts.Now()))
 	defer t.Stop()
 	for {
 		select {
@@ -908,13 +916,15 @@ func (s *Session) keepAliveLoop() {
 			return
 		case <-t.C:
 			now := s.opts.Now()
-			if now.Sub(time.Unix(0, s.lastRX.Load())) >= s.opts.IdleTimeout {
+			if now.Sub(time.Unix(0, s.lastRX.Load())) >= idleTimeout {
 				s.closeWithoutSend()
 				return
 			}
 			if now.Sub(time.Unix(0, s.lastTX.Load())) >= interval {
 				_ = s.sendControl(FlagACK, frameKeepAlive)
+				now = s.opts.Now()
 			}
+			t.Reset(nextWait(now))
 		}
 	}
 }
@@ -1168,6 +1178,7 @@ func (l *Listener) sweepLoop() {
 
 func (l *Listener) readLoop() {
 	buf := make([]byte, maxPacketBytes)
+	errBackoff := 10 * time.Millisecond
 	for {
 		n, from, err := l.conn.ReadFromUDP(buf)
 		if err != nil {
@@ -1179,8 +1190,17 @@ func (l *Listener) readLoop() {
 			if errors.Is(err, net.ErrClosed) {
 				return
 			}
+			t := time.NewTimer(errBackoff)
+			select {
+			case <-l.done:
+				t.Stop()
+				return
+			case <-t.C:
+			}
+			errBackoff = min(errBackoff*2, 250*time.Millisecond)
 			continue
 		}
+		errBackoff = 10 * time.Millisecond
 		hdr, body, err := ParseHeader(buf[:n])
 		if err != nil {
 			continue
@@ -1615,8 +1635,14 @@ func WrapStream(sess *Session, sc StreamConfig) (*kcp.UDPSession, error) {
 	return ks, nil
 }
 
+const (
+	kcpIdleInterval    = 500
+	kcpIdleSwitchAfter = 5 * time.Second
+)
+
 // DialStream dials a Fake TCP session and returns a reliable ordered stream net.Conn.
 func DialStream(ctx context.Context, addr, token string, opts *Options, sc StreamConfig) (net.Conn, error) {
+	sc = sc.withDefaults()
 	sess, err := DialContext(ctx, addr, token, opts)
 	if err != nil {
 		return nil, err
@@ -1626,18 +1652,93 @@ func DialStream(ctx context.Context, addr, token string, opts *Options, sc Strea
 		_ = sess.Close()
 		return nil, err
 	}
-	return &streamConn{UDPSession: ks, sess: sess}, nil
+	return newStreamConn(ks, sess, sc.Interval), nil
 }
 
 type streamConn struct {
 	*kcp.UDPSession
-	sess *Session
-	once sync.Once
+	sess         *Session
+	fastInterval int
+	once         sync.Once
+
+	mu       sync.Mutex
+	timer    *time.Timer
+	closed   bool
+	slow     atomic.Bool
+	lastData atomic.Int64
+}
+
+func newStreamConn(ks *kcp.UDPSession, sess *Session, fastInterval int) *streamConn {
+	if fastInterval <= 0 {
+		fastInterval = 10
+	}
+	c := &streamConn{UDPSession: ks, sess: sess, fastInterval: fastInterval}
+	c.lastData.Store(time.Now().UnixNano())
+	c.timer = time.AfterFunc(kcpIdleSwitchAfter, c.maybeIdle)
+	return c
+}
+
+func (c *streamConn) maybeIdle() {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.closed {
+		return
+	}
+	idleFor := time.Since(time.Unix(0, c.lastData.Load()))
+	if idleFor < kcpIdleSwitchAfter {
+		c.timer.Reset(kcpIdleSwitchAfter - idleFor)
+		return
+	}
+	if !c.slow.Load() {
+		c.slow.Store(true)
+		c.UDPSession.SetNoDelay(1, kcpIdleInterval, 2, 1)
+	}
+}
+
+func (c *streamConn) wakeFast() {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.closed {
+		return
+	}
+	if c.slow.Swap(false) {
+		c.UDPSession.SetNoDelay(1, c.fastInterval, 2, 1)
+	}
+	if c.timer != nil {
+		c.timer.Reset(kcpIdleSwitchAfter)
+	}
+}
+
+func (c *streamConn) touch() {
+	c.lastData.Store(time.Now().UnixNano())
+	if c.slow.Load() {
+		c.wakeFast()
+	}
+}
+
+func (c *streamConn) Read(p []byte) (int, error) {
+	n, err := c.UDPSession.Read(p)
+	if n > 0 {
+		c.touch()
+	}
+	return n, err
+}
+
+func (c *streamConn) Write(p []byte) (int, error) {
+	c.touch()
+	return c.UDPSession.Write(p)
 }
 
 func (c *streamConn) Close() error {
 	var err error
 	c.once.Do(func() {
+		c.mu.Lock()
+		c.closed = true
+		if c.timer != nil {
+			c.timer.Stop()
+			c.timer = nil
+		}
+		c.mu.Unlock()
 		err = c.UDPSession.Close()
 		_ = c.sess.Close()
 	})
@@ -1678,7 +1779,7 @@ func (sl *StreamListener) Accept() (net.Conn, error) {
 		_ = sess.Close()
 		return nil, err
 	}
-	return &streamConn{UDPSession: ks, sess: sess}, nil
+	return newStreamConn(ks, sess, sl.sc.Interval), nil
 }
 
 // Close closes the underlying Listener and all active sessions.

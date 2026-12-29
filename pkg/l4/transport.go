@@ -372,7 +372,7 @@ func kcpBlock(token string) (kcp.BlockCrypt, error) {
 }
 
 func (cfg *Config) dialKCPBlock() (kcp.BlockCrypt, error) {
-	if cfg.Transport == "udp" && cfg.udpDialKey != nil {
+	if cfg.udpDialKey != nil {
 		return kcp.NewAESBlockCrypt(cfg.udpDialKey)
 	}
 	return kcpBlock(cfg.Token)
@@ -493,9 +493,10 @@ type udpMuxKCPConn struct {
 	receivedBytes atomic.Uint64
 }
 
-func newUDPMuxKCPConn(s *kcp.UDPSession, window int) *udpMuxKCPConn {
-	c := &udpMuxKCPConn{managedKCPConn: managedKCPConn{Conn: s}}
-	c.stop = startSessionPathCtl(s, nil, window, nil, c.receivedBytes.Load)
+func newUDPMuxKCPConn(s *kcp.UDPSession, window, interval int) *udpMuxKCPConn {
+	ic := newIdleKCPConn(s, interval)
+	c := &udpMuxKCPConn{managedKCPConn: managedKCPConn{Conn: ic}}
+	c.stop = startSessionPathCtl(s, nil, window, ic.pathActive, c.receivedBytes.Load)
 	return c
 }
 
@@ -589,7 +590,7 @@ func (k *kcpListener) Accept() (net.Conn, error) {
 	}
 	if k.gaming {
 		tuneKCPGaming(s, k.mtu, k.window, k.interval)
-		return &managedKCPConn{Conn: s}, nil
+		return &managedKCPConn{Conn: newIdleKCPConn(s, k.interval)}, nil
 	}
 	tuneKCP(s, k.mtu, k.window, k.interval, k.udpMux)
 	if k.frame {
@@ -598,10 +599,11 @@ func (k *kcpListener) Accept() (net.Conn, error) {
 		return &managedKCPConn{Conn: kc, stop: stop}, nil
 	}
 	if k.udpMux {
-		return newUDPMuxKCPConn(s, k.window), nil
+		return newUDPMuxKCPConn(s, k.window, k.interval), nil
 	}
-	stop := startSessionPathCtl(s, k.conn, k.window, nil, nil)
-	return &managedKCPConn{Conn: s, stop: stop}, nil
+	ic := newIdleKCPConn(s, k.interval)
+	stop := startSessionPathCtl(s, k.conn, k.window, ic.pathActive, nil)
+	return &managedKCPConn{Conn: ic, stop: stop}, nil
 }
 
 func (k *kcpListener) Close() error {
@@ -616,7 +618,7 @@ func (k *kcpListener) Close() error {
 }
 
 func dialPCK(cfg *Config) (net.Conn, error) {
-	block, err := kcpBlock(cfg.Token)
+	block, err := cfg.dialKCPBlock()
 	if err != nil {
 		return nil, err
 	}
@@ -637,8 +639,9 @@ func dialPCK(cfg *Config) (net.Conn, error) {
 	}
 	prof := cfg.tuning()
 	tuneKCP(s, pck.KCPMTU(pc, pck.DefaultKCPMTU), prof.kcpPCKWindow, prof.kcpInterval, false)
-	stop := startSessionPathCtl(s, pc, prof.kcpPCKWindow, nil, nil)
-	return &managedKCPConn{Conn: s, stop: stop}, nil
+	ic := newIdleKCPConn(s, prof.kcpInterval)
+	stop := startSessionPathCtl(s, pc, prof.kcpPCKWindow, ic.pathActive, nil)
+	return &managedKCPConn{Conn: ic, stop: stop}, nil
 }
 
 // The caller owns the KCP session, which also closes its underlying UDP socket.
@@ -684,7 +687,7 @@ func dialKCP(cfg *Config, addr string) (net.Conn, error) {
 	}
 	if cfg.Transport == "game-kcp" {
 		tuneKCPGaming(s, kcpUDPMTU, prof.kcpGameWindow, prof.kcpGameTick)
-		return &managedKCPConn{Conn: s}, nil
+		return &managedKCPConn{Conn: newIdleKCPConn(s, prof.kcpGameTick)}, nil
 	}
 	_ = s.SetReadBuffer(prof.kcpSockBuf)
 	_ = s.SetWriteBuffer(prof.kcpSockBuf)
@@ -700,8 +703,9 @@ func dialKCP(cfg *Config, addr string) (net.Conn, error) {
 		return &managedKCPConn{Conn: kc, stop: stop}, nil
 	}
 	if udpMux {
-		return newUDPMuxKCPConn(s, win), nil
+		return newUDPMuxKCPConn(s, win, prof.kcpInterval), nil
 	}
-	stop := startSessionPathCtl(s, nil, win, nil, nil)
-	return &managedKCPConn{Conn: s, stop: stop}, nil
+	ic := newIdleKCPConn(s, prof.kcpInterval)
+	stop := startSessionPathCtl(s, nil, win, ic.pathActive, nil)
+	return &managedKCPConn{Conn: ic, stop: stop}, nil
 }

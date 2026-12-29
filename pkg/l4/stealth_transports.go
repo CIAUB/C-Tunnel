@@ -484,11 +484,12 @@ func dialDPIKCP(cfg *Config, addr string) (net.Conn, error) {
 	mtu := dpiKCPMTU(cfg.Transport, cfg.Padding)
 	if gaming {
 		tuneKCPGaming(s, mtu, prof.kcpGameWindow, prof.kcpGameTick)
-		return &managedKCPConn{Conn: s}, nil
+		return &managedKCPConn{Conn: newIdleKCPConn(s, prof.kcpGameTick)}, nil
 	}
 	tuneKCP(s, mtu, prof.kcpWindow, prof.kcpInterval, false)
-	stop := startSessionPathCtl(s, pc, prof.kcpWindow, nil, nil)
-	return &managedKCPConn{Conn: s, stop: stop}, nil
+	ic := newIdleKCPConn(s, prof.kcpInterval)
+	stop := startSessionPathCtl(s, pc, prof.kcpWindow, ic.pathActive, nil)
+	return &managedKCPConn{Conn: ic, stop: stop}, nil
 }
 
 func errUnknownTransport(t string) error { return fmt.Errorf("unknown transport %q", t) }

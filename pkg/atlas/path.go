@@ -213,6 +213,7 @@ func (s *Session) handleUDP(f frame, from netip.AddrPort) {
 		}
 		s.lastPong = now
 		s.lastEcho = f.off
+		s.unanswered = 0
 		s.replies++
 		if s.replies >= 2 {
 			s.setActive(true)
@@ -232,9 +233,12 @@ func (s *Session) SetUDPEnabled(enabled bool) {
 	}
 	s.enabled = enabled
 	s.replies = 0
+	s.unanswered = 0
 	s.lastEcho = uint64(time.Since(s.since))
 	if !enabled {
 		s.setActive(false)
+	} else {
+		s.wakeMaintenance()
 	}
 }
 
@@ -293,18 +297,28 @@ func (s *Session) maintain() {
 				}
 			}
 			if s.enabled && s.err == nil {
+				total := s.stats.UDPBytes + s.stats.TCPBytes
+				if total != previousBytes {
+					s.unanswered = 0
+				}
 				if !now.Before(next) && s.peer.IsValid() {
 					select {
 					case s.probes <- frame{op: ping, off: uint64(now.Sub(s.since))}:
 					default:
 					}
-					// Skip alternate probes only on a quiet, responsive path.
-					// Missing replies or traffic restore the normal cadence.
-					total := s.stats.UDPBytes + s.stats.TCPBytes
+					// Stretch probe cadence on a quiet, responsive path while staying
+					// below pathTimeout, and exponentially back off when UDP is blocked
+					// or unresponsive. Any pong, traffic, or re-enable resets to probeEvery.
 					interval := probeEvery
 					if s.stats.UDPActive && total == previousBytes && s.flight == 0 &&
 						s.stats.UDPQueuedBytes == 0 && now.Sub(s.lastPong) < 2*probeEvery {
-						interval = 2 * probeEvery
+						interval = min(4*probeEvery, pathTimeout-probeEvery)
+					} else if !s.stats.UDPActive && s.unanswered >= 3 {
+						shift := min(s.unanswered-2, 6)
+						interval = min(probeEvery<<shift, 2*time.Second)
+					}
+					if !s.stats.UDPActive {
+						s.unanswered++
 					}
 					previousBytes = total
 					next = now.Add(interval)

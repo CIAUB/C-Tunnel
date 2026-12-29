@@ -19,6 +19,7 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"os"
 	"strconv"
 	"strings"
 	"sync"
@@ -71,6 +72,21 @@ type Server struct {
 	sampling       atomic.Bool // the background sampler feeds the charts
 	bench          benchState  // the last tunnel benchmark
 	tgSessions     tgSessionStore
+	tgMiniAppMu    sync.Mutex
+	tgMiniAppCache tgMiniAppCacheEntry
+}
+
+type tgMiniAppCacheEntry struct {
+	init        bool
+	path        string
+	store       string
+	exists      bool
+	modTime     time.Time
+	size        int64
+	panelDomain string
+	panelBase   string
+	panelCert   string
+	enabled     bool
 }
 
 func NewServer(storeDir, listenAddr string) *Server {
@@ -285,11 +301,47 @@ func isHTTPS(r *http.Request) bool {
 }
 
 func (s *Server) telegramMiniAppEnabled() bool {
-	cfg, err := notify.LoadConfig()
-	if err != nil || !cfg.Configured() {
-		return false
+	cfgPath := notify.ConfigPath
+	fi, statErr := os.Stat(cfgPath)
+	exists := statErr == nil
+	var modTime time.Time
+	var size int64
+	if exists {
+		modTime = fi.ModTime()
+		size = fi.Size()
 	}
-	return notify.ResolveMiniAppURL(s.storeDir, cfg) != ""
+	pc := s.config()
+	s.tgMiniAppMu.Lock()
+	c := s.tgMiniAppCache
+	if c.init && c.path == cfgPath && c.store == s.storeDir && c.exists == exists &&
+		c.panelDomain == pc.Domain && c.panelBase == pc.BasePath && c.panelCert == pc.CertFile &&
+		(!exists || (c.modTime.Equal(modTime) && c.size == size)) {
+		s.tgMiniAppMu.Unlock()
+		return c.enabled
+	}
+	s.tgMiniAppMu.Unlock()
+
+	enabled := false
+	if exists {
+		if cfg, err := notify.LoadConfig(); err == nil && cfg.Configured() {
+			enabled = notify.ResolveMiniAppURL(s.storeDir, cfg) != ""
+		}
+	}
+	s.tgMiniAppMu.Lock()
+	s.tgMiniAppCache = tgMiniAppCacheEntry{
+		init:        true,
+		path:        cfgPath,
+		store:       s.storeDir,
+		exists:      exists,
+		modTime:     modTime,
+		size:        size,
+		panelDomain: pc.Domain,
+		panelBase:   pc.BasePath,
+		panelCert:   pc.CertFile,
+		enabled:     enabled,
+	}
+	s.tgMiniAppMu.Unlock()
+	return enabled
 }
 
 func (s *Server) securityHeaders(next http.Handler) http.Handler {

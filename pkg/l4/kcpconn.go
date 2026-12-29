@@ -20,7 +20,7 @@ const (
 	kcpPing            = 0xffff
 	kcpLinger          = 10 * time.Second
 	kcpFastInterval    = 10
-	kcpIdleInterval    = 200
+	kcpIdleInterval    = 500
 	kcpIdleSwitchAfter = 5 * time.Second
 )
 
@@ -304,4 +304,109 @@ func (c *kcpConn) abort() {
 	c.lmu.Unlock()
 	_ = c.UDPSession.Close()
 	c.closeOnce.Do(func() { close(c.done) })
+}
+
+// idleKCPConn wraps a *kcp.UDPSession without spawning an extra goroutine so
+// idle multiplexed/gaming KCP sessions back off their SystemTimedSched interval
+// from 3-12ms (83-333 Hz) to kcpIdleInterval (2 Hz) after kcpIdleSwitchAfter,
+// restoring fastInterval immediately on the next Read or Write.
+type idleKCPConn struct {
+	*kcp.UDPSession
+	fastInterval int
+
+	mu       sync.Mutex
+	timer    *time.Timer
+	closed   bool
+	slow     atomic.Bool
+	lastData atomic.Int64
+}
+
+func newIdleKCPConn(s *kcp.UDPSession, fastInterval int) *idleKCPConn {
+	if fastInterval <= 0 {
+		fastInterval = kcpFastInterval
+	}
+	now := time.Now().UnixNano()
+	c := &idleKCPConn{
+		UDPSession:   s,
+		fastInterval: fastInterval,
+	}
+	c.lastData.Store(now)
+	c.timer = time.AfterFunc(kcpIdleSwitchAfter, c.maybeIdle)
+	return c
+}
+
+func (c *idleKCPConn) maybeIdle() {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.closed {
+		return
+	}
+	idleFor := time.Since(time.Unix(0, c.lastData.Load()))
+	if idleFor < kcpIdleSwitchAfter {
+		c.timer.Reset(kcpIdleSwitchAfter - idleFor)
+		return
+	}
+	if !c.slow.Load() {
+		c.slow.Store(true)
+		c.UDPSession.SetNoDelay(1, kcpIdleInterval, 2, 1)
+	}
+}
+
+func (c *idleKCPConn) wakeFast() {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.closed {
+		return
+	}
+	if c.slow.Swap(false) {
+		c.UDPSession.SetNoDelay(1, c.fastInterval, 2, 1)
+	}
+	if c.timer != nil {
+		c.timer.Reset(kcpIdleSwitchAfter)
+	}
+}
+
+func (c *idleKCPConn) touch() {
+	c.lastData.Store(time.Now().UnixNano())
+	if c.slow.Load() {
+		c.wakeFast()
+	}
+}
+
+func (c *idleKCPConn) pathActive() bool {
+	last := c.lastData.Load()
+	return last != 0 && time.Since(time.Unix(0, last)) < 250*time.Millisecond
+}
+
+func (c *idleKCPConn) Read(p []byte) (int, error) {
+	n, err := c.UDPSession.Read(p)
+	if n > 0 {
+		c.touch()
+	}
+	return n, err
+}
+
+func (c *idleKCPConn) Write(p []byte) (int, error) {
+	c.touch()
+	return c.UDPSession.Write(p)
+}
+
+func (c *idleKCPConn) stopTimer() {
+	c.mu.Lock()
+	c.closed = true
+	if c.timer != nil {
+		c.timer.Stop()
+		c.timer = nil
+	}
+	c.mu.Unlock()
+}
+
+func (c *idleKCPConn) Close() error {
+	c.stopTimer()
+	return c.UDPSession.Close()
+}
+
+func (c *idleKCPConn) abort() {
+	c.stopTimer()
+	_ = c.UDPSession.Close()
 }

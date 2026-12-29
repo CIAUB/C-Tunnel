@@ -258,11 +258,16 @@ func (c *Config) check() error {
 		}
 		c.sharedTX = tx
 	}
-	// Pooled UDP opens a new carrier for each flow. Reuse the derived key
-	// for this run, keeping independent cipher instances for every dial.
-	if c.Transport == "udp" && c.isDialer() {
-		c.udpDialKey = deriveKCPKey(c.Token)
-	} else {
+	// Cache the PBKDF2-derived KCP key for this run across all KCP-keyed
+	// dialers so reconnect retries avoid repeating 4096-round SHA-256 PBKDF2.
+	switch c.Transport {
+	case "udp", "udpmux", "game-kcp", "pck":
+		if c.isDialer() {
+			c.udpDialKey = deriveKCPKey(c.Token)
+		} else {
+			c.udpDialKey = nil
+		}
+	default:
 		c.udpDialKey = nil
 	}
 	if c.Logf == nil {

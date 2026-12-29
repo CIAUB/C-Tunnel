@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"html"
 	"log"
+	mrand "math/rand/v2"
 	"os"
 	"strings"
 	"sync"
@@ -191,7 +192,9 @@ func (n *Notifier) prunePrompts(now time.Time) {
 func (n *Notifier) Step() {
 	n.prunePrompts(n.Now())
 	n.reload()
-	cfg, st, _ := n.current()
+	n.mu.Lock()
+	cfg := n.cfg
+	n.mu.Unlock()
 	if !cfg.Configured() {
 		n.setState("off")
 		return
@@ -201,6 +204,10 @@ func (n *Notifier) Step() {
 		n.started = true
 		n.announceStart(cfg)
 	}
+	if !cfg.Down && !cfg.Daily {
+		return
+	}
+	_, st, _ := n.current()
 	if cfg.Down {
 		n.checkTunnels(st)
 	}
@@ -704,12 +711,19 @@ func (n *Notifier) loadState() state {
 
 func (n *Notifier) saveState(s state) { _ = writeJSON(StatePath, s, 0o600) }
 
+func jitterBackoff(base time.Duration) time.Duration {
+	if jitter := base / 4; jitter > 0 {
+		return base + time.Duration(mrand.Int64N(int64(jitter)))
+	}
+	return base
+}
+
 func retryDelay(err error, delay time.Duration) time.Duration {
 	var api *APIError
 	if errors.As(err, &api) && api.RetryAfter > 0 {
 		return max(delay, time.Duration(min(api.RetryAfter, 86400))*time.Second)
 	}
-	return delay
+	return min(maxPollBackoff, jitterBackoff(delay))
 }
 
 // Only one request may own the update cursor. A replacement bot must never
@@ -719,6 +733,7 @@ func (n *Notifier) poller(ctx context.Context) {
 	var offset int64
 	var advanced time.Time
 	backoff := time.Second
+	emptyBackoff := time.Second
 	for ctx.Err() == nil {
 		n.mu.Lock()
 		bot, enabled := n.bot, n.cfg.Configured()
@@ -728,11 +743,14 @@ func (n *Notifier) poller(ctx context.Context) {
 		}
 		if bot == nil || !enabled {
 			n.mu.Unlock()
+			t := time.NewTimer(tick)
 			select {
 			case <-ctx.Done():
+				t.Stop()
 				return
 			case <-n.pollWake:
-			case <-time.After(tick):
+				t.Stop()
+			case <-t.C:
 			}
 			continue
 		}
@@ -740,13 +758,15 @@ func (n *Notifier) poller(ctx context.Context) {
 		n.pollCancel = cancel
 		n.mu.Unlock()
 		if owner != bot {
-			owner, offset, backoff = bot, 0, time.Second
+			owner, offset, backoff, emptyBackoff = bot, 0, time.Second, time.Second
 		}
 		// Telegram can choose a new sequence after a long inactive period.
 		if offset != 0 && n.Now().Sub(advanced) >= 6*24*time.Hour {
 			offset = 0
 		}
+		callStart := time.Now()
 		ups, err := bot.Updates(pollCtx, offset, pollWait)
+		callElapsed := time.Since(callStart)
 		cancelled := pollCtx.Err() != nil
 		cancel()
 		n.mu.Lock()
@@ -765,16 +785,36 @@ func (n *Notifier) poller(ctx context.Context) {
 			n.setButtons(message)
 			delay := retryDelay(err, backoff)
 			backoff = min(maxPollBackoff, backoff*2)
+			t := time.NewTimer(delay)
 			select {
 			case <-ctx.Done():
+				t.Stop()
 				return
 			case <-n.pollWake:
-			case <-time.After(delay):
+				t.Stop()
+			case <-t.C:
 			}
 			continue
 		}
 		backoff = time.Second
 		n.setButtons("ok")
+		if len(ups) == 0 && callElapsed < time.Second {
+			// Guard against proxies or endpoints that answer getUpdates immediately
+			// with an empty 200 OK instead of honoring long-polling.
+			delay := min(maxPollBackoff, jitterBackoff(emptyBackoff))
+			emptyBackoff = min(maxPollBackoff, emptyBackoff*2)
+			t := time.NewTimer(delay)
+			select {
+			case <-ctx.Done():
+				t.Stop()
+				return
+			case <-n.pollWake:
+				t.Stop()
+			case <-t.C:
+			}
+			continue
+		}
+		emptyBackoff = time.Second
 		for _, u := range ups {
 			if ctx.Err() != nil {
 				return

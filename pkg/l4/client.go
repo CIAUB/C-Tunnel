@@ -140,6 +140,7 @@ func (c *client) listenDirect(ctx context.Context) error {
 	}
 	c.cfg.Logf("%s direct listening on %d", c.cfg.Transport, c.cfg.Port)
 	go func() { <-ctx.Done(); ln.Close() }()
+	acceptAttempt := 0
 	for {
 		conn, err := ln.Accept()
 		if err != nil {
@@ -149,9 +150,13 @@ func (c *client) listenDirect(ctx context.Context) error {
 			if errors.Is(err, net.ErrClosed) {
 				return err
 			}
-			time.Sleep(50 * time.Millisecond)
+			if !waitCtx(ctx, retryBackoff(acceptAttempt, acceptErrBase, acceptErrCap)) {
+				return nil
+			}
+			acceptAttempt++
 			continue
 		}
+		acceptAttempt = 0
 		ip := sourceIP(conn)
 		if !c.pending.take(ip) {
 			conn.Close()
@@ -362,23 +367,20 @@ func (c *client) logErr(format string, args ...any) {
 	c.logMu.Unlock()
 }
 
-func (c *client) fail(ctx context.Context, what string, err error) {
+func (c *client) fail(ctx context.Context, what string, err error, attempt int) {
 	if !isExpectedPeerClose(err) && ctx.Err() == nil {
 		c.logErr("%s: %v", what, err)
 	}
-	select {
-	case <-ctx.Done():
-	case <-time.After(2 * time.Second):
-	}
+	waitCtx(ctx, retryBackoff(attempt, reconnectBase, reconnectCap))
 }
 
-func (c *client) connect(ctx context.Context) (net.Conn, *sessionAuth, bool) {
+func (c *client) connect(ctx context.Context, attempt int) (net.Conn, *sessionAuth, bool) {
 	conn, auth, err := dialAndHandshake(ctx, c.cfg, c.guard, c.runID)
 	if err != nil {
 		if ctx.Err() == nil {
 			c.cfg.recordDialError(c.st, err)
 		}
-		c.fail(ctx, "connect", err)
+		c.fail(ctx, "connect", err, attempt)
 		return nil, nil, false
 	}
 	c.lastPeer.Store(time.Now().UnixNano())
@@ -388,17 +390,20 @@ func (c *client) connect(ctx context.Context) (net.Conn, *sessionAuth, bool) {
 func (c *client) poolWorker(ctx context.Context, burst bool) {
 	c.workers.Add(1)
 	defer c.workers.Add(-1)
+	attempt := 0
 	for ctx.Err() == nil {
 		if burst && c.idle.Load() >= int64(c.cfg.Pool) {
 			return
 		}
-		conn, auth, ok := c.connect(ctx)
+		conn, auth, ok := c.connect(ctx, attempt)
 		if !ok {
 			if burst {
 				return
 			}
+			attempt++
 			continue
 		}
+		connectedAt := time.Now()
 		c.idle.Add(1)
 		c.st.Links.Add(1)
 		stop := context.AfterFunc(ctx, func() { abortCarrier(conn) })
@@ -417,6 +422,7 @@ func (c *client) poolWorker(ctx context.Context, burst bool) {
 			_ = conn.SetReadDeadline(time.Time{})
 			stop()
 			handed = true
+			attempt = 0
 			c.idle.Add(-1)
 			c.busy.Add(1)
 			select {
@@ -437,6 +443,16 @@ func (c *client) poolWorker(ctx context.Context, burst bool) {
 			if burst {
 				return
 			}
+			// Back off when a peer accepts the handshake and drops immediately
+			// instead of spinning in a tight reconnect storm.
+			if time.Since(connectedAt) >= idleRead/2 {
+				attempt = 0
+			} else {
+				if !waitCtx(ctx, retryBackoff(attempt, reconnectBase, reconnectCap)) {
+					return
+				}
+				attempt++
+			}
 		}
 		if burst && c.idle.Load() >= int64(c.cfg.Pool) {
 			return
@@ -445,9 +461,11 @@ func (c *client) poolWorker(ctx context.Context, burst bool) {
 }
 
 func (c *client) muxWorker(ctx context.Context) {
+	attempt := 0
 	for ctx.Err() == nil {
-		conn, auth, ok := c.connect(ctx)
+		conn, auth, ok := c.connect(ctx, attempt)
 		if !ok {
+			attempt++
 			continue
 		}
 		sess, err := c.cfg.authenticatedMux(conn, true, c.st)
@@ -456,9 +474,11 @@ func (c *client) muxWorker(ctx context.Context) {
 			if ctx.Err() == nil {
 				c.cfg.recordDialError(c.st, err)
 			}
-			c.fail(ctx, "session", err)
+			c.fail(ctx, "session", err, attempt)
+			attempt++
 			continue
 		}
+		connectedAt := time.Now()
 		c.st.Links.Add(1)
 		stop := context.AfterFunc(ctx, func() { sess.Close() })
 		for {
@@ -480,10 +500,13 @@ func (c *client) muxWorker(ctx context.Context) {
 		stop()
 		sess.Close()
 		c.st.Links.Add(-1)
-		select {
-		case <-ctx.Done():
-		case <-time.After(time.Second):
+		if time.Since(connectedAt) >= 10*time.Second {
+			attempt = 0
 		}
+		if !waitCtx(ctx, retryBackoff(attempt, reconnectBase, reconnectCap)) {
+			return
+		}
+		attempt++
 	}
 }
 
@@ -674,15 +697,20 @@ func (c *client) serve(ctx context.Context, st net.Conn, target streamTarget) {
 }
 
 func (c *client) serveProbe(ctx context.Context, ln net.Listener) {
+	acceptAttempt := 0
 	for {
 		u, err := ln.Accept()
 		if err != nil {
 			if ctx.Err() != nil || errors.Is(err, net.ErrClosed) {
 				return
 			}
-			time.Sleep(50 * time.Millisecond)
+			if !waitCtx(ctx, retryBackoff(acceptAttempt, acceptErrBase, acceptErrCap)) {
+				return
+			}
+			acceptAttempt++
 			continue
 		}
+		acceptAttempt = 0
 		go func() {
 			defer u.Close()
 			_ = u.SetDeadline(time.Now().Add(4 * time.Second))

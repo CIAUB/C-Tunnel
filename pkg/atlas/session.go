@@ -135,6 +135,7 @@ type Session struct {
 	rtt                       time.Duration
 	lastEcho                  uint64
 	replies                   int
+	unanswered                int
 	flight                    int
 	cwnd                      int
 	success                   int
