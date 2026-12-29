@@ -252,6 +252,7 @@ func (s *Server) clearSessionCookie(w http.ResponseWriter, r *http.Request, cfg 
 		Secure:   isHTTPS(r),
 		SameSite: http.SameSiteStrictMode,
 		MaxAge:   -1,
+		Expires:  time.Unix(0, 0).UTC(),
 	})
 }
 

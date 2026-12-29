@@ -116,8 +116,12 @@ func (s *Server) handleSession(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	c, err := s.session(r)
+	valid := err == nil && s.validSession(c.Value, st.PanelCode)
+	if err == nil && !valid && strings.HasPrefix(c.Value, tgSessionPrefix) {
+		s.clearSessionCookie(w, r, s.config())
+	}
 	writeJSON(w, http.StatusOK, map[string]bool{
-		"authenticated": err == nil && s.validSession(c.Value, st.PanelCode),
+		"authenticated": valid,
 		"totp_enabled":  s.config().TOTPEnabled,
 	})
 }

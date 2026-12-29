@@ -6818,6 +6818,12 @@ function extractTelegramLinkToken() {
       const t = params.get("tgToken");
       if (t) return t;
     }
+    const rawSearch = (window.location.search || "").replace(/^\?/, "");
+    if (rawSearch.includes("tg_token=")) {
+      const params = new URLSearchParams(rawSearch);
+      const t = params.get("tg_token");
+      if (t) return t;
+    }
   } catch (_) {}
   return "";
 }
@@ -6827,8 +6833,7 @@ function hasExpiredLoginParam() {
     const sp = new URLSearchParams(window.location.search || "");
     const hp = new URLSearchParams((window.location.hash || "").replace(/^#/, "").replace(/^\//, ""));
     for (const p of [sp, hp]) {
-      if (p.get("expired") === "1" || p.get("tg_expired") === "1" ||
-          p.get("error") === "expired" || p.get("reason") === "expired") return true;
+      if (p.get("tg_expired") === "1") return true;
     }
   } catch (_) {}
   return false;
@@ -6868,7 +6873,6 @@ $("login-form").addEventListener("submit", async e => {
     onLoggedIn(); await refresh({ force: true, reportErrors: true, bootstrap: true });
   }
   catch (err) {
-    if (/expired/i.test(err.message || "")) setLoginExpired(true);
     if ($("gate").hidden) toast(err.message);
     else { error.textContent = err.message; error.hidden = false; }
   } finally {
@@ -6886,15 +6890,23 @@ $("login-form").addEventListener("submit", async e => {
     try { history.replaceState(null, "", window.location.pathname + "#/"); } catch (_) {}
   }
   const stripTgHash = () => {
-    const h = window.location.hash || "";
-    if (h.includes("tgWebAppData=") || h.includes("tgToken=")) {
-      history.replaceState(null, "", window.location.pathname + "#/");
-    }
+    try {
+      const h = window.location.hash || "";
+      const sp = new URLSearchParams(window.location.search || "");
+      const hasHash = h.includes("tgWebAppData=") || h.includes("tgToken=");
+      const hasQuery = sp.has("tg_token") || sp.has("tgWebAppData");
+      if (hasHash || hasQuery) {
+        sp.delete("tg_token");
+        sp.delete("tgWebAppData");
+        const q = sp.toString();
+        history.replaceState(null, "", window.location.pathname + (q ? "?" + q : "") + (hasHash ? "#/" : (h || "#/")));
+      }
+    } catch (_) {}
   };
   try {
     const s = await api("/api/session");
     setLoginTOTP(!!s.totp_enabled);
-    if (s.expired) setLoginExpired(true);
+    if (s.tg_expired === true) setLoginExpired(true);
     if (!s.authenticated) {
       if (tgInit || tgTok) {
         if ($("boot-sub")) $("boot-sub").textContent = t("login.tg_verifying");
@@ -6918,8 +6930,7 @@ $("login-form").addEventListener("submit", async e => {
     setLoginExpired(false);
     stripTgHash();
     onLoggedIn();
-  } catch (err) {
-    if (err && /expired/i.test(err.message || "")) setLoginExpired(true);
+  } catch (_) {
     /* an older server without /api/session: ask the overview */
   }
   refresh({ force: true, bootstrap: true });

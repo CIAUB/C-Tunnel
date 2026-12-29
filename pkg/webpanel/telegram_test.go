@@ -5,6 +5,7 @@ import (
 	"io"
 	"net/http"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -170,15 +171,7 @@ func TestTelegramPanelLinkAndSessionStrict30MinuteExpiry(t *testing.T) {
 		if errMsg, _ := apiBody["error"].(string); !strings.Contains(strings.ToLower(errMsg), "expired") {
 			t.Fatalf("expected clear expired-link error from API, got: %v", apiBody)
 		}
-		cleared := false
-		for _, ck := range apiRes.Cookies() {
-			if ck.MaxAge < 0 {
-				cleared = true
-			}
-		}
-		if !cleared {
-			t.Fatalf("expected API rejection to clear existing session cookie")
-		}
+		assertSessionCookieCleared(t, apiRes)
 
 		// Browser GET /?tg_token=... and /tg-login?tg_token=...
 		for _, path := range []string{"/?tg_token=" + tok, "/tg-login?tg_token=" + tok} {
@@ -196,15 +189,136 @@ func TestTelegramPanelLinkAndSessionStrict30MinuteExpiry(t *testing.T) {
 			if !strings.Contains(strings.ToLower(string(raw)), "expired") {
 				t.Fatalf("expected clear expired-link message from %s, got: %s", path, string(raw))
 			}
-			clearedGET := false
-			for _, ck := range gRes.Cookies() {
-				if ck.MaxAge < 0 {
-					clearedGET = true
-				}
-			}
-			if !clearedGET {
-				t.Fatalf("expected %s rejection to clear existing session cookie", path)
-			}
+			assertSessionCookieCleared(t, gRes)
 		}
+	}
+}
+
+func assertSessionCookieCleared(t *testing.T, res *http.Response) {
+	t.Helper()
+	var cleared bool
+	for _, ck := range res.Cookies() {
+		if ck.MaxAge < 0 && !ck.Expires.IsZero() && ck.Expires.Before(time.Now()) {
+			cleared = true
+		}
+	}
+	rawSetCookie := strings.Join(res.Header.Values("Set-Cookie"), "\n")
+	if !cleared || !strings.Contains(rawSetCookie, "Max-Age=0") || !strings.Contains(rawSetCookie, "Expires=Thu, 01 Jan 1970 00:00:00 GMT") {
+		t.Fatalf("expected session cookie deletion with Max-Age=0 and past Expires, got Set-Cookie=%q", rawSetCookie)
+	}
+}
+
+func TestTelegramExpiredStateAndCookieCleanup(t *testing.T) {
+	moveTelegramFiles(t)
+	c, st, _ := setup(t)
+
+	cfg := notify.DefaultConfig()
+	cfg.Token = tgToken
+	cfg.ChatID = "1001"
+	cfg.Admins = []int64{1001, 2002}
+	if err := notify.SaveConfig(cfg); err != nil {
+		t.Fatal(err)
+	}
+
+	var mu sync.Mutex
+	t0 := time.Unix(1760000000, 0)
+	now := t0
+	c.server.tgSessions.setNow(func() time.Time {
+		mu.Lock()
+		defer mu.Unlock()
+		return now
+	})
+	setNow := func(ts time.Time) {
+		mu.Lock()
+		now = ts
+		mu.Unlock()
+	}
+
+	// 1. Plain GET /panel/ and GET /api/session with no cookie: 200, no redirect, no tg_expired, no cookie deletion.
+	noRedirect := &http.Client{
+		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+	}
+	idxRes, err := noRedirect.Get(c.base + "/")
+	if err != nil {
+		t.Fatal(err)
+	}
+	idxRes.Body.Close()
+	if idxRes.StatusCode != http.StatusOK {
+		t.Fatalf("plain GET /: status=%d, want 200", idxRes.StatusCode)
+	}
+	if loc := idxRes.Header.Get("Location"); loc != "" {
+		t.Fatalf("plain GET / unexpectedly redirected to %q", loc)
+	}
+	if len(idxRes.Header.Values("Set-Cookie")) != 0 {
+		t.Fatalf("plain GET / unexpectedly set cookies: %v", idxRes.Header.Values("Set-Cookie"))
+	}
+
+	sessRes, sessBody := c.do("GET", "/api/session", nil)
+	if sessRes.StatusCode != http.StatusOK || sessBody["authenticated"] != false {
+		t.Fatalf("plain GET /api/session: %d %v", sessRes.StatusCode, sessBody)
+	}
+	if _, has := sessBody["tg_expired"]; has {
+		t.Fatalf("plain GET /api/session must not include tg_expired: %v", sessBody)
+	}
+	if len(sessRes.Header.Values("Set-Cookie")) != 0 {
+		t.Fatalf("plain GET /api/session unexpectedly set cookies: %v", sessRes.Header.Values("Set-Cookie"))
+	}
+
+	// 2. Regular (non-Telegram) expired or invalid cookie on GET /api/session: 200, authenticated: false, no tg_expired.
+	expUnix := strconv.FormatInt(t0.Add(-time.Hour).Unix(), 10)
+	signedExpired := expUnix + "." + c.server.sign(st.PanelCode+"|"+expUnix)
+	for _, val := range []string{signedExpired, "not-a-valid-cookie", expUnix + ".badsig"} {
+		c.cookie = &http.Cookie{Name: panelCookieName(&http.Request{}, c.server.config().BasePath), Value: val}
+		r, body := c.do("GET", "/api/session", nil)
+		if r.StatusCode != http.StatusOK || body["authenticated"] != false {
+			t.Fatalf("regular expired/invalid cookie %q: %d %v", val, r.StatusCode, body)
+		}
+		if _, has := body["tg_expired"]; has {
+			t.Fatalf("regular expired/invalid cookie %q must not include tg_expired: %v", val, body)
+		}
+	}
+
+	// 3. Stale/expired Telegram session cookie (tg.*) on GET /api/session and GET /api/overview:
+	//    rejected and immediately cleared with Max-Age=0 and past Expires so the next plain visit is clean.
+	c.cookie = nil
+	tok := notify.SignPanelLoginToken(tgToken, 2002, t0, notify.DefaultPanelTokenTTL)
+	authRes, authBody := c.do("POST", "/api/auth/telegram", map[string]string{"token": tok})
+	if authRes.StatusCode != http.StatusOK || authBody["ok"] != true || len(authRes.Cookies()) == 0 {
+		t.Fatalf("t+0 telegram auth failed: %d %v", authRes.StatusCode, authBody)
+	}
+	staleTgCookie := authRes.Cookies()[0]
+	if !strings.HasPrefix(staleTgCookie.Value, tgSessionPrefix) {
+		t.Fatalf("expected %q prefix on tg session cookie, got %q", tgSessionPrefix, staleTgCookie.Value)
+	}
+
+	setNow(t0.Add(30*time.Minute + time.Second))
+	c.cookie = staleTgCookie
+	ovRes, _ := c.do("GET", "/api/overview", nil)
+	if ovRes.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("expired tg cookie on /api/overview: status=%d, want 401", ovRes.StatusCode)
+	}
+	assertSessionCookieCleared(t, ovRes)
+
+	c.cookie = staleTgCookie
+	stRes, stBody := c.do("GET", "/api/session", nil)
+	if stRes.StatusCode != http.StatusOK || stBody["authenticated"] != false {
+		t.Fatalf("expired tg cookie on /api/session: %d %v", stRes.StatusCode, stBody)
+	}
+	if _, has := stBody["tg_expired"]; has {
+		t.Fatalf("expired tg cookie on /api/session must not include tg_expired: %v", stBody)
+	}
+	assertSessionCookieCleared(t, stRes)
+
+	// Next plain visit (without the cleared cookie) is completely clean.
+	c.cookie = nil
+	nextRes, nextBody := c.do("GET", "/api/session", nil)
+	if nextRes.StatusCode != http.StatusOK || nextBody["authenticated"] != false {
+		t.Fatalf("next plain GET /api/session: %d %v", nextRes.StatusCode, nextBody)
+	}
+	if _, has := nextBody["tg_expired"]; has {
+		t.Fatalf("next plain GET /api/session must not include tg_expired: %v", nextBody)
+	}
+	if len(nextRes.Header.Values("Set-Cookie")) != 0 {
+		t.Fatalf("next plain GET /api/session unexpectedly set cookies: %v", nextRes.Header.Values("Set-Cookie"))
 	}
 }

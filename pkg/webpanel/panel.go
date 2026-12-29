@@ -428,6 +428,9 @@ func (s *Server) auth(next http.HandlerFunc) http.HandlerFunc {
 		}
 		c, err := s.session(r)
 		if err != nil || !s.validSession(c.Value, st.PanelCode) {
+			if err == nil && strings.HasPrefix(c.Value, tgSessionPrefix) {
+				s.clearSessionCookie(w, r, s.config())
+			}
 			writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "unauthorized"})
 			return
 		}
