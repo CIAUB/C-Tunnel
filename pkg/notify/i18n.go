@@ -37,7 +37,7 @@ var messages = map[string][2]string{
 	"b.alerts":         {"🔔 هشدارها", "🔔 Alerts"},
 	"b.server":         {"🖥 منابع سرور", "🖥 Server"},
 	"b.restartAll":     {"🔁 ری‌استارت همه‌ی تانل‌ها", "🔁 Restart all tunnels"},
-	"b.lang":           {"🌐 English", "🌐 فارسی"},
+	"b.lang":           {"🌐 زبان", "🌐 Language"},
 	"b.refresh":        {"🔄 بروزرسانی", "🔄 Refresh"},
 	"b.back":           {"🔙 بازگشت", "🔙 Back"},
 	"b.home":           {"🏠 منو", "🏠 Menu"},
@@ -129,9 +129,16 @@ var messages = map[string][2]string{
 	"l.alerts":        {"هشدارها", "Alerts"},
 	"l.server":        {"منابع سرور", "Server Resources"},
 	"l.restartAll":    {"ری‌استارت همه‌ی تانل‌ها", "Restart All Tunnels"},
-	"l.lang":          {"English", "فارسی"},
+	"l.lang":          {"زبان: %s", "Language: %s"},
+	"l.langOpt.en":    {"English", "English"},
+	"l.langOpt.fa":    {"فارسی", "فارسی"},
+	"l.langOpt.auto":  {"خودکار (پیش‌فرض تلگرام)", "Auto (Telegram Default)"},
 	"l.emoji":         {"ایموجی پریمیوم", "Premium Emojis"},
+	"l.emojiAuto":     {"خودکار", "Auto"},
+	"l.emojiOn":       {"روشن", "Force On"},
+	"l.emojiOff":      {"خاموش (دیفالت)", "Off (Default)"},
 	"l.emojiPack":     {"تغییر پک ایموجی", "Set Emoji Pack"},
+	"l.autoBkOff":     {"خاموش", "Off"},
 	"l.back":          {"بازگشت", "Back"},
 	"l.backManage":    {"بازگشت به مدیریت", "Back to Manage"},
 	"l.home":          {"خانه", "Home"},
@@ -165,6 +172,145 @@ var messages = map[string][2]string{
 	"quota.added":     {"➕ سهمیه تانل <b>%s</b> به <code>%.1f GB</code> افزایش یافت%s.", "➕ Quota for <b>%s</b> increased to <code>%.1f GB</code>%s."},
 	"quota.resumed":   {" و تانل دوباره روشن شد", " and tunnel resumed"},
 	"panel.httpsHint": {"🌐 <b>اتصال مستقیم وب‌پنل</b>\n%s\nآدرس وب‌پنل به‌صورت خودکار تشخیص داده نشد. برای تنظیم آن در پنل یا CLI مقدار <code>Panel URL</code> را مشخص کنید.", "🌐 <b>Direct Web Panel Access</b>\n%s\nWeb Panel URL could not be auto-detected. Configure <code>Panel URL</code> in Telegram settings."},
+	"panel.miniApp":   {"<b>ورود مستقیم به وب‌پنل (Mini App)</b>\nروی دکمه زیر بزنید تا پنل داخل تلگرام بدون نیاز به رمز باز شود.", "<b>Direct Web Panel Access (Mini App)</b>\nTap below to open the Web Panel inside Telegram with no password."},
+	"panel.http":      {"<b>ورود مستقیم به وب‌پنل (HTTP)</b>\nروی دکمه زیر بزنید تا پنل در مرورگر <b>بدون نیاز به رمز</b> باز شود (اعتبار لینک: ۳۰ دقیقه).", "<b>Direct Web Panel Access (HTTP)</b>\nTap below to open the Web Panel in your browser with <b>no password</b> (link valid for 30 min)."},
+
+	// Language auto-detection & switcher submenu
+	"lang.name.en":      {"انگلیسی", "English"},
+	"lang.name.fa":      {"فارسی", "Persian"},
+	"lang.notDetected":  {"هنوز شناسایی نشده", "Not detected yet"},
+	"lang.title":        {"<b>زبان ربات</b>", "<b>Bot Language</b>"},
+	"lang.lbl.mode":     {"حالت فعلی", "Current Mode"},
+	"lang.lbl.active":   {"زبان فعال", "Active Language"},
+	"lang.lbl.detected": {"زبان تلگرام شناسایی‌شده", "Detected Telegram Language"},
+	"lang.hint":         {"در حالت «خودکار»، ربات از زبان کلاینت تلگرام شما پیروی می‌کند (فارسی برای کدهای fa، و انگلیسی برای سایر زبان‌ها). با انتخاب دستی زبان، این تنظیم ذخیره می‌شود تا زمانی که دوباره به حالت خودکار برگردید.", "In Auto mode, the bot follows your Telegram client language (Persian for fa codes, English otherwise). Manual selection persists until you switch back to Auto."},
+
+	// Shared table headers
+	"tbl.setting":     {"تنظیم", "Setting"},
+	"tbl.value":       {"مقدار", "Value"},
+	"tbl.section":     {"بخش", "Section"},
+	"tbl.status":      {"وضعیت", "Status"},
+	"tbl.item":        {"مورد", "Item"},
+	"tbl.field":       {"مشخصه", "Field"},
+	"tbl.metric":      {"شاخص", "Metric"},
+	"tbl.summary":     {"بخش", "Summary"},
+	"tbl.details":     {"اطلاعات", "Details"},
+	"tbl.resource":    {"منبع", "Resource"},
+	"tbl.usageStatus": {"مصرف / وضعیت", "Usage / Status"},
+
+	// /start async check & live network health labels
+	"start.checking":   {"وضعیت تونل‌ها در حال بررسی است. پیام به‌صورت خودکار به‌روزرسانی می‌شود...", "Checking tunnel status. Updating automatically..."},
+	"start.timeout":    {"بررسی وضعیت تونل‌ها زمان‌بر شد. برای دریافت آمار زنده، تازه‌سازی را بزنید.", "Tunnel status check timed out. Tap Refresh to try again."},
+	"health.quota":     {"سهمیه", "Quota"},
+	"health.quotaNet":  {"اتمام حجم", "Exhausted"},
+	"health.off":       {"متوقف", "Off"},
+	"health.offNet":    {"خاموش", "Stopped"},
+	"health.down":      {"قطع", "Down"},
+	"health.downNet":   {"عدم پاسخ (100%)", "Unreachable"},
+	"health.up":        {"وصل", "Up"},
+	"health.excellent": {"عالی (0%)", "Excellent (0%)"},
+	"health.good":      {"خوب (%d%%)", "Good (%d%%)"},
+	"health.degraded":  {"ناپایدار (%d%%)", "Degraded (%d%%)"},
+	"health.active":    {"فعال", "Active"},
+	"health.healthy":   {"پایدار", "Healthy"},
+	"main.tbl.tunnel":  {"تانل", "Tunnel"},
+	"main.tbl.status":  {"وضعیت", "Status"},
+	"main.tbl.ping":    {"پینگ", "Ping"},
+	"main.tbl.net":     {"سلامت شبکه", "Network Health"},
+	"main.tbl.overall": {"سلامت کل", "Overall"},
+
+	// Management overview
+	"autoBk.off":        {"خاموش", "Off"},
+	"autoBk.every":      {"هر %d ساعت", "Every %dh"},
+	"manage.lbl.server": {"سرور", "Server"},
+	"manage.val.server": {"%s · v%s · روشن از %s", "%s · v%s · up %s"},
+	"manage.lbl.autoBk": {"بکاپ خودکار", "Auto-Backup"},
+	"manage.lbl.admins": {"ادمین‌ها", "Admins"},
+	"manage.val.admins": {"%d نفر", "%d"},
+	"manage.lbl.alerts": {"هشدارها", "Alerts"},
+	"manage.val.alerts": {"%d از %d فعال", "%d/%d active"},
+	"manage.lbl.emoji":  {"ایموجی انیمیشن", "Animated Emojis"},
+	"manage.lbl.lang":   {"زبان", "Language"},
+	"manage.lang.auto":  {"خودکار (%s)", "Auto (%s)"},
+
+	// Emoji settings screen
+	"emoji.mode.on":      {"فعال (دستی)", "On (forced)"},
+	"emoji.mode.off":     {"خاموش (دیفالت)", "Off (default)"},
+	"emoji.mode.autoOn":  {"خودکار (پریمیوم فعال)", "Auto (Premium active)"},
+	"emoji.mode.autoOff": {"خودکار (ایموجی دیفالت)", "Auto (default Unicode)"},
+	"emoji.title":        {"تنظیمات ایموجی پریمیوم (Animated Emoji)", "Premium Animated Emoji Settings"},
+	"emoji.prem.yes":     {"بله (Telegram Premium)", "Yes (Telegram Premium)"},
+	"emoji.prem.no":      {"خیر (ایموجی دیفالت)", "No (Default Unicode)"},
+	"emoji.lbl.mode":     {"حالت فعلی", "Current Mode"},
+	"emoji.lbl.owner":    {"اکانت صاحب ربات", "Owner Account"},
+	"emoji.lbl.pack":     {"پک ایموجی", "Emoji Pack"},
+	"emoji.packCount":    {"(%d ایموجی)", "(%d loaded)"},
+	"emoji.hint":         {"در حالت «خودکار»، اگر اکانت صاحب ربات پریمیوم باشد ایموجی‌های متحرک پک استیکر نمایش داده می‌شوند و در غیر این صورت ایموجی استاندارد دیفالت استفاده می‌شود.", "In Auto mode, animated custom emojis are used automatically when the bot owner has Telegram Premium, and standard Unicode emojis otherwise."},
+
+	// Tunnels list & detail screen
+	"status.tbl.tunnel":     {"تانل", "Tunnel"},
+	"status.tbl.method":     {"پروتکل", "Method"},
+	"status.tbl.profile":    {"پروفایل", "Profile"},
+	"status.tbl.status":     {"وضعیت", "Status"},
+	"status.tbl.quota":      {"حجم / سقف", "Quota"},
+	"status.quota":          {"سهمیه", "quota"},
+	"tunnel.stoppedQuota":   {"متوقف (اتمام سهمیه)", "stopped (quota)"},
+	"tunnel.lbl.roleMethod": {"نقش / پروتکل", "Role / Method"},
+	"tunnel.lbl.perf":       {"پروفایل سرعت", "Performance"},
+	"tunnel.lbl.port":       {"پورت", "Port"},
+	"tunnel.lbl.traffic":    {"مصرف کل", "Total Traffic"},
+	"tunnel.lbl.quota":      {"سهمیه حجم", "Quota"},
+	"tunnel.lbl.rate":       {"محدودیت سرعت", "Rate Limit"},
+	"tunnel.lbl.since":      {"روشن از", "Running Since"},
+	"quota.state.active":    {"فعال", "ACTIVE"},
+	"quota.state.exhausted": {"اتمام", "EXHAUSTED"},
+	"quota.state.override":  {"رد سهمیه", "OVERRIDE"},
+	"atlas.buffer":          {"بافر TCP در Atlas", "Atlas TCP buffer"},
+	"atlas.peak":            {"اوج TCP", "TCP peak"},
+	"atlas.pressure":        {"پس‌فشار", "Backpressure"},
+	"atlas.queued":          {"صف UDP", "UDP queued"},
+	"atlas.memory":          {"هدف حافظهٔ Go", "Go memory target"},
+
+	// Backup, restore & admins screens
+	"backup.cap.title":        {"📦 بکاپ C-Tunnel", "📦 C-Tunnel Backup"},
+	"backup.cap.auto":         {"📦 بکاپ خودکار C-Tunnel", "📦 C-Tunnel Auto-Backup"},
+	"backup.title":            {"بکاپ، ریستور و بکاپ خودکار", "Backup, Restore & Auto-Backup"},
+	"backup.lbl.tunnels":      {"تانل‌ها", "Tunnels"},
+	"backup.lbl.total":        {"مجموع Σ", "Total Σ"},
+	"backup.lbl.auto":         {"بکاپ خودکار", "Auto-Backup"},
+	"backup.restoreReadyOver": {"<b>آماده ریستور (بازنویسی تانل‌های هم‌نام)</b>\nفایل بکاپ <code>ctunnel-backup-*.json</code> را تا ۵ دقیقه آینده در همین چت ارسال کن.", "<b>Restore Ready (Overwrite Existing)</b>\nUpload your <code>ctunnel-backup-*.json</code> file in this chat within 5 minutes."},
+	"backup.restoreReadySafe": {"<b>آماده ریستور امن (حفظ تانل‌های فعلی)</b>\nفایل بکاپ <code>ctunnel-backup-*.json</code> را تا ۵ دقیقه آینده در همین چت ارسال کن.", "<b>Restore Ready (Keep Existing)</b>\nUpload your <code>ctunnel-backup-*.json</code> file in this chat within 5 minutes."},
+	"restore.title":           {"ریستور بکاپ انجام شد", "Restore Complete"},
+	"restore.created":         {"ایجاد شده", "Created"},
+	"restore.overwritten":     {"بازنویسی شده", "Overwritten"},
+	"restore.skipped":         {"رد شده", "Skipped"},
+	"restore.failed":          {"ناموفق", "Failed"},
+	"restore.restoredSum":     {"ترافیک بازیابی‌شده Σ", "Restored Σ"},
+	"restore.serverSum":       {"مجموع سرور Σ", "Server Σ"},
+	"admins.title":            {"ادمین‌های ربات و وب‌پنل", "Bot & Web Panel Admins"},
+	"admins.hint":             {"روی <b>افزودن ادمین</b> بزن یا دستور <code>/addadmin 123456789</code> را ارسال کن.", "Tap <b>Add Admin</b> or use <code>/addadmin 123456789</code>"},
+	"admins.tbl.id":           {"شناسه کاربر", "User ID"},
+	"admins.tbl.role":         {"نقش", "Role"},
+	"admins.role.owner":       {"مالک", "OWNER"},
+	"admins.role.admin":       {"ادمین", "ADMIN"},
+	"admin.usageAdd":          {"فرمت صحیح: <code>/addadmin 123456789</code> (شناسه عددی تلگرام کاربر)", "Usage: <code>/addadmin 123456789</code>"},
+	"admin.usageDel":          {"فرمت صحیح: <code>/deladmin 123456789</code>", "Usage: <code>/deladmin 123456789</code>"},
+
+	// Server resources & traffic report tables
+	"server.lbl.roleVer": {"نقش / نسخه", "Role / Version"},
+	"server.lbl.uptime":  {"آپتایم", "Uptime"},
+	"server.lbl.route":   {"مسیر تلگرام", "Telegram Route"},
+	"server.lbl.cpu":     {"پردازنده (CPU)", "CPU"},
+	"server.val.cpu":     {"%d%% (بار %s / %d)", "%d%% (load %s / %d)"},
+	"server.lbl.ram":     {"حافظه (RAM)", "RAM"},
+	"server.lbl.disk":    {"دیسک", "Disk"},
+	"server.lbl.total":   {"مجموع ترافیک Σ", "Total Traffic Σ"},
+	"report.tbl.tunnel":  {"تانل", "Tunnel"},
+	"report.tbl.down":    {"دریافت ↓", "Down ↓"},
+	"report.tbl.up":      {"ارسال ↑", "Up ↑"},
+	"report.tbl.quota":   {"سهمیه", "Quota"},
+	"report.tbl.total":   {"مجموع سرور (Σ)", "Server Total Σ"},
+	"report.archived":    {"آرشیو", "archived"},
 }
 
 var botCommands = map[string][]BotCommand{
@@ -202,10 +348,20 @@ func tr(lang, key string, args ...any) string {
 func (n *Notifier) lang() string {
 	n.mu.Lock()
 	defer n.mu.Unlock()
-	if n.cfg.Lang == "en" {
+	return n.cfg.EffectiveLang()
+}
+
+func (n *Notifier) langMode() string {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	switch strings.ToLower(strings.TrimSpace(n.cfg.Lang)) {
+	case "fa":
+		return "fa"
+	case "en":
 		return "en"
+	default:
+		return "auto"
 	}
-	return "fa"
 }
 
 func humanIn(lang string, d time.Duration) string {

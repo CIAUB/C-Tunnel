@@ -729,31 +729,16 @@ func (n *Notifier) emojiStatusSummary(lang string) (modeLabel, packName string, 
 	n.mu.Unlock()
 
 	active = n.premiumEmojiEligible(nil)
-	if lang == "fa" {
-		switch mode {
-		case "on":
-			modeLabel = "فعال (دستی)"
-		case "off":
-			modeLabel = "خاموش (دیفالت)"
-		default:
-			if active {
-				modeLabel = "خودکار (پریمیوم فعال)"
-			} else {
-				modeLabel = "خودکار (ایموجی دیفالت)"
-			}
-		}
-	} else {
-		switch mode {
-		case "on":
-			modeLabel = "On (forced)"
-		case "off":
-			modeLabel = "Off (default)"
-		default:
-			if active {
-				modeLabel = "Auto (Premium active)"
-			} else {
-				modeLabel = "Auto (default Unicode)"
-			}
+	switch mode {
+	case "on":
+		modeLabel = tr(lang, "emoji.mode.on")
+	case "off":
+		modeLabel = tr(lang, "emoji.mode.off")
+	default:
+		if active {
+			modeLabel = tr(lang, "emoji.mode.autoOn")
+		} else {
+			modeLabel = tr(lang, "emoji.mode.autoOff")
 		}
 	}
 	return modeLabel, packName, count, active

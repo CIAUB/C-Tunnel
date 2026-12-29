@@ -97,10 +97,7 @@ func SendTest(ctx context.Context, storeDir string) error {
 	host, _ := os.Hostname()
 	bot := NewBot(c.Token).Via(func() []tgrelay.Route { return RelayRoutes(storeDir) })
 	defer bot.hc.CloseIdleConnections()
-	lang := c.Lang
-	if lang != "en" {
-		lang = "fa"
-	}
+	lang := c.EffectiveLang()
 	text := tr(lang, "test", esc(host)) + "\n/start"
 	n := New(storeDir, nil, nil)
 	n.reload()

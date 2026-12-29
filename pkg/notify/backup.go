@@ -92,16 +92,9 @@ func (n *Notifier) sendManualBackup(ctx context.Context, bot *Bot, chatID string
 }
 
 func formatBackupCaption(lang, host string, count int, totalRx, totalTx uint64, auto bool) string {
-	title := "📦 C-Tunnel Backup"
+	title := tr(lang, "backup.cap.title")
 	if auto {
-		title = "📦 C-Tunnel Auto-Backup"
-	}
-	if lang == "fa" {
-		if auto {
-			title = "📦 بکاپ خودکار C-Tunnel"
-		} else {
-			title = "📦 بکاپ C-Tunnel"
-		}
+		title = tr(lang, "backup.cap.auto")
 	}
 	return fmt.Sprintf("<b>%s</b> · <code>%s</code>\n<pre>%s\n%-10s %d\n%-10s %s (↓%s ↑%s)</pre>",
 		title, esc(host),

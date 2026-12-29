@@ -51,6 +51,7 @@ type Notifier struct {
 	BootID        func() string
 
 	mu           sync.Mutex
+	cfgSaveMu    sync.Mutex
 	stateMu      sync.Mutex
 	cfg          Config
 	cfgTime      time.Time
@@ -217,6 +218,8 @@ func (n *Notifier) Step() {
 }
 
 func (n *Notifier) reload() {
+	n.cfgSaveMu.Lock()
+	defer n.cfgSaveMu.Unlock()
 	fi, err := os.Stat(ConfigPath)
 	n.mu.Lock()
 	if err == nil && fi.ModTime().Equal(n.cfgTime) && n.bot != nil {
@@ -592,19 +595,14 @@ func (n *Notifier) report(st *catalog.Store, s *state) View {
 	var rh strings.Builder
 	fmt.Fprintf(&rh, "<p>%s <b>%s</b> · <code>%s</code></p>", n.em("report"), tr(lang, "report.headTitle", esc(n.Host)), nowStr)
 	if len(rows) > 0 {
-		hTun, hDn, hUp, hQ := "تانل", "دریافت ↓", "ارسال ↑", "سهمیه"
-		hTot := "مجموع سرور (Σ)"
-		if lang == "en" {
-			hTun, hDn, hUp, hQ = "Tunnel", "Down ↓", "Up ↑", "Quota"
-			hTot = "Server Total Σ"
-		}
 		rh.WriteString(`<table border="1"><thead><tr>`)
-		fmt.Fprintf(&rh, "<th>%s</th><th>%s</th><th>%s</th><th>%s</th>", hTun, hDn, hUp, hQ)
+		fmt.Fprintf(&rh, "<th>%s</th><th>%s</th><th>%s</th><th>%s</th>",
+			tr(lang, "report.tbl.tunnel"), tr(lang, "report.tbl.down"), tr(lang, "report.tbl.up"), tr(lang, "report.tbl.quota"))
 		rh.WriteString("</tr></thead><tbody>")
 		for _, r := range rows {
 			nameCell := "<code>" + esc(r.name) + "</code>"
 			if r.isArc {
-				nameCell = "<i>" + esc(r.name) + "</i>"
+				nameCell = "<i>" + esc(tr(lang, "report.archived")) + "</i>"
 			}
 			dnCell := esc(shortBytes(r.rx))
 			upCell := esc(shortBytes(r.tx))
@@ -615,18 +613,14 @@ func (n *Notifier) report(st *catalog.Store, s *state) View {
 			fmt.Fprintf(&rh, "<tr><td>%s</td><td>%s</td><td>%s</td><td>%s</td></tr>", nameCell, ltr(dnCell), ltr(upCell), ltr(esc(r.cap)))
 		}
 		fmt.Fprintf(&rh, "<tr><td><b>%s</b></td><td><b>%s</b></td><td><b>%s</b></td><td><b>%s</b></td></tr>",
-			hTot, ltr(esc(shortBytes(allRx))), ltr(esc(shortBytes(allTx))), ltr(esc(bytesStr(allRx+allTx))))
+			tr(lang, "report.tbl.total"), ltr(esc(shortBytes(allRx))), ltr(esc(shortBytes(allTx))), ltr(esc(bytesStr(allRx+allTx))))
 		rh.WriteString("</tbody></table>")
 	} else {
 		fmt.Fprintf(&rh, "<p>%s</p>", tr(lang, "noTunnels"))
 	}
 	// Server volume & Admins compact summary table right inside Traffic Report.
-	hItem, hVal := "بخش", "اطلاعات"
-	if lang == "en" {
-		hItem, hVal = "Summary", "Details"
-	}
 	rh.WriteString(`<table border="1"><thead><tr>`)
-	fmt.Fprintf(&rh, "<th>%s</th><th>%s</th>", hItem, hVal)
+	fmt.Fprintf(&rh, "<th>%s</th><th>%s</th>", tr(lang, "tbl.summary"), tr(lang, "tbl.details"))
 	rh.WriteString("</tr></thead><tbody>")
 	fmt.Fprintf(&rh, "<tr><td>%s <b>%s</b></td><td><code>%s</code> %s</td></tr>",
 		n.em("server"), tr(lang, "report.serverVol"), esc(bytesStr(allRx+allTx)), ltr(fmt.Sprintf("(↓%s · ↑%s)", esc(shortBytes(allRx)), esc(shortBytes(allTx)))))

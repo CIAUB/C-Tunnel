@@ -193,10 +193,11 @@ type keyboard struct {
 }
 
 type User struct {
-	ID        int64  `json:"id"`
-	Username  string `json:"username,omitempty"`
-	FirstName string `json:"first_name,omitempty"`
-	IsPremium bool   `json:"is_premium,omitempty"`
+	ID           int64  `json:"id"`
+	Username     string `json:"username,omitempty"`
+	FirstName    string `json:"first_name,omitempty"`
+	LanguageCode string `json:"language_code,omitempty"`
+	IsPremium    bool   `json:"is_premium,omitempty"`
 }
 
 type Document struct {

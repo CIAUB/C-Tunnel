@@ -48,8 +48,12 @@ type Config struct {
 	Daily    bool `json:"daily"`
 	// DailyAt is when the daily report goes out, HH:MM on the server's clock.
 	DailyAt string `json:"daily_at"`
-	// Lang is the bot's language: "fa" (default) or "en".
+	// Lang is the bot's language mode: "auto" (default, follows Telegram client
+	// language_code), "fa", or "en".
 	Lang string `json:"lang,omitempty"`
+	// DetectedLang remembers the most recently observed Telegram client language
+	// ("fa" or "en") for proactive/background notifications while Lang is "auto".
+	DetectedLang string `json:"detected_lang,omitempty"`
 	// PremiumEmoji controls animated custom emoji pack usage when the bot owner
 	// has Telegram Premium: "auto" (default), "on", or "off".
 	PremiumEmoji string `json:"premium_emoji,omitempty"`
@@ -193,9 +197,36 @@ func (c *Config) RemoveAdmin(id int64) error {
 // Configured reports whether there is a token and at least one admin or chat target.
 func (c Config) Configured() bool { return c.Token != "" && len(c.AlertTargets()) > 0 }
 
-// DefaultConfig has every alert on, the report at nine in the morning, and Persian.
+// DefaultConfig has every alert on, the report at nine in the morning, and auto language detection.
 func DefaultConfig() Config {
-	return Config{Down: true, Failover: true, Restart: true, Daily: true, DailyAt: "09:00", Lang: "fa"}
+	return Config{Down: true, Failover: true, Restart: true, Daily: true, DailyAt: "09:00", Lang: "auto"}
+}
+
+// DetectLanguage maps a Telegram client IETF language_code to "fa" or "en".
+// Codes starting with "fa" (case-insensitive, e.g. "fa", "fa-IR", "fa_IR")
+// select Persian; all other codes select English.
+func DetectLanguage(languageCode string) string {
+	code := strings.ToLower(strings.TrimSpace(languageCode))
+	if strings.HasPrefix(code, "fa") {
+		return "fa"
+	}
+	return "en"
+}
+
+// EffectiveLang resolves the active UI/notification language ("fa" or "en")
+// from manual override Lang, falling back to DetectedLang, then "en".
+func (c Config) EffectiveLang() string {
+	switch strings.ToLower(strings.TrimSpace(c.Lang)) {
+	case "fa":
+		return "fa"
+	case "en":
+		return "en"
+	default:
+		if strings.ToLower(strings.TrimSpace(c.DetectedLang)) == "fa" {
+			return "fa"
+		}
+		return "en"
+	}
 }
 
 var (
@@ -212,10 +243,14 @@ func (c *Config) Validate() error {
 	c.DailyAt = strings.TrimSpace(c.DailyAt)
 	c.Lang = strings.ToLower(strings.TrimSpace(c.Lang))
 	if c.Lang == "" {
-		c.Lang = "fa"
+		c.Lang = "auto"
 	}
-	if c.Lang != "fa" && c.Lang != "en" {
-		return errors.New("bot language must be fa or en")
+	if c.Lang != "auto" && c.Lang != "fa" && c.Lang != "en" {
+		return errors.New("bot language must be auto, fa, or en")
+	}
+	c.DetectedLang = strings.ToLower(strings.TrimSpace(c.DetectedLang))
+	if c.DetectedLang != "" && c.DetectedLang != "fa" && c.DetectedLang != "en" {
+		return errors.New("detected_lang must be empty, fa, or en")
 	}
 	c.PremiumEmoji = strings.ToLower(strings.TrimSpace(c.PremiumEmoji))
 	if c.PremiumEmoji == "" {
@@ -403,8 +438,13 @@ func LoadConfig() (Config, error) {
 	if err := json.Unmarshal(b, &c); err != nil {
 		return DefaultConfig(), err
 	}
-	if c.Lang != "en" && c.Lang != "fa" {
-		c.Lang = "fa"
+	c.Lang = strings.ToLower(strings.TrimSpace(c.Lang))
+	if c.Lang != "auto" && c.Lang != "en" && c.Lang != "fa" {
+		c.Lang = "auto"
+	}
+	c.DetectedLang = strings.ToLower(strings.TrimSpace(c.DetectedLang))
+	if c.DetectedLang != "en" && c.DetectedLang != "fa" {
+		c.DetectedLang = ""
 	}
 	return c, nil
 }

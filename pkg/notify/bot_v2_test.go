@@ -572,6 +572,7 @@ func TestPremiumEmojiFullCoverageMessagesAndButtons(t *testing.T) {
 			"tunnel":      n.tunnelView("ir-game"),
 			"report":      n.reportView(),
 			"manage":      n.manageView(),
+			"lang":        n.langView(),
 			"backup":      n.backupView(),
 			"admins":      n.adminsView(),
 			"alerts":      n.alertsView(),

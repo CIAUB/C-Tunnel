@@ -69,6 +69,55 @@ func (n *Notifier) clearPrompts(actor int64) {
 	n.mu.Unlock()
 }
 
+func (n *Notifier) replyLang(cfg Config, u *User) string {
+	switch strings.ToLower(strings.TrimSpace(cfg.Lang)) {
+	case "fa":
+		return "fa"
+	case "en":
+		return "en"
+	default:
+		if u != nil && strings.TrimSpace(u.LanguageCode) != "" {
+			return DetectLanguage(u.LanguageCode)
+		}
+		return cfg.EffectiveLang()
+	}
+}
+
+func (n *Notifier) observeUserLanguage(u *User) {
+	if u == nil || strings.TrimSpace(u.LanguageCode) == "" {
+		return
+	}
+	detected := DetectLanguage(u.LanguageCode)
+	n.mu.Lock()
+	unchanged := n.cfg.DetectedLang == detected
+	n.mu.Unlock()
+	if unchanged {
+		return
+	}
+
+	n.cfgSaveMu.Lock()
+	defer n.cfgSaveMu.Unlock()
+	n.mu.Lock()
+	if n.cfg.DetectedLang == detected {
+		n.mu.Unlock()
+		return
+	}
+	n.cfg.DetectedLang = detected
+	cfg := n.cfg
+	n.mu.Unlock()
+
+	if !cfg.Configured() {
+		return
+	}
+	if err := SaveConfig(cfg); err == nil {
+		if fi, statErr := os.Stat(ConfigPath); statErr == nil {
+			n.mu.Lock()
+			n.cfgTime = fi.ModTime()
+			n.mu.Unlock()
+		}
+	}
+}
+
 // Handle answers one Telegram update. Only configured numeric admins (or the
 // configured chat in legacy tests without From) may execute admin actions.
 func (n *Notifier) Handle(ctx context.Context, bot *Bot, u Update) {
@@ -86,9 +135,11 @@ func (n *Notifier) Handle(ctx context.Context, bot *Bot, u Update) {
 			fromID = c.From.ID
 		}
 		if c.Message == nil || !cfg.IsAuthorizedChat(chatID, fromID) {
-			_ = bot.Answer(ctx, c.ID, tr(lang, "notAllowed"))
+			_ = bot.Answer(ctx, c.ID, tr(n.replyLang(cfg, c.From), "notAllowed"))
 			return
 		}
+		n.observeUserLanguage(c.From)
+		lang = n.lang()
 		n.observeUserPremium(ctx, bot, c.From)
 		actor := fromID
 		if actor == 0 {
@@ -116,19 +167,9 @@ func (n *Notifier) Handle(ctx context.Context, bot *Bot, u Update) {
 			}
 			n.restoreWait[actor] = restorePrompt{overwrite: mode == "over", expires: n.Now().Add(5 * time.Minute)}
 			n.mu.Unlock()
-			var msg string
-			if lang == "fa" {
-				if mode == "over" {
-					msg = n.em("overwrite") + " <b>آماده ریستور (بازنویسی تانل‌های هم‌نام)</b>\nفایل بکاپ <code>ctunnel-backup-*.json</code> را تا ۵ دقیقه آینده در همین چت ارسال کن."
-				} else {
-					msg = n.em("restore") + " <b>آماده ریستور امن (حفظ تانل‌های فعلی)</b>\nفایل بکاپ <code>ctunnel-backup-*.json</code> را تا ۵ دقیقه آینده در همین چت ارسال کن."
-				}
-			} else {
-				if mode == "over" {
-					msg = n.em("overwrite") + " <b>Restore Ready (Overwrite Existing)</b>\nUpload your <code>ctunnel-backup-*.json</code> file in this chat within 5 minutes."
-				} else {
-					msg = n.em("restore") + " <b>Restore Ready (Keep Existing)</b>\nUpload your <code>ctunnel-backup-*.json</code> file in this chat within 5 minutes."
-				}
+			msg := n.em("restore") + " " + tr(lang, "backup.restoreReadySafe")
+			if mode == "over" {
+				msg = n.em("overwrite") + " " + tr(lang, "backup.restoreReadyOver")
 			}
 			v := plainView(msg, [][]Button{{n.btn("cancel", tr(lang, "l.no"), "danger", "bk:")}})
 			_ = n.botEditView(ctx, bot, targetChat, c.Message.MessageID, v)
@@ -266,10 +307,12 @@ func (n *Notifier) Handle(ctx context.Context, bot *Bot, u Update) {
 			if fromID > 0 {
 				showID = strconv.FormatInt(fromID, 10)
 			}
-			_, _ = bot.Send(ctx, chat, tr(lang, "stranger", esc(showID)), nil)
+			_, _ = bot.Send(ctx, chat, tr(n.replyLang(cfg, m.From), "stranger", esc(showID)), nil)
 		}
 		return
 	}
+	n.observeUserLanguage(m.From)
+	lang = n.lang()
 	cancelPendingStart(n, chat)
 	if cmd == "/start" && strings.ToLower(strings.TrimSpace(cfg.PremiumEmoji)) != "off" {
 		if (m.From != nil && m.From.IsPremium) || strings.EqualFold(strings.TrimSpace(cfg.PremiumEmoji), "on") {
@@ -332,11 +375,7 @@ func (n *Notifier) Handle(ctx context.Context, bot *Bot, u Update) {
 	case "/addadmin":
 		id, err := strconv.ParseInt(normalizeDigits(arg), 10, 64)
 		if err != nil || id <= 0 {
-			msg := "Usage: <code>/addadmin 123456789</code>"
-			if lang == "fa" {
-				msg = "فرمت صحیح: <code>/addadmin 123456789</code> (شناسه عددی تلگرام کاربر)"
-			}
-			_, _ = n.botSend(ctx, bot, chat, msg, [][]Button{{n.btn("admins", tr(lang, "l.admins"), "primary", "ad:")}})
+			_, _ = n.botSend(ctx, bot, chat, tr(lang, "admin.usageAdd"), [][]Button{{n.btn("admins", tr(lang, "l.admins"), "primary", "ad:")}})
 			return
 		}
 		var addErr error
@@ -349,11 +388,7 @@ func (n *Notifier) Handle(ctx context.Context, bot *Bot, u Update) {
 	case "/deladmin":
 		id, err := strconv.ParseInt(normalizeDigits(arg), 10, 64)
 		if err != nil || id <= 0 {
-			msg := "Usage: <code>/deladmin 123456789</code>"
-			if lang == "fa" {
-				msg = "فرمت صحیح: <code>/deladmin 123456789</code>"
-			}
-			_, _ = n.botSend(ctx, bot, chat, msg, [][]Button{{n.btn("admins", tr(lang, "l.admins"), "primary", "ad:")}})
+			_, _ = n.botSend(ctx, bot, chat, tr(lang, "admin.usageDel"), [][]Button{{n.btn("admins", tr(lang, "l.admins"), "primary", "ad:")}})
 			return
 		}
 		var rmErr error
@@ -428,19 +463,11 @@ func startPendingCount(n *Notifier) int {
 }
 
 func (n *Notifier) checkingView(lang string) View {
-	text := "Checking tunnel status. Updating automatically..."
-	if lang == "fa" {
-		text = "وضعیت تونل‌ها در حال بررسی است. پیام به‌صورت خودکار به‌روزرسانی می‌شود..."
-	}
-	return View{Text: text, Rows: [][]Button{{n.btn("refresh", tr(lang, "l.refresh"), "primary", "m:"), n.btn("manage", tr(lang, "l.manage"), "", "mg:")}}}
+	return View{Text: tr(lang, "start.checking"), Rows: [][]Button{{n.btn("refresh", tr(lang, "l.refresh"), "primary", "m:"), n.btn("manage", tr(lang, "l.manage"), "", "mg:")}}}
 }
 
 func (n *Notifier) startTimeoutView(lang string) View {
-	text := "Tunnel status check timed out. Tap Refresh to try again."
-	if lang == "fa" {
-		text = "بررسی وضعیت تونل‌ها زمان‌بر شد. برای دریافت آمار زنده، تازه‌سازی را بزنید."
-	}
-	return View{Text: text, Rows: [][]Button{{n.btn("refresh", tr(lang, "l.refresh"), "primary", "m:"), n.btn("manage", tr(lang, "l.manage"), "", "mg:")}}}
+	return View{Text: tr(lang, "start.timeout"), Rows: [][]Button{{n.btn("refresh", tr(lang, "l.refresh"), "primary", "m:"), n.btn("manage", tr(lang, "l.manage"), "", "mg:")}}}
 }
 
 // Do not hold the Telegram poller behind a stalled status or RTT probe.
@@ -576,7 +603,7 @@ func (n *Notifier) handlePendingTextReply(ctx context.Context, bot *Bot, chat st
 	lang := n.lang()
 	now := n.Now()
 
-	// 1. Pending Add Quota ("چند گیگ؟")
+	// 1. Pending Add Quota prompt
 	n.mu.Lock()
 	qp, waitQuota := n.quotaWait[actor]
 	if waitQuota && !now.Before(qp.expires) {
@@ -688,10 +715,7 @@ func (n *Notifier) handleRestoreUpload(ctx context.Context, bot *Bot, chat strin
 		_, _ = n.botSend(ctx, bot, chat, tr(lang, "fail", esc(err.Error())), [][]Button{{n.btn("backup", tr(lang, "l.backup"), "primary", "bk:")}})
 		return
 	}
-	title := "Restore Complete"
-	if lang == "fa" {
-		title = "ریستور بکاپ انجام شد"
-	}
+	title := tr(lang, "restore.title")
 	var fb strings.Builder
 	fmt.Fprintf(&fb, "%s <b>%s</b>\n%s\n<pre>", n.em("ok"), title, tr(lang, "rule"))
 	fmt.Fprintf(&fb, "%-13s %d\n", "CREATED:", len(res.Created))
@@ -708,13 +732,14 @@ func (n *Notifier) handleRestoreUpload(ctx context.Context, bot *Bot, chat strin
 		fb.WriteString("\n" + n.em("warn") + " " + esc(strings.Join(res.Warnings, "\n")))
 	}
 	var rh strings.Builder
-	fmt.Fprintf(&rh, `<p>%s <b>%s</b></p><table border="1"><thead><tr><th>Metric</th><th>Value</th></tr></thead><tbody>`, n.em("ok"), title)
-	fmt.Fprintf(&rh, "<tr><td>Created</td><td>%d</td></tr>", len(res.Created))
-	fmt.Fprintf(&rh, "<tr><td>Overwritten</td><td>%d</td></tr>", len(res.Overwritten))
-	fmt.Fprintf(&rh, "<tr><td>Skipped</td><td>%d</td></tr>", len(res.Skipped))
-	fmt.Fprintf(&rh, "<tr><td>Failed</td><td>%d</td></tr>", len(res.Failed))
-	fmt.Fprintf(&rh, "<tr><td>Restored Σ</td><td><code>%s</code></td></tr>", esc(bytesStr(res.RestoredRx+res.RestoredTx)))
-	fmt.Fprintf(&rh, "<tr><td><b>Server Σ</b></td><td><b><code>%s</code></b></td></tr></tbody></table>", esc(bytesStr(res.TotalCumRx+res.TotalCumTx)))
+	fmt.Fprintf(&rh, `<p>%s <b>%s</b></p><table border="1"><thead><tr><th>%s</th><th>%s</th></tr></thead><tbody>`,
+		n.em("ok"), title, tr(lang, "tbl.metric"), tr(lang, "tbl.value"))
+	fmt.Fprintf(&rh, "<tr><td>%s</td><td>%d</td></tr>", tr(lang, "restore.created"), len(res.Created))
+	fmt.Fprintf(&rh, "<tr><td>%s</td><td>%d</td></tr>", tr(lang, "restore.overwritten"), len(res.Overwritten))
+	fmt.Fprintf(&rh, "<tr><td>%s</td><td>%d</td></tr>", tr(lang, "restore.skipped"), len(res.Skipped))
+	fmt.Fprintf(&rh, "<tr><td>%s</td><td>%d</td></tr>", tr(lang, "restore.failed"), len(res.Failed))
+	fmt.Fprintf(&rh, "<tr><td>%s</td><td><code>%s</code></td></tr>", tr(lang, "restore.restoredSum"), esc(bytesStr(res.RestoredRx+res.RestoredTx)))
+	fmt.Fprintf(&rh, "<tr><td><b>%s</b></td><td><b><code>%s</code></b></td></tr></tbody></table>", tr(lang, "restore.serverSum"), esc(bytesStr(res.TotalCumRx+res.TotalCumTx)))
 	if len(res.Failed) > 0 {
 		fmt.Fprintf(&rh, "<p>%s %s</p>", n.em("warn"), esc(strings.Join(res.Failed, "; ")))
 	}
@@ -770,15 +795,11 @@ func (n *Notifier) press(data string, fromID int64) (v View, toast string) {
 		v = n.serverView()
 	case "tm":
 		v = n.timeView()
-	case "lg":
-		toast = n.change(func(c *Config) {
-			if c.Lang == "en" {
-				c.Lang = "fa"
-			} else {
-				c.Lang = "en"
-			}
-		})
-		v = n.manageView()
+	case "lg", "lang":
+		if arg == "en" || arg == "fa" || arg == "auto" {
+			toast = n.change(func(c *Config) { c.Lang = arg })
+		}
+		v = n.langView()
 	case "t", "x":
 		toast = n.change(func(c *Config) {
 			if p := toggleOf(c, arg); p != nil {
@@ -940,19 +961,25 @@ func prependBanner(v View, banner string) View {
 }
 
 func (n *Notifier) change(mut func(*Config)) string {
+	n.cfgSaveMu.Lock()
+	defer n.cfgSaveMu.Unlock()
 	n.mu.Lock()
 	cfg := n.cfg
 	n.mu.Unlock()
 	mut(&cfg)
-	lang := cfg.Lang
-	if lang != "en" {
-		lang = "fa"
-	}
+	lang := cfg.EffectiveLang()
 	if err := SaveConfig(cfg); err != nil {
 		return tr(lang, "notSaved", err.Error())
 	}
+	var modTime time.Time
+	if fi, err := os.Stat(ConfigPath); err == nil {
+		modTime = fi.ModTime()
+	}
 	n.mu.Lock()
 	n.cfg = cfg
+	if !modTime.IsZero() {
+		n.cfgTime = modTime
+	}
 	n.mu.Unlock()
 	return tr(lang, "saved")
 }
@@ -1044,19 +1071,9 @@ func (n *Notifier) panelDirectView(actorID int64) View {
 	if !ok {
 		return plainView(tr(lang, "panel.httpsHint", tr(lang, "rule")), [][]Button{{n.btn("home", tr(lang, "l.home"), "", "m:")}})
 	}
-	var msg string
+	msg := n.em("panel") + " " + tr(lang, "panel.http")
 	if isHTTPS {
-		if lang == "fa" {
-			msg = n.em("panel") + " <b>ورود مستقیم به وب‌پنل (Mini App)</b>\nروی دکمه زیر بزنید تا پنل داخل تلگرام بدون نیاز به رمز باز شود."
-		} else {
-			msg = n.em("panel") + " <b>Direct Web Panel Access (Mini App)</b>\nTap below to open the Web Panel inside Telegram with no password."
-		}
-	} else {
-		if lang == "fa" {
-			msg = n.em("panel") + " <b>ورود مستقیم به وب‌پنل (HTTP)</b>\nروی دکمه زیر بزنید تا پنل در مرورگر <b>بدون نیاز به رمز</b> باز شود (اعتبار لینک: ۳۰ دقیقه)."
-		} else {
-			msg = n.em("panel") + " <b>Direct Web Panel Access (HTTP)</b>\nTap below to open the Web Panel in your browser with <b>no password</b> (link valid for 30 min)."
-		}
+		msg = n.em("panel") + " " + tr(lang, "panel.miniApp")
 	}
 	return plainView(msg, [][]Button{{btn}, {n.btn("home", tr(lang, "l.home"), "", "m:")}})
 }
@@ -1099,49 +1116,28 @@ func (n *Notifier) probeAllHealth(tcs []catalog.TunnelConfig) []tunnelHealth {
 func healthLabels(lang string, h tunnelHealth) (statShort, statRich, pingStr, netRich, netShort string) {
 	switch h.stateKey {
 	case "exhausted":
-		if lang == "fa" {
-			return "QUOTA", "سهمیه", "—", "اتمام حجم", "QUOTA"
-		}
-		return "QUOTA", "Quota", "—", "Exhausted", "QUOTA"
+		return "QUOTA", tr(lang, "health.quota"), "—", tr(lang, "health.quotaNet"), "QUOTA"
 	case "paused":
-		if lang == "fa" {
-			return "OFF", "متوقف", "—", "خاموش", "OFF"
-		}
-		return "OFF", "Off", "—", "Stopped", "OFF"
+		return "OFF", tr(lang, "health.off"), "—", tr(lang, "health.offNet"), "OFF"
 	case "awaiting":
 		label := tr(lang, "st.awaiting")
 		return "WAIT", label, "—", label, "WAIT"
 	case "down":
-		if lang == "fa" {
-			return "DOWN", "قطع", "—", "عدم پاسخ (100%)", "100%!"
-		}
-		return "DOWN", "Down", "—", "Unreachable", "100%!"
+		return "DOWN", tr(lang, "health.down"), "—", tr(lang, "health.downNet"), "100%!"
 	default: // "up"
 		if h.ping.OK && h.ping.RTTMs > 0 {
 			pingStr = fmt.Sprintf("%.0fms", h.ping.RTTMs)
 			loss := int(math.Round(h.ping.LossPct))
 			switch {
 			case loss == 0 && h.ping.RTTMs < 80:
-				if lang == "fa" {
-					return "UP", "وصل", pingStr, "عالی (0%)", "OK"
-				}
-				return "UP", "Up", pingStr, "Excellent (0%)", "OK"
+				return "UP", tr(lang, "health.up"), pingStr, tr(lang, "health.excellent"), "OK"
 			case loss < 5 && h.ping.RTTMs < 180:
-				if lang == "fa" {
-					return "UP", "وصل", pingStr, fmt.Sprintf("خوب (%d%%)", loss), fmt.Sprintf("%d%%", loss)
-				}
-				return "UP", "Up", pingStr, fmt.Sprintf("Good (%d%%)", loss), fmt.Sprintf("%d%%", loss)
+				return "UP", tr(lang, "health.up"), pingStr, tr(lang, "health.good", loss), fmt.Sprintf("%d%%", loss)
 			default:
-				if lang == "fa" {
-					return "UP", "وصل", pingStr, fmt.Sprintf("ناپایدار (%d%%)", loss), fmt.Sprintf("%d%%!", loss)
-				}
-				return "UP", "Up", pingStr, fmt.Sprintf("Degraded (%d%%)", loss), fmt.Sprintf("%d%%!", loss)
+				return "UP", tr(lang, "health.up"), pingStr, tr(lang, "health.degraded", loss), fmt.Sprintf("%d%%!", loss)
 			}
 		}
-		if lang == "fa" {
-			return "UP", "وصل", "فعال", "پایدار", "OK"
-		}
-		return "UP", "Up", "Active", "Healthy", "OK"
+		return "UP", tr(lang, "health.up"), tr(lang, "health.active"), tr(lang, "health.healthy"), "OK"
 	}
 }
 
@@ -1194,12 +1190,9 @@ func (n *Notifier) renderMainView(actorID int64, results []tunnelHealth) View {
 	if len(results) == 0 {
 		fmt.Fprintf(&rh, "<p>%s</p>", tr(lang, "noTunnels"))
 	} else {
-		hTun, hSt, hPing, hNet, hSum := "تانل", "وضعیت", "پینگ", "سلامت شبکه", "سلامت کل"
-		if lang == "en" {
-			hTun, hSt, hPing, hNet, hSum = "Tunnel", "Status", "Ping", "Network Health", "Overall"
-		}
 		rh.WriteString(`<table border="1"><thead><tr>`)
-		fmt.Fprintf(&rh, "<th>%s</th><th>%s</th><th>%s</th><th>%s</th>", hTun, hSt, hPing, hNet)
+		fmt.Fprintf(&rh, "<th>%s</th><th>%s</th><th>%s</th><th>%s</th>",
+			tr(lang, "main.tbl.tunnel"), tr(lang, "main.tbl.status"), tr(lang, "main.tbl.ping"), tr(lang, "main.tbl.net"))
 		rh.WriteString("</tr></thead><tbody>")
 		for _, r := range results {
 			_, stRich, pingStr, netRich, _ := healthLabels(lang, r)
@@ -1209,7 +1202,7 @@ func (n *Notifier) renderMainView(actorID int64, results []tunnelHealth) View {
 		sumState := fmt.Sprintf("%d/%d", up, len(results))
 		sumHealth := fmt.Sprintf("%d%% · %s", healthPct, nowClock)
 		fmt.Fprintf(&rh, "<tr><td>%s <b>%s</b></td><td><b>%s</b></td><td><b>%s</b></td><td><b>%s</b></td></tr>",
-			n.em("health"), hSum, ltr(esc(sumState)), ltr(esc(avgPing)), ltr(esc(sumHealth)))
+			n.em("health"), tr(lang, "main.tbl.overall"), ltr(esc(sumState)), ltr(esc(avgPing)), ltr(esc(sumHealth)))
 		rh.WriteString("</tbody></table>")
 	}
 
@@ -1254,9 +1247,19 @@ func (n *Notifier) renderMainView(actorID int64, results []tunnelHealth) View {
 	return View{RichHTML: rh.String(), Text: fb.String(), Rows: rows}
 }
 
+func (n *Notifier) langModeSummary(lang, mode string) string {
+	native := tr(lang, "l.langOpt."+lang)
+	if mode == "auto" {
+		return tr(lang, "manage.lang.auto", native)
+	}
+	return native
+}
+
 // manageView holds all administrative / non-core actions cleanly under one submenu.
 func (n *Notifier) manageView() View {
 	lang := n.lang()
+	langMode := n.langMode()
+	langSummary := n.langModeSummary(lang, langMode)
 	cfg, st, _ := n.current()
 	alertsOn := 0
 	for _, k := range toggleKeys {
@@ -1264,41 +1267,23 @@ func (n *Notifier) manageView() View {
 			alertsOn++
 		}
 	}
-	autoBk := "Off"
-	if lang == "fa" {
-		autoBk = "خاموش"
-	}
+	autoBk := tr(lang, "autoBk.off")
 	if cfg.AutoBackupHours > 0 {
-		if lang == "fa" {
-			autoBk = fmt.Sprintf("هر %d ساعت", cfg.AutoBackupHours)
-		} else {
-			autoBk = fmt.Sprintf("Every %dh", cfg.AutoBackupHours)
-		}
+		autoBk = tr(lang, "autoBk.every", cfg.AutoBackupHours)
 	}
 	emMode, emPack, _, emActive := n.emojiStatusSummary(lang)
 
 	var rh strings.Builder
 	fmt.Fprintf(&rh, "<p>%s %s</p>", n.em("manage"), tr(lang, "manage.title", esc(n.Host)))
 	rh.WriteString(`<table border="1"><thead><tr>`)
-	if lang == "fa" {
-		rh.WriteString("<th>بخش</th><th>وضعیت</th>")
-	} else {
-		rh.WriteString("<th>Section</th><th>Status</th>")
-	}
+	fmt.Fprintf(&rh, "<th>%s</th><th>%s</th>", tr(lang, "tbl.section"), tr(lang, "tbl.status"))
 	rh.WriteString("</tr></thead><tbody>")
-	if lang == "fa" {
-		fmt.Fprintf(&rh, "<tr><td>%s سرور</td><td>%s · v%s · %s</td></tr>", n.em("server"), n.roleWord(lang, st), esc(version.Version), humanIn(lang, uptime()))
-		fmt.Fprintf(&rh, "<tr><td>%s بکاپ خودکار</td><td>%s</td></tr>", n.em("backup"), esc(autoBk))
-		fmt.Fprintf(&rh, "<tr><td>%s ادمین‌ها</td><td>%d نفر</td></tr>", n.em("admins"), len(cfg.AdminIDs()))
-		fmt.Fprintf(&rh, "<tr><td>%s هشدارها</td><td>%d از %d فعال</td></tr>", n.em("alerts"), alertsOn, len(toggleKeys))
-		fmt.Fprintf(&rh, "<tr><td>%s ایموجی انیمیشن</td><td>%s (<code>%s</code>)</td></tr>", n.em("emoji"), esc(emMode), esc(emPack))
-	} else {
-		fmt.Fprintf(&rh, "<tr><td>%s Server</td><td>%s · v%s · up %s</td></tr>", n.em("server"), n.roleWord(lang, st), esc(version.Version), humanIn(lang, uptime()))
-		fmt.Fprintf(&rh, "<tr><td>%s Auto-Backup</td><td>%s</td></tr>", n.em("backup"), esc(autoBk))
-		fmt.Fprintf(&rh, "<tr><td>%s Admins</td><td>%d</td></tr>", n.em("admins"), len(cfg.AdminIDs()))
-		fmt.Fprintf(&rh, "<tr><td>%s Alerts</td><td>%d/%d active</td></tr>", n.em("alerts"), alertsOn, len(toggleKeys))
-		fmt.Fprintf(&rh, "<tr><td>%s Animated Emojis</td><td>%s (<code>%s</code>)</td></tr>", n.em("emoji"), esc(emMode), esc(emPack))
-	}
+	fmt.Fprintf(&rh, "<tr><td>%s %s</td><td>%s</td></tr>", n.em("server"), tr(lang, "manage.lbl.server"), tr(lang, "manage.val.server", n.roleWord(lang, st), esc(version.Version), humanIn(lang, uptime())))
+	fmt.Fprintf(&rh, "<tr><td>%s %s</td><td>%s</td></tr>", n.em("backup"), tr(lang, "manage.lbl.autoBk"), esc(autoBk))
+	fmt.Fprintf(&rh, "<tr><td>%s %s</td><td>%s</td></tr>", n.em("admins"), tr(lang, "manage.lbl.admins"), tr(lang, "manage.val.admins", len(cfg.AdminIDs())))
+	fmt.Fprintf(&rh, "<tr><td>%s %s</td><td>%s</td></tr>", n.em("alerts"), tr(lang, "manage.lbl.alerts"), tr(lang, "manage.val.alerts", alertsOn, len(toggleKeys)))
+	fmt.Fprintf(&rh, "<tr><td>%s %s</td><td>%s (<code>%s</code>)</td></tr>", n.em("emoji"), tr(lang, "manage.lbl.emoji"), esc(emMode), esc(emPack))
+	fmt.Fprintf(&rh, "<tr><td>%s %s</td><td>%s</td></tr>", n.em("lang"), tr(lang, "manage.lbl.lang"), esc(langSummary))
 	rh.WriteString("</tbody></table>")
 
 	var fb strings.Builder
@@ -1307,7 +1292,8 @@ func (n *Notifier) manageView() View {
 	fmt.Fprintf(&fb, "%-12s %s\n", "AUTO-BACKUP", autoBk)
 	fmt.Fprintf(&fb, "%-12s %d\n", "ADMINS", len(cfg.AdminIDs()))
 	fmt.Fprintf(&fb, "%-12s %d/%d\n", "ALERTS", alertsOn, len(toggleKeys))
-	fmt.Fprintf(&fb, "%-12s %s", "EMOJIS", emMode)
+	fmt.Fprintf(&fb, "%-12s %s\n", "EMOJIS", emMode)
+	fmt.Fprintf(&fb, "%-12s %s", "LANGUAGE", langSummary)
 	fb.WriteString("</pre>")
 
 	emStyle := ""
@@ -1325,12 +1311,67 @@ func (n *Notifier) manageView() View {
 		},
 		{
 			n.btn("emoji", tr(lang, "l.emoji"), emStyle, "em:"),
-			n.btn("lang", tr(lang, "l.lang"), "", "lg:"),
+			n.btn("lang", tr(lang, "l.lang", langSummary), "", "lg:"),
 		},
 		{
 			n.btn("restart", tr(lang, "l.restartAll"), "danger", "ral:"),
 		},
 		{
+			n.btn("home", tr(lang, "l.home"), "", "m:"),
+		},
+	}
+	return View{RichHTML: rh.String(), Text: fb.String(), Rows: rows}
+}
+
+func (n *Notifier) langView() View {
+	lang := n.lang()
+	mode := n.langMode()
+	n.mu.Lock()
+	detected := strings.ToLower(strings.TrimSpace(n.cfg.DetectedLang))
+	n.mu.Unlock()
+	if detected != "fa" && detected != "en" {
+		detected = ""
+	}
+	modeLabel := n.langModeSummary(lang, mode)
+	detectedLabel := tr(lang, "lang.notDetected")
+	if detected != "" {
+		detectedLabel = tr(lang, "lang.name."+detected)
+	}
+
+	var rh strings.Builder
+	fmt.Fprintf(&rh, `<p>%s %s</p><table border="1"><thead><tr><th>%s</th><th>%s</th></tr></thead><tbody>`,
+		n.em("lang"), tr(lang, "lang.title"), tr(lang, "tbl.setting"), tr(lang, "tbl.value"))
+	fmt.Fprintf(&rh, "<tr><td>%s</td><td><b>%s</b></td></tr>", tr(lang, "lang.lbl.mode"), esc(modeLabel))
+	fmt.Fprintf(&rh, "<tr><td>%s</td><td>%s</td></tr>", tr(lang, "lang.lbl.active"), esc(tr(lang, "lang.name."+lang)))
+	fmt.Fprintf(&rh, "<tr><td>%s</td><td>%s</td></tr>", tr(lang, "lang.lbl.detected"), esc(detectedLabel))
+	rh.WriteString("</tbody></table>")
+	fmt.Fprintf(&rh, "<p><i>%s</i></p>", tr(lang, "lang.hint"))
+
+	var fb strings.Builder
+	fmt.Fprintf(&fb, "%s %s\n%s\n<pre>%-10s %s\n%-10s %s\n%-10s %s</pre>\n<i>%s</i>",
+		n.em("lang"), tr(lang, "lang.title"), tr(lang, "rule"),
+		"MODE", modeLabel,
+		"ACTIVE", tr(lang, "lang.name."+lang),
+		"DETECTED", detectedLabel,
+		tr(lang, "lang.hint"))
+
+	optBtn := func(target, label string) Button {
+		iconKey, style := "off", ""
+		if mode == target {
+			iconKey, style = "ok", "success"
+		}
+		return n.btn(iconKey, label, style, "lang:"+target)
+	}
+	rows := [][]Button{
+		{
+			optBtn("en", tr(lang, "l.langOpt.en")),
+			optBtn("fa", tr(lang, "l.langOpt.fa")),
+		},
+		{
+			optBtn("auto", tr(lang, "l.langOpt.auto")),
+		},
+		{
+			n.btn("back", tr(lang, "l.backManage"), "", "mg:"),
 			n.btn("home", tr(lang, "l.home"), "", "m:"),
 		},
 	}
@@ -1351,47 +1392,21 @@ func (n *Notifier) emojiView() View {
 	premTxt := "—"
 	if ownerPrem != nil {
 		if *ownerPrem {
-			if lang == "fa" {
-				premTxt = "بله (Telegram Premium)"
-			} else {
-				premTxt = "Yes (Telegram Premium)"
-			}
+			premTxt = tr(lang, "emoji.prem.yes")
 		} else {
-			if lang == "fa" {
-				premTxt = "خیر (ایموجی دیفالت)"
-			} else {
-				premTxt = "No (Default Unicode)"
-			}
+			premTxt = tr(lang, "emoji.prem.no")
 		}
 	}
 
-	title := "تنظیمات ایموجی پریمیوم (Animated Emoji)"
-	if lang == "en" {
-		title = "Premium Animated Emoji Settings"
-	}
+	title := tr(lang, "emoji.title")
 	var rh strings.Builder
-	fmt.Fprintf(&rh, `<p>%s <b>%s</b></p><table border="1"><thead><tr>`, n.em("emoji"), title)
-	if lang == "fa" {
-		rh.WriteString("<th>تنظیم</th><th>مقدار</th>")
-	} else {
-		rh.WriteString("<th>Setting</th><th>Value</th>")
-	}
-	rh.WriteString("</tr></thead><tbody>")
-	if lang == "fa" {
-		fmt.Fprintf(&rh, "<tr><td>حالت فعلی</td><td><b>%s</b></td></tr>", esc(modeLabel))
-		fmt.Fprintf(&rh, "<tr><td>اکانت صاحب ربات</td><td>%s</td></tr>", esc(premTxt))
-		fmt.Fprintf(&rh, "<tr><td>پک ایموجی</td><td><code>%s</code> (%d ایموجی)</td></tr>", esc(packName), count)
-	} else {
-		fmt.Fprintf(&rh, "<tr><td>Current Mode</td><td><b>%s</b></td></tr>", esc(modeLabel))
-		fmt.Fprintf(&rh, "<tr><td>Owner Account</td><td>%s</td></tr>", esc(premTxt))
-		fmt.Fprintf(&rh, "<tr><td>Emoji Pack</td><td><code>%s</code> (%d loaded)</td></tr>", esc(packName), count)
-	}
+	fmt.Fprintf(&rh, `<p>%s <b>%s</b></p><table border="1"><thead><tr><th>%s</th><th>%s</th></tr></thead><tbody>`,
+		n.em("emoji"), title, tr(lang, "tbl.setting"), tr(lang, "tbl.value"))
+	fmt.Fprintf(&rh, "<tr><td>%s</td><td><b>%s</b></td></tr>", tr(lang, "emoji.lbl.mode"), esc(modeLabel))
+	fmt.Fprintf(&rh, "<tr><td>%s</td><td>%s</td></tr>", tr(lang, "emoji.lbl.owner"), esc(premTxt))
+	fmt.Fprintf(&rh, "<tr><td>%s</td><td><code>%s</code> %s</td></tr>", tr(lang, "emoji.lbl.pack"), esc(packName), tr(lang, "emoji.packCount", count))
 	rh.WriteString("</tbody></table>")
-	if lang == "fa" {
-		rh.WriteString("<p><i>در حالت «خودکار»، اگر اکانت صاحب ربات پریمیوم باشد ایموجی‌های متحرک پک استیکر نمایش داده می‌شوند و در غیر این صورت ایموجی استاندارد دیفالت استفاده می‌شود.</i></p>")
-	} else {
-		rh.WriteString("<p><i>In Auto mode, animated custom emojis are used automatically when the bot owner has Telegram Premium, and standard Unicode emojis otherwise.</i></p>")
-	}
+	fmt.Fprintf(&rh, "<p><i>%s</i></p>", tr(lang, "emoji.hint"))
 
 	var fb strings.Builder
 	fmt.Fprintf(&fb, "%s <b>%s</b>\n%s\n<pre>MODE  %s\nOWNER %s\nPACK  %s (%d)</pre>",
@@ -1406,16 +1421,12 @@ func (n *Notifier) emojiView() View {
 		}
 		return ""
 	}
-	autoLbl, onLbl, offLbl := "خودکار", "روشن", "خاموش (دیفالت)"
-	if lang == "en" {
-		autoLbl, onLbl, offLbl = "Auto", "Force On", "Off (Default)"
-	}
 	_ = active
 	rows := [][]Button{
 		{
-			n.btn("emoji", autoLbl, styleOf("auto"), "em-mode:auto"),
-			n.btn("ok", onLbl, styleOf("on"), "em-mode:on"),
-			n.btn("off", offLbl, styleOf("off"), "em-mode:off"),
+			n.btn("emoji", tr(lang, "l.emojiAuto"), styleOf("auto"), "em-mode:auto"),
+			n.btn("ok", tr(lang, "l.emojiOn"), styleOf("on"), "em-mode:on"),
+			n.btn("off", tr(lang, "l.emojiOff"), styleOf("off"), "em-mode:off"),
 		},
 		{
 			n.btn("backup", tr(lang, "l.emojiPack"), "primary", "em-pack:"),
@@ -1441,13 +1452,9 @@ func (n *Notifier) statusView() View {
 	}
 
 	var rh, fb strings.Builder
-	fmt.Fprintf(&rh, `<p>%s %s</p><table border="1"><thead><tr>`, n.em("tunnels"), tr(lang, "status.head", esc(n.Host)))
-	if lang == "fa" {
-		rh.WriteString("<th>تانل</th><th>پروتکل</th><th>پروفایل</th><th>وضعیت</th><th>حجم / سقف</th>")
-	} else {
-		rh.WriteString("<th>Tunnel</th><th>Method</th><th>Profile</th><th>Status</th><th>Quota</th>")
-	}
-	rh.WriteString("</tr></thead><tbody>")
+	fmt.Fprintf(&rh, `<p>%s %s</p><table border="1"><thead><tr><th>%s</th><th>%s</th><th>%s</th><th>%s</th><th>%s</th></tr></thead><tbody>`,
+		n.em("tunnels"), tr(lang, "status.head", esc(n.Host)),
+		tr(lang, "status.tbl.tunnel"), tr(lang, "status.tbl.method"), tr(lang, "status.tbl.profile"), tr(lang, "status.tbl.status"), tr(lang, "status.tbl.quota"))
 
 	fb.WriteString(tr(lang, "status.title", esc(n.Host)) + "\n")
 	fb.WriteString(tr(lang, "rule") + "\n<pre>")
@@ -1466,11 +1473,7 @@ func (n *Notifier) statusView() View {
 			iconKey = "exhausted"
 			stShort = "QTA"
 			btnStyle = "danger"
-			if lang == "fa" {
-				word = "سهمیه"
-			} else {
-				word = "quota"
-			}
+			word = tr(lang, "status.quota")
 		case icon == "🟢":
 			iconKey = "up"
 			stShort = "UP "
@@ -1545,11 +1548,7 @@ func (n *Notifier) tunnelView(name string) View {
 	case tc.QuotaStopped:
 		icon = "⛔"
 		iconKey = "exhausted"
-		if lang == "fa" {
-			word = "متوقف (اتمام سهمیه)"
-		} else {
-			word = "stopped (quota)"
-		}
+		word = tr(lang, "tunnel.stoppedQuota")
 	case icon == "🟢":
 		iconKey = "up"
 	case icon == "🟡":
@@ -1587,47 +1586,33 @@ func (n *Notifier) tunnelView(name string) View {
 			pct = int(min(used*100/lim, 100))
 		}
 		qState := "ACTIVE"
+		qStateRich := tr(lang, "quota.state.active")
 		if tc.QuotaStopped {
 			qState = "EXHAUSTED"
+			qStateRich = tr(lang, "quota.state.exhausted")
 		} else if tc.QuotaOverride {
 			qState = "OVERRIDE"
+			qStateRich = tr(lang, "quota.state.override")
 		}
-		quotaRich = fmt.Sprintf("%s / %.1f GB (%d%% · %s)", bytesStr(used), tc.QuotaGB, pct, qState)
+		quotaRich = fmt.Sprintf("%s / %.1f GB (%d%% · %s)", bytesStr(used), tc.QuotaGB, pct, qStateRich)
 		quotaPre = fmt.Sprintf("%s %3d%%  %.1f GB (%s)", bar(pct, 8), pct, tc.QuotaGB, qState)
 	}
 
 	var rh strings.Builder
-	fmt.Fprintf(&rh, `<p>%s <b>%s</b> · %s</p><table border="1"><thead><tr>`, n.em(iconKey), esc(tc.Name), esc(word))
-	if lang == "fa" {
-		rh.WriteString("<th>مشخصه</th><th>مقدار</th>")
-	} else {
-		rh.WriteString("<th>Field</th><th>Value</th>")
-	}
-	rh.WriteString("</tr></thead><tbody>")
+	fmt.Fprintf(&rh, `<p>%s <b>%s</b> · %s</p><table border="1"><thead><tr><th>%s</th><th>%s</th></tr></thead><tbody>`,
+		n.em(iconKey), esc(tc.Name), esc(word), tr(lang, "tbl.field"), tr(lang, "tbl.value"))
 	profDisp := tunnel.DisplayProfile(tc)
 	method := esc(n.method(tc))
 	atlas := atlasStatusFields(lang, tc, n.OnBackup)
-	if lang == "fa" {
-		fmt.Fprintf(&rh, "<tr><td>نقش / پروتکل</td><td>%s · <code>%s</code></td></tr>", roleW, method)
-		fmt.Fprintf(&rh, "<tr><td>پروفایل سرعت</td><td><code>%s</code></td></tr>", ltr(esc(profDisp)))
-		if tc.Port > 0 {
-			fmt.Fprintf(&rh, "<tr><td>پورت</td><td><code>%d</code></td></tr>", tc.Port)
-		}
-		fmt.Fprintf(&rh, "<tr><td>مصرف کل</td><td><code>%s</code> %s</td></tr>", esc(bytesStr(used)), ltr(fmt.Sprintf("(↓%s · ↑%s)", esc(shortBytes(rx)), esc(shortBytes(tx)))))
-		fmt.Fprintf(&rh, "<tr><td>سهمیه حجم</td><td>%s</td></tr>", ltr(esc(quotaRich)))
-		fmt.Fprintf(&rh, "<tr><td>محدودیت سرعت</td><td>%s</td></tr>", ltr(esc(rateTxt)))
-		fmt.Fprintf(&rh, "<tr><td>روشن از</td><td>%s</td></tr>", esc(since))
-	} else {
-		fmt.Fprintf(&rh, "<tr><td>Role / Method</td><td>%s · <code>%s</code></td></tr>", roleW, method)
-		fmt.Fprintf(&rh, "<tr><td>Performance</td><td><code>%s</code></td></tr>", esc(profDisp))
-		if tc.Port > 0 {
-			fmt.Fprintf(&rh, "<tr><td>Port</td><td><code>%d</code></td></tr>", tc.Port)
-		}
-		fmt.Fprintf(&rh, "<tr><td>Total Traffic</td><td><code>%s</code> (↓%s · ↑%s)</td></tr>", esc(bytesStr(used)), esc(shortBytes(rx)), esc(shortBytes(tx)))
-		fmt.Fprintf(&rh, "<tr><td>Quota</td><td>%s</td></tr>", esc(quotaRich))
-		fmt.Fprintf(&rh, "<tr><td>Rate Limit</td><td>%s</td></tr>", esc(rateTxt))
-		fmt.Fprintf(&rh, "<tr><td>Running Since</td><td>%s</td></tr>", esc(since))
+	fmt.Fprintf(&rh, "<tr><td>%s</td><td>%s · <code>%s</code></td></tr>", tr(lang, "tunnel.lbl.roleMethod"), roleW, method)
+	fmt.Fprintf(&rh, "<tr><td>%s</td><td><code>%s</code></td></tr>", tr(lang, "tunnel.lbl.perf"), ltr(esc(profDisp)))
+	if tc.Port > 0 {
+		fmt.Fprintf(&rh, "<tr><td>%s</td><td><code>%d</code></td></tr>", tr(lang, "tunnel.lbl.port"), tc.Port)
 	}
+	fmt.Fprintf(&rh, "<tr><td>%s</td><td><code>%s</code> %s</td></tr>", tr(lang, "tunnel.lbl.traffic"), esc(bytesStr(used)), ltr(fmt.Sprintf("(↓%s · ↑%s)", esc(shortBytes(rx)), esc(shortBytes(tx)))))
+	fmt.Fprintf(&rh, "<tr><td>%s</td><td>%s</td></tr>", tr(lang, "tunnel.lbl.quota"), ltr(esc(quotaRich)))
+	fmt.Fprintf(&rh, "<tr><td>%s</td><td>%s</td></tr>", tr(lang, "tunnel.lbl.rate"), ltr(esc(rateTxt)))
+	fmt.Fprintf(&rh, "<tr><td>%s</td><td>%s</td></tr>", tr(lang, "tunnel.lbl.since"), esc(since))
 	for _, field := range atlas {
 		fmt.Fprintf(&rh, "<tr><td>%s</td><td><code>%s</code></td></tr>", esc(field.label), esc(field.value))
 	}
@@ -1680,10 +1665,7 @@ func atlasStatusFields(lang string, tc catalog.TunnelConfig, onBackup func(strin
 	}
 	status := tunnel.ReadAtlasStatus(tc.Name)
 	var fields []atlasStatusField
-	buffer, peak, pressure, queued, memory := "Atlas TCP buffer", "TCP peak", "Backpressure", "UDP queued", "Go memory target"
-	if lang == "fa" {
-		buffer, peak, pressure, queued, memory = "بافر TCP در Atlas", "اوج TCP", "پس‌فشار", "صف UDP", "هدف حافظهٔ Go"
-	}
+	buffer, peak, pressure, queued, memory := tr(lang, "atlas.buffer"), tr(lang, "atlas.peak"), tr(lang, "atlas.pressure"), tr(lang, "atlas.queued"), tr(lang, "atlas.memory")
 	if status.AtlasBufferLimit > 0 {
 		fields = append(fields,
 			atlasStatusField{buffer, bytesStr(status.AtlasBufferBytes) + " / " + bytesStr(status.AtlasBufferLimit)},
@@ -1702,33 +1684,18 @@ func (n *Notifier) backupView() View {
 	lang := n.lang()
 	cfg, st, _ := n.current()
 	rx, tx := tunnel.TotalTrafficAll(st)
-	autoTxt := "Off"
-	if lang == "fa" {
-		autoTxt = "خاموش"
-	}
+	autoTxt := tr(lang, "autoBk.off")
 	if cfg.AutoBackupHours > 0 {
-		if lang == "fa" {
-			autoTxt = fmt.Sprintf("هر %d ساعت", cfg.AutoBackupHours)
-		} else {
-			autoTxt = fmt.Sprintf("Every %dh", cfg.AutoBackupHours)
-		}
+		autoTxt = tr(lang, "autoBk.every", cfg.AutoBackupHours)
 	}
-	head := "Backup, Restore & Auto-Backup"
-	if lang == "fa" {
-		head = "بکاپ، ریستور و بکاپ خودکار"
-	}
+	head := tr(lang, "backup.title")
 
 	var rh strings.Builder
-	fmt.Fprintf(&rh, `<p>%s <b>%s</b></p><table border="1"><thead><tr>`, n.em("backup"), head)
-	if lang == "fa" {
-		rh.WriteString("<th>مورد</th><th>وضعیت</th>")
-	} else {
-		rh.WriteString("<th>Item</th><th>Value</th>")
-	}
-	rh.WriteString("</tr></thead><tbody>")
-	fmt.Fprintf(&rh, "<tr><td>Tunnels</td><td>%d</td></tr>", len(st.Tunnels))
-	fmt.Fprintf(&rh, "<tr><td>Total Σ</td><td><code>%s</code> (↓%s · ↑%s)</td></tr>", esc(shortBytes(rx+tx)), esc(shortBytes(rx)), esc(shortBytes(tx)))
-	fmt.Fprintf(&rh, "<tr><td>Auto-Backup</td><td><b>%s</b></td></tr>", esc(autoTxt))
+	fmt.Fprintf(&rh, `<p>%s <b>%s</b></p><table border="1"><thead><tr><th>%s</th><th>%s</th></tr></thead><tbody>`,
+		n.em("backup"), head, tr(lang, "tbl.item"), tr(lang, "tbl.status"))
+	fmt.Fprintf(&rh, "<tr><td>%s</td><td>%d</td></tr>", tr(lang, "backup.lbl.tunnels"), len(st.Tunnels))
+	fmt.Fprintf(&rh, "<tr><td>%s</td><td><code>%s</code> %s</td></tr>", tr(lang, "backup.lbl.total"), esc(shortBytes(rx+tx)), ltr(fmt.Sprintf("(↓%s · ↑%s)", esc(shortBytes(rx)), esc(shortBytes(tx)))))
+	fmt.Fprintf(&rh, "<tr><td>%s</td><td><b>%s</b></td></tr>", tr(lang, "backup.lbl.auto"), esc(autoTxt))
 	rh.WriteString("</tbody></table>")
 
 	var fb strings.Builder
@@ -1739,7 +1706,7 @@ func (n *Notifier) backupView() View {
 
 	var presetRow1, presetRow2 []Button
 	for i, h := range autoBackupPresets {
-		lbl := "Off"
+		lbl := tr(lang, "l.autoBkOff")
 		if h > 0 {
 			lbl = fmt.Sprintf("%dh", h)
 			if h == 168 {
@@ -1778,15 +1745,12 @@ func (n *Notifier) adminsView() View {
 	cfg := n.cfg
 	n.mu.Unlock()
 	admins := cfg.AdminIDs()
-	head := "Bot & Web Panel Admins"
-	hint := "Tap <b>Add Admin</b> or use <code>/addadmin 123456789</code>"
-	if lang == "fa" {
-		head = "ادمین‌های ربات و وب‌پنل"
-		hint = "روی <b>افزودن ادمین</b> بزن یا دستور <code>/addadmin 123456789</code> را ارسال کن."
-	}
+	head := tr(lang, "admins.title")
+	hint := tr(lang, "admins.hint")
 
 	var rh, fb strings.Builder
-	fmt.Fprintf(&rh, `<p>%s <b>%s</b></p><table border="1"><thead><tr><th>#</th><th>User ID</th><th>Role</th></tr></thead><tbody>`, n.em("admins"), head)
+	fmt.Fprintf(&rh, `<p>%s <b>%s</b></p><table border="1"><thead><tr><th>#</th><th>%s</th><th>%s</th></tr></thead><tbody>`,
+		n.em("admins"), head, tr(lang, "admins.tbl.id"), tr(lang, "admins.tbl.role"))
 	fmt.Fprintf(&fb, "%s <b>%s</b>\n%s\n<pre>", n.em("admins"), head, tr(lang, "rule"))
 	fb.WriteString(pad("#", 4) + pad("USER ID", 16) + "ACCESS\n")
 	fb.WriteString(strings.Repeat("─", 28) + "\n")
@@ -1794,12 +1758,14 @@ func (n *Notifier) adminsView() View {
 	var rows [][]Button
 	rows = append(rows, []Button{n.btn("add", tr(lang, "l.addAdmin"), "success", "ad-ask:")})
 	for i, id := range admins {
-		role := "ADMIN"
+		rolePre := "ADMIN"
+		roleRich := tr(lang, "admins.role.admin")
 		if i == 0 {
-			role = "OWNER"
+			rolePre = "OWNER"
+			roleRich = tr(lang, "admins.role.owner")
 		}
-		fmt.Fprintf(&rh, "<tr><td>%d</td><td><code>%d</code></td><td>%s</td></tr>", i+1, id, role)
-		fmt.Fprintf(&fb, "%-4d%-16d%s\n", i+1, id, role)
+		fmt.Fprintf(&rh, "<tr><td>%d</td><td><code>%d</code></td><td>%s</td></tr>", i+1, id, roleRich)
+		fmt.Fprintf(&fb, "%-4d%-16d%s\n", i+1, id, rolePre)
 		if len(admins) > 1 {
 			rows = append(rows, []Button{n.btn("delete", fmt.Sprintf("%d", id), "danger", "ad-rm:"+strconv.FormatInt(id, 10))})
 		}
@@ -1928,16 +1894,11 @@ func (n *Notifier) serverView() View {
 		via = tr(lang, "route.relay")
 	}
 	var rh, res strings.Builder
-	fmt.Fprintf(&rh, `<p>%s %s</p><table border="1"><thead><tr>`, n.em("server"), tr(lang, "server.head", esc(n.Host)))
-	if lang == "fa" {
-		rh.WriteString("<th>منبع</th><th>مصرف / وضعیت</th>")
-	} else {
-		rh.WriteString("<th>Resource</th><th>Usage / Status</th>")
-	}
-	rh.WriteString("</tr></thead><tbody>")
-	fmt.Fprintf(&rh, "<tr><td>Role / Version</td><td>%s · v%s</td></tr>", n.roleWord(lang, st), esc(version.Version))
-	fmt.Fprintf(&rh, "<tr><td>Uptime</td><td>%s</td></tr>", humanIn(lang, uptime()))
-	fmt.Fprintf(&rh, "<tr><td>Telegram Route</td><td>%s</td></tr>", esc(via))
+	fmt.Fprintf(&rh, `<p>%s %s</p><table border="1"><thead><tr><th>%s</th><th>%s</th></tr></thead><tbody>`,
+		n.em("server"), tr(lang, "server.head", esc(n.Host)), tr(lang, "tbl.resource"), tr(lang, "tbl.usageStatus"))
+	fmt.Fprintf(&rh, "<tr><td>%s</td><td>%s · v%s</td></tr>", tr(lang, "server.lbl.roleVer"), n.roleWord(lang, st), esc(version.Version))
+	fmt.Fprintf(&rh, "<tr><td>%s</td><td>%s</td></tr>", tr(lang, "server.lbl.uptime"), humanIn(lang, uptime()))
+	fmt.Fprintf(&rh, "<tr><td>%s</td><td>%s</td></tr>", tr(lang, "server.lbl.route"), esc(via))
 
 	if b, err := os.ReadFile("/proc/loadavg"); err == nil {
 		if f := strings.Fields(string(b)); len(f) > 0 {
@@ -1945,23 +1906,23 @@ func (n *Notifier) serverView() View {
 			cpus := runtime.NumCPU()
 			pct := int(load * 100 / float64(max(cpus, 1)))
 			fmt.Fprintf(&res, "CPU  %s %3.0f%%  load %s/%d\n", bar(pct, 10), float64(min(pct, 100)), f[0], cpus)
-			fmt.Fprintf(&rh, "<tr><td>CPU</td><td>%d%% (load %s / %d)</td></tr>", min(pct, 100), esc(f[0]), cpus)
+			fmt.Fprintf(&rh, "<tr><td>%s</td><td>%s</td></tr>", tr(lang, "server.lbl.cpu"), tr(lang, "server.val.cpu", min(pct, 100), esc(f[0]), cpus))
 		}
 	}
 	if used, total := memInfo(); total > 0 {
 		pct := int(used * 100 / total)
 		fmt.Fprintf(&res, "RAM  %s %3.0f%%  %s/%s\n", bar(pct, 10), float64(pct), bytesStr(used), bytesStr(total))
-		fmt.Fprintf(&rh, "<tr><td>RAM</td><td>%d%% (%s / %s)</td></tr>", pct, esc(bytesStr(used)), esc(bytesStr(total)))
+		fmt.Fprintf(&rh, "<tr><td>%s</td><td>%s</td></tr>", tr(lang, "server.lbl.ram"), ltr(fmt.Sprintf("%d%% (%s / %s)", pct, esc(bytesStr(used)), esc(bytesStr(total)))))
 	}
 	if used, total := diskInfo("/"); total > 0 {
 		pct := int(used * 100 / total)
 		fmt.Fprintf(&res, "DISK %s %3.0f%%  %s/%s\n", bar(pct, 10), float64(pct), bytesStr(used), bytesStr(total))
-		fmt.Fprintf(&rh, "<tr><td>Disk</td><td>%d%% (%s / %s)</td></tr>", pct, esc(bytesStr(used)), esc(bytesStr(total)))
+		fmt.Fprintf(&rh, "<tr><td>%s</td><td>%s</td></tr>", tr(lang, "server.lbl.disk"), ltr(fmt.Sprintf("%d%% (%s / %s)", pct, esc(bytesStr(used)), esc(bytesStr(total)))))
 	}
 	rx, tx := tunnel.TotalTrafficAll(st)
 	fmt.Fprintf(&res, "CUM  Σ %-10s  ↓%s ↑%s\n", shortBytes(rx+tx), shortBytes(rx), shortBytes(tx))
-	fmt.Fprintf(&rh, "<tr><td><b>Total Traffic Σ</b></td><td><code>%s</code> (↓%s · ↑%s)</td></tr></tbody></table>",
-		esc(shortBytes(rx+tx)), esc(shortBytes(rx)), esc(shortBytes(tx)))
+	fmt.Fprintf(&rh, "<tr><td><b>%s</b></td><td><code>%s</code> %s</td></tr></tbody></table>",
+		tr(lang, "server.lbl.total"), esc(shortBytes(rx+tx)), ltr(fmt.Sprintf("(↓%s · ↑%s)", esc(shortBytes(rx)), esc(shortBytes(tx)))))
 
 	var fb strings.Builder
 	fb.WriteString(tr(lang, "server.title", esc(n.Host)) + "\n")
