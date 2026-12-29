@@ -4791,6 +4791,7 @@ const protocolTitlesFA = {
   "game-udp": "ارسال فوری بسته‌های بازی روی UDP برای مسیرهای کم‌اتلاف",
   "game-fec": "بازیابی بسته‌های از دست‌رفته با دادهٔ افزونه",
   "game-dup": "ارسال دو نسخه از بسته‌های کوچک برای مسیرهای ناپایدار",
+  "game-kcp": "فوروارد لایه ۴ سریع بازی روی KCP بدون اینترفیس TUN برای مسیرهای پرخطا",
   atlas: "انتقال روی یک پورت با دو مسیر TCP و UDP و گواهی پین‌شده",
   helios: "انتقال ترافیک TCP و UDP روی یک اتصال سبک TCP با TLS 1.3",
   ws: "وب‌سوکت", wsmux: "وب‌سوکت با چندگانه‌سازی",
@@ -5016,7 +5017,7 @@ function renderProtoPicker() {
   const q = protocolSearchText(protoSearchQuery.trim());
   const layer4 = protoFamFilter === "Reverse-L4";
   grid.classList.toggle("layer4", layer4);
-  const gameBadges = { "game-udp": t("proto.badge_game_udp"), "game-fec": t("proto.badge_game_fec"), "game-dup": t("proto.badge_game_dup") };
+  const gameBadges = { "game-udp": t("proto.badge_game_udp"), "game-fec": t("proto.badge_game_fec"), "game-dup": t("proto.badge_game_dup"), "game-kcp": t("proto.badge_game_kcp") };
   const entries = [];
   for (const m of methods) {
     const keep = keepExistingMode(m, rev);
