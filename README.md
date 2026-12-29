@@ -18,36 +18,31 @@ Forward ports from a server in Iran to one or more servers abroad (Kharej). Trus
 
 ## Project sponsor
 
-<table align="center">
-  <tr>
-    <td align="center" width="320">
-      <a href="https://t.me/WebdadeBot?start=cb_cia">
-        <img src="assets/webdade-promo.gif" alt="Webdade — Iran &amp; Kharej Cloud Servers on Telegram" width="300">
-      </a>
-    </td>
-    <td>
-      <h3><a href="https://t.me/WebdadeBot?start=cb_cia">Webdade</a> — Official Sponsor</h3>
-      <p><b>Both ends of your tunnel in one Telegram bot</b> — Iran 🇮🇷 and abroad 🇳🇱 🇩🇪 🇺🇸, no website or signup required:</p>
-      <ul>
-        <li><b>Deliver first, pay later</b> — spin up your tunnel and keep it if you like it</li>
-        <li><b>Hourly billing</b> — affordable tunnel testing</li>
-        <li><b>Instant IP swap</b> right inside the bot if filtered</li>
-        <li><b>20× traffic</b> on monthly Germany &amp; Netherlands plans</li>
-        <li>Full control in Telegram: start, stop, restart, reinstall, backup &amp; snapshots</li>
-      </ul>
-      <a href="https://t.me/WebdadeBot?start=cb_cia"><img src="https://img.shields.io/badge/Start%20@WebdadeBot-26A5E4?style=for-the-badge&amp;logo=telegram&amp;logoColor=white" alt="Start @WebdadeBot"></a>
-    </td>
-  </tr>
-</table>
+<div align="center">
+  <a href="https://t.me/WebdadeBot?start=cb_cia">
+    <img src="assets/webdade-promo.gif" alt="Webdade — Iran &amp; Kharej Cloud Servers on Telegram" width="260">
+  </a>
+  <h3><a href="https://t.me/WebdadeBot?start=cb_cia">Webdade</a> — Official Sponsor</h3>
+  <p><b>Both ends of your tunnel in one Telegram bot</b> — Iran 🇮🇷 &amp; Abroad 🇳🇱 🇩🇪 🇺🇸, no website or signup.</p>
+  <p>
+    ✅ <b>Deliver first, pay later</b> — spin up your tunnel and keep it if you like it<br>
+    ⏱ <b>Hourly billing</b> — affordable tunnel testing · 🔁 <b>Instant IP swap</b> inside the bot<br>
+    📦 <b>20× traffic</b> on monthly DE &amp; NL plans · 🛠 <b>Full Telegram control</b> (power, reinstall, backup &amp; snapshots)
+  </p>
+  <p>
+    <a href="https://t.me/WebdadeBot?start=cb_cia"><img src="https://img.shields.io/badge/Start%20@WebdadeBot-26A5E4?style=for-the-badge&amp;logo=telegram&amp;logoColor=white" alt="Start @WebdadeBot"></a>
+  </p>
+</div>
 
 1. [Install](#install)
 2. [Choose a method](#choose-a-method)
 3. [Connect both peers](#connect-both-peers)
 4. [Forward the client IP](#forward-the-client-ip)
 5. [Open the web panel](#open-the-web-panel)
-6. [Install offline](#install-offline)
-7. [What's new in v2.2.1](#whats-new-in-v221)
-8. [License and changes](#license-and-changes)
+6. [AI & MCP server](#ai--mcp-server)
+7. [Install offline](#install-offline)
+8. [What's new in v2.2.1](#whats-new-in-v221)
+9. [License and changes](#license-and-changes)
 
 ## Install
 
@@ -125,6 +120,12 @@ From `sudo ctunnel`, open **Web Panel → Start** and use the printed URL and lo
 
 ![Web panel tunnels view showing status and controls](assets/panel-tunnels.png)
 
+## AI & MCP server
+
+C-Tunnel includes a native **Model Context Protocol (MCP)** server (`ctunnel mcp`) built directly into the Go binary with zero external runtime dependencies. Connect **Claude Code**, **Codex**, **Cursor**, or **Antigravity** over `stdio` (local or SSH) or authenticated local Streamable HTTP (`--http 127.0.0.1:8765` with `--token` / `CTUNNEL_MCP_TOKEN`) to inspect tunnels, diagnose kernel routes and redacted logs, run end-to-end transport verification, manage backups, or run in `--read-only` audit mode across **19 tools**, **4 resources**, and **3 guided prompts**.
+
+See the full setup and reference guide in [`docs/MCP.md`](docs/MCP.md).
+
 ## Install offline
 
 Download the bundle for your server on a connected device and transfer it to the target. Before disconnecting the target, install the utilities your method needs, such as `iproute2` and `iptables` for interface-based forwarding and `wireguard-tools` for WireGuard.
@@ -143,13 +144,15 @@ The bundled installer verifies checksums locally. If `unzip` is unavailable, use
 ## What's new in v2.2.1
 
 - **108,316+ Downloads**: Production-hardened across diverse Iran–Kharej network paths and low-resource VPS deployments.
+- **Native C-Tunnel MCP Server (`ctunnel mcp`)**: Built-in MCP server with **19 tools**, **4 resources**, and **3 prompts** over `stdio` and authenticated local Streamable HTTP (`--http`, `--read-only`), with secret redaction and copy-paste configs for Claude Code, Codex, Cursor, and Antigravity in [`docs/MCP.md`](docs/MCP.md).
 - **New `Fake TCP` (`faketcp`) Protocol**: Reverse Layer 4 transport carrying encrypted TCP and UDP streams inside 20-byte TCP-like framed UDP packets with 3-way handshake, AEAD encryption, keepalive, replay protection, optional RST guard, and zero raw-socket requirement.
-- **Full Persian (RTL) Web Panel & Lightweight UI**: Persistent EN (LTR) / فارسی (RTL) switcher, lightweight Total Traffic dashboard with proportional download/upload split, refined dual theme (dark charcoal & milky light), and responsive mobile layout with zero horizontal overflow.
+- **Decluttered Minimalist Tunnel Cards & Full Persian (RTL) Web Panel**: Compact tunnel metrics, collapsible details drawer, and a `More` overflow menu alongside the persistent EN (LTR) / فارسی (RTL) switcher, lightweight Total Traffic overview, dark charcoal & milky light themes, and responsive mobile layout with zero horizontal overflow.
+- **Bilingual Telegram Bot (`en` / `fa`) & Clean CLI Labels**: Automatic Telegram `language_code` detection with a Management Menu language switcher, live auto-updating `/start` status messages, strict 30-minute server-side expiration for passwordless panel login links, and clean English-only CLI terminal gaming labels.
 - **Upgraded End-to-End Connection Test (Zero False Positives)**: Genuine end-to-end transport and protocol handshake plus bidirectional payload round-trip verification with stage-by-stage diagnostics (`control`, `dial`, `tls`, `handshake`, `auth`, `roundtrip`, `timeout`, `mismatch`, `ok`) across all protocols (`atlas`, `helios`, `faketcp`, `ws`, `wsmux`, `wss`, `wssmux`, `quic-datagram`, gaming).
-- **Reliability, Low-RAM & Bug Fixes**:
-  - Eliminated goroutine, HTTP transport, buffer pool, and map memory leaks with low-RAM hardening (`GOGC=80` and tuned `GOMEMLIMIT` for 512 MB–1 GB VPS servers).
+- **Stability, CPU/RAM Leak Fixes & `xgre` Routing**:
+  - Fixed `xgre` multipath **`proto static`** stability with strictly tunnel-scoped route cleanup.
+  - Eliminated deep **CPU leaks and busy-loops** (reconnect/poll storms, idle KCP/`pathctl` wakeups, and redundant `systemctl` forks) alongside goroutine, HTTP transport, buffer pool, and map memory leak fixes (`GOGC=80` and tuned `GOMEMLIMIT` for 512 MB–1 GB VPS servers).
   - Fixed single-press `9` exit in the CLI right after a fresh installation.
-  - Added live auto-updating Telegram Bot `/start` status messages and strict server-side 30-minute expiration for passwordless panel login links.
 
 ## License and changes
 
