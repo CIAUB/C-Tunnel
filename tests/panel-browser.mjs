@@ -1067,6 +1067,14 @@ async function exerciseOverviewTraffic() {
   assert.equal((rx.match(/M/g) || []).length, 2, 'a missing sampling interval splits the curve');
   assert.match(rx, / C/, 'measured points are joined with cubic segments');
   assert.equal((tx.match(/M/g) || []).length, 2);
+  assert.match(rx, /^M12,/, 'partial timeline must start at trafficLeft (100% width)');
+  assert.match(rx, / 576,[0-9.]+\s*$/, 'partial timeline must end at trafficRight (100% width)');
+  const xAxis = page.locator('#traffic-x-axis');
+  assert.equal(await xAxis.isVisible(), true, 'X-axis ticks must show for multi-sample timelines');
+  const xTicks = await xAxis.locator('span:not([hidden])').allTextContents();
+  assert.equal(xTicks.length, 5, 'desktop X-axis must render 5 ticks');
+  assert.match(xTicks[0], /^\d{2}:\d{2}:\d{2}$/, 'short partial timeline uses HH:MM:SS ticks');
+  assert.notEqual(xTicks[0], xTicks[4], 'X-axis ticks must span [domain.start, domain.end]');
   await plot.focus();
   await page.keyboard.press('Home');
   assert.equal(await page.locator('#traffic-rx-value').textContent(), '0 Mb/s');
@@ -1128,15 +1136,39 @@ async function exerciseOverviewTraffic() {
   await page.mouse.move(8, 8);
   assert.equal(await page.locator('#traffic-tooltip').isHidden(), true);
 
-  const pushSample = async () => {
+  const pushSample = async (rxVal = 7.25, txVal = 5) => {
    const fixture = state.trafficFixture;
-   fixture.sample_times_ms.push(fixture.sample_times_ms.at(-1) + 4000);
-   fixture.rx_history.push(7.25);
-   fixture.tx_history.push(5);
+   const next = fixture.sample_times_ms.at(-1) + 4000;
+   fixture.sample_times_ms.push(next);
+   fixture.rx_history.push(rxVal);
+   fixture.tx_history.push(txVal);
+   await page.clock.setFixedTime(new Date(next));
    await page.evaluate(() => refresh({ force: true }));
   };
-  await pushSample();
   const layer = page.locator('#traffic-layer');
+  // Partial timeline growth stretches across 100% width without horizontal WAAPI panning.
+  await pushSample();
+  assert.equal(await layer.evaluate(el => el.getAnimations().length), 0, 'partial growth morphs curves instead of sliding a rolling window');
+  await page.getByRole('tab', {name: 'Tunnels', exact: true}).click();
+  await page.getByRole('tab', {name: 'Overview', exact: true}).click();
+  const partialRx = await page.locator('#master-rx-line').getAttribute('d');
+  assert.match(partialRx, /^M12,/, 'grown partial timeline still starts at trafficLeft');
+  assert.match(partialRx, / 576,[0-9.]+\s*$/, 'grown partial timeline still ends at trafficRight');
+
+  // Full rolling 15m window uses compositor transform slide (~750ms ease-out).
+  const fullStart = start;
+  const fullTimes = [];
+  const fullRx = [];
+  const fullTx = [];
+  for (let offset = 0; offset <= 900000; offset += 4000) {
+   fullTimes.push(fullStart + offset);
+   fullRx.push(4 + (offset % 16000) / 4000);
+   fullTx.push(2 + (offset % 12000) / 4000);
+  }
+  state.trafficFixture = { sample_times_ms: fullTimes, rx_history: fullRx, tx_history: fullTx };
+  await page.clock.setFixedTime(new Date(fullTimes.at(-1)));
+  await page.evaluate(() => refresh({ force: true }));
+  await pushSample();
   const properties = await layer.evaluate(el => el.getAnimations().flatMap(animation =>
    animation.effect.getKeyframes().map(frame =>
     Object.keys(frame).filter(key => !['offset','computedOffset','easing','composite'].includes(key))
@@ -1157,10 +1189,10 @@ async function exerciseOverviewTraffic() {
    return {duration, offsets, width:el.clientWidth};
   });
   const [firstOffset, middleOffset, lastOffset] = motion.offsets;
-  assert.ok(motion.duration > 0 && motion.duration <= 4000 &&
+  assert.ok(motion.duration > 0 && motion.duration <= 750 &&
    firstOffset > middleOffset && middleOffset > 0 && Math.abs(lastOffset) < 0.1 &&
    firstOffset <= motion.width * (4000 / 900000) + 0.1,
-  `the wave must settle within one sampling step: ${JSON.stringify(motion)}`);
+  `the wave must settle smoothly within one sampling step: ${JSON.stringify(motion)}`);
   if (process.env.CTUNNEL_CHART_MEASURE) {
    const cdp = await context.newCDPSession(page);
    await cdp.send('Performance.enable');
@@ -1182,6 +1214,16 @@ async function exerciseOverviewTraffic() {
   await page.getByRole('tab', {name: 'Tunnels', exact: true}).click();
   assert.equal(await layer.evaluate(el => el.getAnimations().length), 0);
   await page.getByRole('tab', {name: 'Overview', exact: true}).click();
+  await pushSample();
+  await page.evaluate(() => {
+   Object.defineProperty(document, 'hidden', { configurable: true, get: () => true });
+   document.dispatchEvent(new Event('visibilitychange'));
+  });
+  assert.equal(await layer.evaluate(el => el.getAnimations().length), 0, 'hidden tab must immediately cancel traffic animations');
+  await page.evaluate(() => {
+   Object.defineProperty(document, 'hidden', { configurable: true, get: () => false });
+   document.dispatchEvent(new Event('visibilitychange'));
+  });
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await pushSample();
   assert.equal(await layer.evaluate(el => el.getAnimations().length), 0);
@@ -1193,6 +1235,13 @@ async function exerciseOverviewTraffic() {
    await login(phone);
    const frame = phone.locator('#traffic-frame');
    await frame.scrollIntoViewIfNeeded();
+   const mobileCheck = await phone.evaluate(() => {
+    const visibleTicks = [...document.querySelectorAll('#traffic-x-axis span')]
+     .filter(span => !span.hidden && getComputedStyle(span).display !== 'none').length;
+    return { visibleTicks, overflow: document.documentElement.scrollWidth > innerWidth + 1 };
+   });
+   assert.equal(mobileCheck.visibleTicks, 3, 'narrow mobile X-axis shows start/mid/end ticks');
+   assert.equal(mobileCheck.overflow, false, 'narrow mobile view has zero horizontal overflow');
    const box = await frame.boundingBox();
    await phone.touchscreen.tap(box.x + box.width * .96, box.y + box.height * .5);
    assert.equal(await phone.locator('#traffic-time').getAttribute('datetime'),
@@ -1220,6 +1269,14 @@ async function exerciseOverviewTraffic() {
   await page.evaluate(() => refresh({ force: true }));
   assert.equal(await page.locator('#traffic-unit').textContent(), 'kb/s');
   assert.deepEqual(await page.locator('#traffic-ticks span').allTextContents(), ['1,000', '750', '500', '250', '0']);
+  const singleRx = await page.locator('#master-rx-line').getAttribute('d');
+  assert.match(singleRx, /^M12,([0-9.]+) L576,\1$/, 'single sample renders a full-width flat baseline');
+  assert.equal(await xAxis.getAttribute('data-single'), 'true');
+  assert.equal(await xAxis.locator('span:not([hidden])').count(), 1, 'single sample shows one timestamp tick');
+  await plot.focus();
+  await page.keyboard.press('End');
+  await assertRingsOnCurves();
+  await plot.blur();
   for (const minutes of ['360', '720', '1440', '10080', '43200', '15']) {
    const url = '/api/overview' + (minutes === '15' ? '' : '?traffic=' + minutes);
    await Promise.all([page.waitForResponse(r => r.url().endsWith(url)), range.selectOption(minutes)]);
@@ -1231,6 +1288,7 @@ async function exerciseOverviewTraffic() {
   await page.evaluate(() => refresh({ force: true }));
   assert.equal(await windowLabel.textContent(), 'Awaiting samples');
   assert.equal(await plot.getAttribute('aria-disabled'), 'true');
+  assert.equal(await xAxis.isHidden(), true, 'X-axis hides when there are zero samples');
  } finally { await context.close(); }
 }
 

@@ -311,26 +311,47 @@ button.chip{cursor:pointer}
 .chart{width:100%;height:100%;display:block;stroke:none}
 .chart-line{fill:none;stroke-width:1.85;vector-effect:non-scaling-stroke;stroke-linejoin:round;stroke-linecap:round}
 .chart-line.rx{stroke:var(--download)}.chart-line.tx{stroke:var(--upload);stroke-dasharray:5 3}
+#overview-traffic{--rx-s1:.34;--rx-s2:.14;--rx-s3:.03;--tx-s1:.24;--tx-s2:.09;--tx-s3:.02}
+:root[data-theme=light] #overview-traffic{--rx-s1:.38;--rx-s2:.16;--rx-s3:.04;--tx-s1:.28;--tx-s2:.11;--tx-s3:.02}
+@media(prefers-color-scheme:light){:root[data-theme=auto] #overview-traffic{--rx-s1:.38;--rx-s2:.16;--rx-s3:.04;--tx-s1:.28;--tx-s2:.11;--tx-s3:.02}}
 #master-rx-gradient stop{stop-color:var(--download)}
+#master-rx-gradient .s1{stop-opacity:var(--rx-s1)}
+#master-rx-gradient .s2{stop-opacity:var(--rx-s2)}
+#master-rx-gradient .s3{stop-opacity:var(--rx-s3)}
 #master-tx-gradient stop{stop-color:var(--upload)}
+#master-tx-gradient .s1{stop-opacity:var(--tx-s1)}
+#master-tx-gradient .s2{stop-opacity:var(--tx-s2)}
+#master-tx-gradient .s3{stop-opacity:var(--tx-s3)}
 #master-chart .tx{stroke-width:1.7;stroke-dasharray:6 3}
-.traffic-plot{position:relative;min-width:0;display:grid;grid-template-columns:auto minmax(0,1fr);grid-template-rows:auto minmax(144px,16vw);gap:6px 8px;border-radius:var(--r);touch-action:pan-y pinch-zoom;direction:ltr}
+.traffic-plot{position:relative;min-width:0;display:grid;grid-template-columns:auto minmax(0,1fr);grid-template-rows:auto auto auto;gap:6px 8px;border-radius:var(--r);touch-action:pan-y pinch-zoom;direction:ltr}
 .traffic-axis-head{grid-column:1/-1;display:flex;align-items:center;justify-content:flex-start;color:var(--mu);font:500 11px/1.2 var(--mono);padding-inline-start:2px}
 .traffic-axis{position:relative;grid-column:1;grid-row:2;display:grid;min-width:4.5ch;padding:0 4px 0 0;color:var(--dim);font:11px/1 var(--mono)}
 #traffic-ticks{position:relative;display:flex;flex-direction:column;justify-content:space-between;height:100%;padding:2px 0;align-items:flex-end}
 #traffic-ticks span{white-space:nowrap}
 #traffic-frame{
   grid-column:2;grid-row:2;position:relative;contain:layout paint;min-width:0;height:clamp(144px,16vw,224px);overflow:hidden;isolation:isolate;
-  border-radius:6px;background-size:25% 100%;background-image:linear-gradient(to right,color-mix(in srgb,var(--ln) 65%,transparent) 1px,transparent 1px);
+  border-radius:6px;
 }
 #traffic-grid,#traffic-layer{position:absolute;inset:0;width:100%;height:100%}
-#traffic-grid{stroke:var(--ln);stroke-width:1;fill:none}
+#traffic-grid{stroke:color-mix(in srgb,var(--ln2) 65%,transparent);stroke-width:1;stroke-dasharray:4 4;fill:none}
 #traffic-grid path{vector-effect:non-scaling-stroke}
 #traffic-layer{will-change:transform;pointer-events:none}
 #traffic-markers{position:absolute;inset:0}
-.traffic-cursor{position:absolute;left:0;inset-block:6.6667%;border-left:1px dashed var(--dim);opacity:.75}
-.traffic-ring{position:absolute;left:0;width:9px;height:9px;transform:translate(-50%,-50%);border:1.5px solid var(--trace);border-radius:50%;background:var(--s1)}
-.traffic-ring.traffic-tx{width:11px;height:11px;background:transparent}
+.traffic-cursor{position:absolute;left:0;inset-block:6.6667%;border-left:1px dashed color-mix(in srgb,var(--mu) 62%,transparent)}
+.traffic-ring{position:absolute;left:0;width:10px;height:10px;transform:translate(-50%,-50%);border:2px solid var(--trace);border-radius:50%;background:var(--s1);box-shadow:0 0 0 1px color-mix(in srgb,var(--s1) 80%,transparent)}
+.traffic-ring.traffic-tx{width:10px;height:10px;background:var(--s1)}
+.traffic-x-axis{
+  grid-column:2;grid-row:3;display:flex;align-items:center;justify-content:space-between;gap:6px;
+  min-width:0;overflow:hidden;direction:ltr;padding:0 4% 0 2%;
+  color:var(--dim);font:10.5px/1 var(--mono);font-variant-numeric:tabular-nums;white-space:nowrap;
+}
+.traffic-x-axis[data-single="true"]{justify-content:flex-end}
+.traffic-x-axis span{white-space:nowrap;flex:0 0 auto}
+.traffic-x-axis .x-hm{font-style:normal}
+@media(max-width:480px){
+  .traffic-x-axis{font-size:10px;gap:4px}
+  .traffic-x-axis span:nth-child(2),.traffic-x-axis span:nth-child(4),.traffic-x-axis .x-hm{display:none}
+}
 .traffic-rx{--trace:var(--download)}
 .traffic-tx{--trace:var(--upload)}
 .traffic-tip{
@@ -1411,10 +1432,10 @@ dialog::backdrop{background:var(--scrim);backdrop-filter:blur(4px);-webkit-backd
               <svg id="master-chart" class="chart" viewBox="0 0 600 120" preserveAspectRatio="none" role="img" data-i18n-aria="traffic.chart_aria" aria-label="Tunnel download and upload history">
                 <defs>
                   <linearGradient id="master-rx-gradient" gradientUnits="userSpaceOnUse" x2="0" y1="8" y2="112">
-                    <stop stop-opacity=".24"/><stop offset=".58" stop-opacity=".08"/><stop offset="1" stop-opacity=".01"/>
+                    <stop class="s1"/><stop offset=".38" class="s2"/><stop offset=".76" class="s3"/><stop offset="1" stop-opacity="0"/>
                   </linearGradient>
                   <linearGradient id="master-tx-gradient" gradientUnits="userSpaceOnUse" x2="0" y1="8" y2="112">
-                    <stop stop-opacity=".16"/><stop offset=".68" stop-opacity=".04"/><stop offset="1" stop-opacity="0"/>
+                    <stop class="s1"/><stop offset=".42" class="s2"/><stop offset=".78" class="s3"/><stop offset="1" stop-opacity="0"/>
                   </linearGradient>
                 </defs>
                 <g id="traffic-waves">
@@ -1435,6 +1456,7 @@ dialog::backdrop{background:var(--scrim);backdrop-filter:blur(4px);-webkit-backd
               </div>
             </div>
           </div>
+          <div id="traffic-x-axis" class="traffic-x-axis" aria-hidden="true" hidden><span></span><span></span><span></span><span></span><span></span></div>
           <div id="traffic-tooltip" class="traffic-tip" aria-hidden="true" hidden>
             <time id="traffic-time" class="traffic-stamp"><bdi></bdi> <bdi dir="ltr"></bdi></time>
             <div class="traffic-reading traffic-rx"><span id="traffic-rx-label" dir="auto"></span><strong id="traffic-rx-value" dir="ltr"></strong></div>
@@ -2166,6 +2188,8 @@ let metricCount = new Intl.NumberFormat(labelLang);
 let metricDecimal = new Intl.NumberFormat(labelLang, { maximumFractionDigits: 2 });
 let trafficDate = new Intl.DateTimeFormat(labelLang, { year: "numeric", month: "short", day: "numeric" });
 let trafficClock = new Intl.DateTimeFormat(labelLang, { hour: "2-digit", minute: "2-digit", second: "2-digit", hourCycle: "h23" });
+let trafficAxisClock = new Intl.DateTimeFormat(labelLang, { hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
+let trafficAxisDate = new Intl.DateTimeFormat(labelLang, { month: "short", day: "numeric" });
 let syncClock = new Intl.DateTimeFormat(labelLang, { hour: "2-digit", minute: "2-digit", second: "2-digit" });
 let latestConsumedTotal = null;
 function refreshFormatters() {
@@ -2175,6 +2199,8 @@ function refreshFormatters() {
   metricDecimal = new Intl.NumberFormat(labelLang, { maximumFractionDigits: 2 });
   trafficDate = new Intl.DateTimeFormat(labelLang, { year: "numeric", month: "short", day: "numeric" });
   trafficClock = new Intl.DateTimeFormat(labelLang, { hour: "2-digit", minute: "2-digit", second: "2-digit", hourCycle: "h23" });
+  trafficAxisClock = new Intl.DateTimeFormat(labelLang, { hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
+  trafficAxisDate = new Intl.DateTimeFormat(labelLang, { month: "short", day: "numeric" });
   syncClock = new Intl.DateTimeFormat(labelLang, { hour: "2-digit", minute: "2-digit", second: "2-digit" });
 }
 function trafficLabel(direction) {
@@ -2231,6 +2257,7 @@ function applyLanguage(lang, persist = false) {
   if (typeof renderConsumedTraffic === "function") renderConsumedTraffic(latestConsumedTotal);
   if (typeof renderTrafficPills === "function") renderTrafficPills(telemetry?.aggregate, overviewTunnelsKnown ? allTunnels : null);
   if (typeof renderTrafficStatus === "function" && $("traffic-window")) renderTrafficStatus();
+  if (typeof renderTrafficXAxis === "function" && $("traffic-x-axis")) renderTrafficXAxis(trafficDomain(trafficSamples));
   if (typeof renderAlerts === "function" && loaded) { previousAlerts = null; renderAlerts(allTunnels); }
   if (typeof renderTunnels === "function" && loaded) {
     for (const c of cards.values()) c.card.remove();
@@ -2653,11 +2680,27 @@ const trafficObserver = new IntersectionObserver(([entry]) => {
 trafficObserver.observe(trafficFrame);
 trafficMotion.addEventListener("change", () => { if (trafficMotion.matches) stopTrafficMotion(); });
 
-function sampleTrafficX(time, end = trafficSamples.at(-1)?.time) {
-  return trafficRight - (end - time) / trafficWindowMs * (trafficRight - trafficLeft);
+function trafficDomain(samples = trafficSamples) {
+  if (!samples.length) return { start: 0, end: 0, span: 0, partial: false };
+  const first = samples[0].time, last = samples.at(-1).time;
+  if (samples.length === 1) return { start: first, end: last, span: 0, partial: true };
+  const actualSpan = last - first;
+  if (actualSpan < trafficWindowMs) return { start: first, end: last, span: actualSpan, partial: true };
+  return { start: last - trafficWindowMs, end: last, span: trafficWindowMs, partial: false };
 }
-function sampleTrafficY(value) {
-  return trafficBottom - (trafficBottom - trafficTop) * value / trafficScale;
+function sampleTrafficXAt(time, domain, count) {
+  if (!count || count === 1 || domain.span <= 0) return trafficRight;
+  const ratio = (time - domain.start) / domain.span;
+  return trafficLeft + Math.max(0, Math.min(1, ratio)) * (trafficRight - trafficLeft);
+}
+function sampleTrafficX(time, samples = trafficSamples) {
+  return sampleTrafficXAt(time, trafficDomain(samples), samples.length);
+}
+function sampleTrafficY(value, scale = trafficScale) {
+  return trafficBottom - (trafficBottom - trafficTop) * value / (scale || 1);
+}
+function clampTrafficY(y) {
+  return Math.max(trafficTop, Math.min(trafficBottom, y));
 }
 function readTrafficSamples(aggregate, interval) {
   const times = aggregate?.sample_times_ms, rx = aggregate?.rx_history, tx = aggregate?.tx_history;
@@ -2694,14 +2737,47 @@ function renderTrafficAxis(max) {
     label.textContent = trafficNumber.format((4 - index) * max / (4 * divisor));
   }
 }
+function renderTrafficXAxis(domain = trafficDomain(trafficSamples)) {
+  const axis = $("traffic-x-axis");
+  if (!axis) return;
+  const spans = [...axis.children];
+  if (!trafficSamples.length) {
+    axis.hidden = true;
+    delete axis.dataset.single;
+    return;
+  }
+  axis.hidden = false;
+  const setTick = (span, time) => {
+    if (domain.span < 900000) { setText(span, trafficClock.format(time)); return; }
+    if (domain.span <= 86400000) { setText(span, trafficAxisClock.format(time)); return; }
+    const date = el("bdi", "", trafficAxisDate.format(time));
+    const hm = el("i", "x-hm", " " + trafficAxisClock.format(time));
+    span.replaceChildren(date, hm);
+  };
+  if (trafficSamples.length === 1 || domain.span <= 0) {
+    axis.dataset.single = "true";
+    for (const [i, span] of spans.entries()) {
+      span.hidden = i !== spans.length - 1;
+      if (!span.hidden) setTick(span, domain.end);
+    }
+    return;
+  }
+  delete axis.dataset.single;
+  const endpointsOnly = domain.span < 4000;
+  for (const [i, span] of spans.entries()) {
+    const show = !endpointsOnly || i === 0 || i === spans.length - 1;
+    span.hidden = !show;
+    if (show) setTick(span, domain.start + domain.span * i / (spans.length - 1));
+  }
+}
 
 // Piecewise monotone cubic Hermite interpolation. Adjacent spans share a
 // tangent, including on irregular time intervals. Flatten only at extrema.
 function trafficSlope(points, i) {
   const a = points[i - 1], b = points[i], c = points[i + 1];
-  const left = a && (b.y - a.y) / (b.x - a.x);
-  const right = c && (c.y - b.y) / (c.x - b.x);
-  if (!a) return right || 0;
+  const left = a && b.x > a.x ? (b.y - a.y) / (b.x - a.x) : 0;
+  const right = c && c.x > b.x ? (c.y - b.y) / (c.x - b.x) : 0;
+  if (!a) return right;
   if (!c) return left;
   if (left * right <= 0) return 0;
   const h = b.x - a.x, k = c.x - b.x;
@@ -2712,8 +2788,25 @@ function trafficPoint(x, y) {
 }
 function trafficCurve(points, i) {
   const a = points[i - 1], b = points[i], step = (b.x - a.x) / 3;
-  return " C" + trafficPoint(a.x + step, a.y + step * trafficSlope(points, i - 1)) +
-    " " + trafficPoint(b.x - step, b.y - step * trafficSlope(points, i)) + " " + trafficPoint(b.x, b.y);
+  if (step <= 0) return " L" + trafficPoint(b.x, b.y);
+  const y1 = clampTrafficY(a.y + step * trafficSlope(points, i - 1));
+  const y2 = clampTrafficY(b.y - step * trafficSlope(points, i));
+  return " C" + trafficPoint(a.x + step, y1) +
+    " " + trafficPoint(b.x - step, y2) + " " + trafficPoint(b.x, b.y);
+}
+// Evaluate CSS cubic-bezier(0.22, 1, 0.36, 1) so SVG tip motion stays locked to WAAPI.
+function trafficEaseOut(t) {
+  if (t <= 0) return 0;
+  if (t >= 1) return 1;
+  let lo = 0, hi = 1, u = t;
+  for (let i = 0; i < 10; i++) {
+    u = (lo + hi) * 0.5;
+    const inv = 1 - u;
+    const x = 3 * inv * inv * u * 0.22 + 3 * inv * u * u * 0.36 + u * u * u;
+    if (x < t) lo = u; else hi = u;
+  }
+  const inv = 1 - u;
+  return 1 - inv * inv * inv;
 }
 
 // Split off the two spans whose tangents depend on the live sample. The
@@ -2722,6 +2815,29 @@ function trafficTrace(samples, direction, previous) {
   const id = "master-" + direction;
   const line = $(id + "-line"), area = $(id + "-area");
   const tipLine = $(id + "-tip"), tipArea = $(id + "-tip-area");
+  if (!samples.length) {
+    setAttr(line, "d", "");
+    setAttr(area, "d", "");
+    tipLine.removeAttribute("d");
+    tipArea.removeAttribute("d");
+    return null;
+  }
+  if (samples.length === 1) {
+    tipLine.removeAttribute("d");
+    tipArea.removeAttribute("d");
+    const value = samples[0][direction];
+    if (value === null) {
+      setAttr(line, "d", "");
+      setAttr(area, "d", "");
+      return null;
+    }
+    const y = clampTrafficY(sampleTrafficY(value));
+    const path = "M" + trafficPoint(trafficLeft, y) + " L" + trafficPoint(trafficRight, y);
+    setAttr(line, "d", path);
+    setAttr(area, "d", path + " V" + trafficBottom + " H" + trafficLeft + " Z");
+    return null;
+  }
+  const domain = trafficDomain(samples);
   let points = [], strokes = "", fills = "";
   function append(count) {
     if (!count) return;
@@ -2736,20 +2852,27 @@ function trafficTrace(samples, direction, previous) {
       append(points.length);
       points = [];
     }
-    if (value !== null) points.push({x: sampleTrafficX(sample.time), y: sampleTrafficY(value)});
+    if (value !== null) {
+      points.push({x: sampleTrafficXAt(sample.time, domain, samples.length), y: clampTrafficY(sampleTrafficY(value))});
+    }
   }
-  const live = points.length > 1 && previous?.[direction] != null;
+  const live = !domain.partial && points.length > 1 &&
+    previous?.[direction] != null && samples.at(-1)[direction] != null;
   const first = live ? Math.max(1, points.length - 2) : points.length;
   append(first);
   setAttr(line, "d", strokes);
   setAttr(area, "d", fills);
-  if (!live) return null;
+  if (!live) {
+    tipLine.removeAttribute("d");
+    tipArea.removeAttribute("d");
+    return null;
+  }
 
   const start = points[first - 1], tip = points.at(-1);
-  const fromX = Math.max(points.at(-2).x, sampleTrafficX(previous.time));
-  const fromY = sampleTrafficY(previous[direction]), targetY = tip.y;
-  return (progress, eased) => {
-    tip.x = fromX + (trafficRight - fromX) * progress;
+  const fromX = Math.max(points.at(-2).x, sampleTrafficXAt(previous.time, domain, samples.length));
+  const fromY = clampTrafficY(sampleTrafficY(previous[direction])), targetY = tip.y;
+  return eased => {
+    tip.x = fromX + (trafficRight - fromX) * eased;
     tip.y = fromY + (targetY - fromY) * eased;
     // A new bucket starts at the previous point. Never divide by a zero span.
     const coincident = tip.x <= points.at(-2).x;
@@ -2762,43 +2885,165 @@ function trafficTrace(samples, direction, previous) {
   };
 }
 
-function drawTraffic(samples, previous, previousScale) {
-  const end = samples.at(-1), advance = end?.time - previous?.time;
-  const rolling = advance > 0 && advance <= trafficCadenceMs * 1.5 && !end.gap &&
-    !syncFailed && !livePauseReason && trafficInView && activeView("overview") &&
-    trafficTip.hidden && !trafficMotion.matches && Math.abs(Date.now() - end.time) <= trafficCadenceMs * 3;
-  const traces = trafficDirections.map(([dir]) => trafficTrace(samples, dir, rolling ? previous : null)).filter(Boolean);
-  if (!traces.length) return;
-  // The compositor pans history while the live tip grows along the same clock.
-  const duration = Math.min(3800, advance * 0.95);
-  const shift = advance / trafficWindowMs * (trafficRight - trafficLeft) / 6;
-  const pan = trafficLayer.animate(
-    [{transform: "translateX(" + shift + "%)"}, {transform: "translateX(0)"}],
-    {duration, easing: "linear"}
-  );
-  const waves = $("traffic-waves");
-  function paint(t) {
-    const eased = t * t * (3 - 2 * t);
-    for (const trace of traces) trace(t, eased);
-    if (previousScale !== trafficScale) {
-      const scale = trafficScale / (previousScale + (trafficScale - previousScale) * eased);
-      waves.setAttribute("transform", "translate(0 " + trafficBottom * (1 - scale) + ") scale(1 " + scale + ")");
+function prepareTrafficMorph(prevSamples, prevDomain, prevScale, samples, domain, direction) {
+  const id = "master-" + direction;
+  const line = $(id + "-line"), area = $(id + "-area");
+  const tipLine = $(id + "-tip"), tipArea = $(id + "-tip-area");
+  tipLine.removeAttribute("d");
+  tipArea.removeAttribute("d");
+  const prevEnd = prevSamples.at(-1);
+  const prevValues = new Map();
+  for (const s of prevSamples) {
+    if (s[direction] !== null) prevValues.set(s.time, s[direction]);
+  }
+  const singlePrev = prevSamples.length === 1;
+  const segments = [];
+  let current = [];
+  for (const sample of samples) {
+    const value = sample[direction];
+    if (sample.gap || value === null) {
+      if (current.length) segments.push(current);
+      current = [];
+    }
+    if (value !== null) {
+      const toX = sampleTrafficXAt(sample.time, domain, samples.length);
+      const toY = clampTrafficY(sampleTrafficY(value, trafficScale));
+      let fromX = toX, fromY = toY;
+      if (singlePrev) {
+        const baseVal = prevValues.has(prevEnd.time) ? prevValues.get(prevEnd.time) : value;
+        fromY = clampTrafficY(sampleTrafficY(baseVal, prevScale));
+        fromX = sample.time === prevEnd.time ? trafficLeft : trafficRight;
+      } else if (prevValues.has(sample.time)) {
+        fromX = sampleTrafficXAt(sample.time, prevDomain, prevSamples.length);
+        fromY = clampTrafficY(sampleTrafficY(prevValues.get(sample.time), prevScale));
+      } else if (prevEnd && sample.time > prevEnd.time) {
+        const tipVal = prevValues.has(prevEnd.time) ? prevValues.get(prevEnd.time) : value;
+        fromX = trafficRight;
+        fromY = clampTrafficY(sampleTrafficY(tipVal, prevScale));
+      }
+      current.push({ fromX, fromY, toX, toY });
     }
   }
-  let frame, lastPaint = -Infinity;
-  trafficAnimation = () => {
-    cancelAnimationFrame(frame);
-    pan.cancel();
-    waves.removeAttribute("transform");
+  if (current.length) segments.push(current);
+  if (!segments.length) {
+    setAttr(line, "d", "");
+    setAttr(area, "d", "");
+    return null;
+  }
+  const pools = segments.map(seg => seg.map(() => ({ x: 0, y: 0 })));
+  return eased => {
+    let strokes = "", fills = "";
+    for (let s = 0; s < segments.length; s++) {
+      const seg = segments[s], draw = pools[s];
+      let n = 0;
+      for (let i = 0; i < seg.length; i++) {
+        const p = seg[i];
+        const x = p.fromX + (p.toX - p.fromX) * eased;
+        const y = clampTrafficY(p.fromY + (p.toY - p.fromY) * eased);
+        if (n > 0 && x <= draw[n - 1].x) {
+          draw[n - 1].y = y;
+          continue;
+        }
+        draw[n].x = x;
+        draw[n].y = y;
+        n++;
+      }
+      if (!n) continue;
+      let path = "M" + trafficPoint(draw[0].x, draw[0].y);
+      const pts = n === draw.length ? draw : draw.slice(0, n);
+      for (let i = 1; i < pts.length; i++) path += trafficCurve(pts, i);
+      strokes += path + (pts.length === 1 ? " l0,0 " : " ");
+      if (pts.length > 1) fills += path + " V" + trafficBottom + " H" + pts[0].x + " Z ";
+    }
+    setAttr(line, "d", strokes);
+    setAttr(area, "d", fills);
+  };
+}
+
+function drawTraffic(samples, previous, previousScale, prevSamples, prevDomain) {
+  const end = samples.at(-1), advance = end?.time - previous?.time;
+  const domain = trafficDomain(samples);
+  const canAnimate = samples.length >= 2 && prevSamples.length >= 1 &&
+    advance > 0 && advance <= trafficCadenceMs * 1.5 && !end.gap &&
+    !syncFailed && !livePauseReason && trafficInView && activeView("overview") &&
+    trafficTip.hidden && !trafficMotion.matches && !document.hidden &&
+    Math.abs(Date.now() - end.time) <= trafficCadenceMs * 3;
+  if (!canAnimate) {
+    for (const [dir] of trafficDirections) trafficTrace(samples, dir, null);
+    return;
+  }
+  const finish = () => {
     for (const [dir] of trafficDirections) {
       $("master-" + dir + "-tip").removeAttribute("d");
       $("master-" + dir + "-tip-area").removeAttribute("d");
       trafficTrace(samples, dir, null);
     }
   };
+  // Case B: growing partial timeline (or partial -> full transition) morphs smoothly across 100% width.
+  if (prevDomain.partial || domain.partial) {
+    const morphs = trafficDirections
+      .map(([dir]) => prepareTrafficMorph(prevSamples, prevDomain, previousScale, samples, domain, dir))
+      .filter(Boolean);
+    if (!morphs.length) { finish(); return; }
+    const duration = 650;
+    const started = performance.now();
+    let frame = 0, lastPaint = -Infinity;
+    trafficAnimation = () => {
+      cancelAnimationFrame(frame);
+      frame = 0;
+      finish();
+    };
+    function tick(now) {
+      const elapsed = now - started;
+      if (elapsed >= duration || document.hidden || !trafficInView || !activeView("overview") || trafficMotion.matches) {
+        stopTrafficMotion();
+        return;
+      }
+      if (elapsed - lastPaint >= 16) {
+        const t = Math.max(0, Math.min(1, elapsed / duration));
+        const eased = 1 - (1 - t) ** 3;
+        for (const morph of morphs) morph(eased);
+        lastPaint = elapsed;
+      }
+      frame = requestAnimationFrame(tick);
+    }
+    for (const morph of morphs) morph(0);
+    frame = requestAnimationFrame(tick);
+    return;
+  }
+  // Case A: full rolling window slides on the compositor while the live tip grows in lockstep.
+  const traces = trafficDirections.map(([dir]) => trafficTrace(samples, dir, previous)).filter(Boolean);
+  if (!traces.length) return;
+  const duration = Math.min(750, Math.max(250, advance * 0.95));
+  const shift = advance / trafficWindowMs * (trafficRight - trafficLeft) / 6;
+  const pan = trafficLayer.animate(
+    [{transform: "translateX(" + shift + "%)"}, {transform: "translateX(0)"}],
+    {duration, easing: "cubic-bezier(0.22, 1, 0.36, 1)"}
+  );
+  const waves = $("traffic-waves");
+  function paint(t) {
+    const eased = trafficEaseOut(t);
+    for (const trace of traces) trace(eased);
+    if (previousScale !== trafficScale) {
+      const scale = trafficScale / (previousScale + (trafficScale - previousScale) * eased);
+      waves.setAttribute("transform", "translate(0 " + trafficBottom * (1 - scale) + ") scale(1 " + scale + ")");
+    }
+  }
+  let frame = 0, lastPaint = -Infinity;
+  trafficAnimation = () => {
+    cancelAnimationFrame(frame);
+    frame = 0;
+    pan.cancel();
+    waves.removeAttribute("transform");
+    finish();
+  };
   function tick() {
     const elapsed = pan.currentTime || 0;
-    if (elapsed >= duration || pan.playState === "finished" || pan.playState === "idle") { stopTrafficMotion(); return; }
+    if (elapsed >= duration || pan.playState === "finished" || pan.playState === "idle" ||
+        document.hidden || !trafficInView || !activeView("overview") || trafficMotion.matches) {
+      stopTrafficMotion();
+      return;
+    }
     // Cap path writes on high-refresh displays. Panning remains compositor-driven.
     if (elapsed - lastPaint >= 16) {
       paint(elapsed / duration);
@@ -2834,7 +3079,7 @@ function inspectTraffic(index, visible, pointerX = null) {
     setText($("traffic-" + dir + "-label"), trafficLabel(label));
     setText($("traffic-" + dir + "-value"), sampleRate(value));
     marker.hidden = value === null;
-    if (value !== null) marker.style.top = (sampleTrafficY(value) / 120 * 100) + "%";
+    if (value !== null) marker.style.top = (clampTrafficY(sampleTrafficY(value)) / 120 * 100) + "%";
   }
   const markers = $("traffic-markers");
   // Avoid layout rounding on steep spans by moving the full-width overlay.
@@ -2869,11 +3114,15 @@ function pointAtTraffic(event) {
   const bounds = trafficFrame.getBoundingClientRect();
   if (!bounds.width) return;
   const x = (event.clientX - bounds.left) / bounds.width * 600;
-  const end = trafficSamples.at(-1).time;
-  const time = end - (trafficRight - x) / (trafficRight - trafficLeft) * trafficWindowMs;
-  let index = trafficSamples.findIndex(sample => sample.time >= time);
-  if (index < 0) index = trafficSamples.length - 1;
-  else if (index && time - trafficSamples[index - 1].time < trafficSamples[index].time - time) index--;
+  const domain = trafficDomain(trafficSamples);
+  let index = 0;
+  if (trafficSamples.length > 1 && domain.span > 0) {
+    const ratio = Math.max(0, Math.min(1, (x - trafficLeft) / (trafficRight - trafficLeft)));
+    const time = domain.start + ratio * domain.span;
+    index = trafficSamples.findIndex(sample => sample.time >= time);
+    if (index < 0) index = trafficSamples.length - 1;
+    else if (index && time - trafficSamples[index - 1].time < trafficSamples[index].time - time) index--;
+  }
   if (trafficTip.hidden || index !== trafficIndex) inspectTraffic(index, true, x);
   else {
     trafficPointerX = x;
@@ -2927,15 +3176,18 @@ function renderTrafficHistory(aggregate, interval, bucketSeconds) {
         const last = trafficSamples[i];
         return time === last.time && rx === last.rx && tx === last.tx && gap === last.gap;
       })) { renderTrafficStatus(); return; }
-  const previous = trafficSamples.at(-1);
-  const selected = trafficSamples[trafficIndex]?.time;
+  const prevSamples = trafficSamples;
+  const prevDomain = trafficDomain(prevSamples);
+  const previous = prevSamples.at(-1);
+  const selected = prevSamples[trafficIndex]?.time;
   const previousScale = trafficScale;
   const tipVisible = !trafficTip.hidden;
   stopTrafficMotion();
   trafficSamples = samples;
   trafficScale = trafficAxis(samples);
   renderTrafficAxis(trafficScale);
-  drawTraffic(samples, previous, previousScale);
+  renderTrafficXAxis(trafficDomain(samples));
+  drawTraffic(samples, previous, previousScale, prevSamples, prevDomain);
   trafficPlot.tabIndex = samples.length ? 0 : -1;
   setAttr(trafficPlot, "aria-disabled", String(!samples.length));
   setAttr(trafficPlot, "aria-valuemax", Math.max(0, samples.length - 1));
@@ -3891,8 +4143,10 @@ for (const type of ["pointerdown", "pointermove", "keydown", "wheel", "touchstar
   document.addEventListener(type, noteActivity, { capture: true, passive: true });
 }
 document.addEventListener("visibilitychange", () => {
-  if (document.hidden) setLivePause("hidden");
-  else if (livePauseReason === "hidden") {
+  if (document.hidden) {
+    stopTrafficMotion();
+    setLivePause("hidden");
+  } else if (livePauseReason === "hidden") {
     lastActivity = performance.now();
     setLivePause("");
   }
