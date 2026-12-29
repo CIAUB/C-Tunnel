@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"os/exec"
 	"regexp"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -42,6 +43,44 @@ func EffectiveHours(hours int) int {
 		return 24
 	default:
 		return (hours / 24) * 24
+	}
+}
+
+func validClock(hour, minute int) bool {
+	return hour >= 0 && hour <= 23 && minute >= 0 && minute <= 59
+}
+
+// HourlySpecAt returns a cron schedule string for the effective interval
+// anchored at hour:minute on the server clock. When hour and minute are both 0,
+// it emits the legacy midnight-aligned specs.
+func HourlySpecAt(hours, hour, minute int) string {
+	h := EffectiveHours(hours)
+	if h <= 0 || !validClock(hour, minute) {
+		return ""
+	}
+	if hour == 0 && minute == 0 {
+		return HourlySpec(h)
+	}
+	switch {
+	case h == 1:
+		return fmt.Sprintf("%d * * * *", minute)
+	case h < 24:
+		count := 24 / h
+		hrs := make([]int, count)
+		for k := 0; k < count; k++ {
+			hrs[k] = (hour + k*h) % 24
+		}
+		sort.Ints(hrs)
+		parts := make([]string, len(hrs))
+		for i, v := range hrs {
+			parts[i] = strconv.Itoa(v)
+		}
+		return fmt.Sprintf("%d %s * * *", minute, strings.Join(parts, ","))
+	case h == 24:
+		return fmt.Sprintf("%d %d * * *", minute, hour)
+	default:
+		days := h / 24
+		return fmt.Sprintf("%d %d */%d * *", minute, hour, days)
 	}
 }
 
@@ -132,59 +171,100 @@ func RemoveCron(marker string) error {
 	return SetCron(marker, "", "")
 }
 
-var intervalRe = regexp.MustCompile(`^0 \*/(\d+) \* \* \*`)
-
-// dailyIntervalRe matches the form HourlySpec writes for anything over a day.
-//
-// It was not matched by anything, so every interval above 24 hours read back as
-// "disabled". The job itself was installed and ran exactly as asked — cron had
-// it, the tunnels were refreshed — while the menu, the Telegram bot and the web
-// panel all agreed it was off. An operator who set Auto Refresh to 48 hours saw
-// it turned off the moment they looked again, set it once more, and ended up
-// with the same job written twice over.
-var dailyIntervalRe = regexp.MustCompile(`^0 0 \*/(\d+) \* \*`)
+var scheduleLineRe = regexp.MustCompile(`^(\d{1,2})\s+(\*|\d{1,2}(?:,\d{1,2})*|\*/\d+)\s+(\*|\*/\d+)\s+\*\s+\*(?:\s|$)`)
 
 // GetIntervalHours returns the configured interval (in hours) for a marker, or
 // 0 if it is not scheduled.
 func GetIntervalHours(marker string) int {
-	// A crontab that cannot be read is reported as "not scheduled", which is
-	// what it has always said and is the only answer a function returning one
-	// int can give. Nothing is written on this path, so the failure above
-	// cannot happen here.
+	h, _, _ := GetSchedule(marker)
+	return h
+}
+
+// GetSchedule returns the configured interval (hours) and anchor hour/minute
+// for a marker, or (0, 0, 0) if it is not scheduled.
+func GetSchedule(marker string) (hours, hour, minute int) {
 	current, _ := readCrontab()
 	for _, l := range current {
 		if !strings.Contains(l, "# "+marker) {
 			continue
 		}
-		return intervalFromLine(l)
+		return scheduleFromLine(l)
 	}
-	return 0
+	return 0, 0, 0
+}
+
+// scheduleFromLine reads interval hours and anchor hour/minute from one crontab
+// line, or (0, 0, 0) for a line that does not match HourlySpec or HourlySpecAt.
+func scheduleFromLine(l string) (hours, hour, minute int) {
+	m := scheduleLineRe.FindStringSubmatch(strings.TrimLeft(l, " \t"))
+	if m == nil {
+		return 0, 0, 0
+	}
+	minVal, err := strconv.Atoi(m[1])
+	if err != nil || minVal < 0 || minVal > 59 {
+		return 0, 0, 0
+	}
+	hrField, domField := m[2], m[3]
+	if domField == "*" {
+		if hrField == "*" {
+			return 1, 0, minVal
+		}
+		if strings.HasPrefix(hrField, "*/") {
+			n, err := strconv.Atoi(hrField[2:])
+			if err != nil || n <= 0 || n >= 24 {
+				return 0, 0, 0
+			}
+			return n, 0, minVal
+		}
+		if strings.Contains(hrField, ",") {
+			parts := strings.Split(hrField, ",")
+			if len(parts) < 2 || 24%len(parts) != 0 {
+				return 0, 0, 0
+			}
+			hrs := make([]int, len(parts))
+			for i, p := range parts {
+				h, err := strconv.Atoi(p)
+				if err != nil || h < 0 || h > 23 || (i > 0 && h <= hrs[i-1]) {
+					return 0, 0, 0
+				}
+				hrs[i] = h
+			}
+			step := 24 / len(hrs)
+			for i := 1; i < len(hrs); i++ {
+				if hrs[i]-hrs[i-1] != step {
+					return 0, 0, 0
+				}
+			}
+			return step, hrs[0], minVal
+		}
+		h, err := strconv.Atoi(hrField)
+		if err != nil || h < 0 || h > 23 {
+			return 0, 0, 0
+		}
+		return 24, h, minVal
+	}
+	if strings.HasPrefix(domField, "*/") {
+		if strings.Contains(hrField, ",") || strings.HasPrefix(hrField, "*/") || hrField == "*" {
+			return 0, 0, 0
+		}
+		h, err := strconv.Atoi(hrField)
+		if err != nil || h < 0 || h > 23 {
+			return 0, 0, 0
+		}
+		days, err := strconv.Atoi(domField[2:])
+		if err != nil || days <= 0 {
+			return 0, 0, 0
+		}
+		return days * 24, h, minVal
+	}
+	return 0, 0, 0
 }
 
 // intervalFromLine reads the interval out of one crontab line, or 0 for a line
-// that is not one of the forms HourlySpec writes.
-//
-// Split out of GetIntervalHours so that what is written and what is read back
-// can be checked against each other without a crontab. They disagreed for every
-// interval over a day, and nothing short of installing one would have shown it.
+// that is not one of the forms HourlySpec or HourlySpecAt writes.
 func intervalFromLine(l string) int {
-	switch {
-	case strings.HasPrefix(l, "0 * * * *"):
-		return 1
-	case strings.HasPrefix(l, "0 0 * * *"):
-		return 24
-	}
-	if m := intervalRe.FindStringSubmatch(l); m != nil {
-		n, _ := strconv.Atoi(m[1])
-		return n
-	}
-	// Tried after the hourly form, because "0 0 */2 * *" would otherwise have to
-	// be told apart from "0 */2 * * *" by position alone.
-	if m := dailyIntervalRe.FindStringSubmatch(l); m != nil {
-		n, _ := strconv.Atoi(m[1])
-		return n * 24
-	}
-	return 0
+	h, _, _ := scheduleFromLine(l)
+	return h
 }
 
 // SetAutoRefresh restarts every tunnel every hours hours; 0 turns it off.
@@ -192,32 +272,60 @@ func SetAutoRefresh(hours int) error {
 	return SetCron(AutoRefreshMarker, HourlySpec(hours), BinPath+" restart-all")
 }
 
+// SetAutoRefreshAt restarts every tunnel every hours hours anchored at
+// hour:minute on the server clock; 0 turns it off.
+func SetAutoRefreshAt(hours, hour, minute int) error {
+	if EffectiveHours(hours) <= 0 {
+		return RemoveCron(AutoRefreshMarker)
+	}
+	if !validClock(hour, minute) {
+		return fmt.Errorf("invalid restart time %02d:%02d", hour, minute)
+	}
+	return SetCron(AutoRefreshMarker, HourlySpecAt(hours, hour, minute), BinPath+" restart-all")
+}
+
 // AutoRefreshHours returns the current auto-refresh interval (0 = disabled).
 func AutoRefreshHours() int {
 	return GetIntervalHours(AutoRefreshMarker)
 }
 
+// AutoRefreshSchedule returns the current auto-refresh interval (0 = disabled)
+// and anchor hour/minute on the server clock.
+func AutoRefreshSchedule() (hours, hour, minute int) {
+	return GetSchedule(AutoRefreshMarker)
+}
+
 // NextRun is when the cron line HourlySpec(hours) next fires after now, in
 // now's location (cron uses the server's local time). Zero when off.
 func NextRun(hours int, now time.Time) time.Time {
+	return NextRunAt(hours, 0, 0, now)
+}
+
+// NextRunAt is when HourlySpecAt(hours, hour, minute) next fires after now, in
+// now's location (cron uses the server's local time). Zero when off.
+func NextRunAt(hours, hour, minute int, now time.Time) time.Time {
 	hours = EffectiveHours(hours)
-	if hours == 0 {
+	if hours == 0 || !validClock(hour, minute) {
 		return time.Time{}
 	}
-	// The next whole hour on the local clock.
-	t := time.Date(now.Year(), now.Month(), now.Day(), now.Hour(), 0, 0, 0, now.Location()).Add(time.Hour)
+	t := time.Date(now.Year(), now.Month(), now.Day(), now.Hour(), minute, 0, 0, now.Location())
+	if !t.After(now) {
+		t = t.Add(time.Hour)
+	}
 	for i := 0; i < 24*62; i++ {
 		switch {
+		case hours == 1:
+			return t
 		case hours < 24:
-			if t.Hour()%hours == 0 {
+			if ((t.Hour()-hour)%hours+hours)%hours == 0 {
 				return t
 			}
 		case hours == 24:
-			if t.Hour() == 0 {
+			if t.Hour() == hour {
 				return t
 			}
 		default:
-			if t.Hour() == 0 && (t.Day()-1)%(hours/24) == 0 {
+			if t.Hour() == hour && (t.Day()-1)%(hours/24) == 0 {
 				return t
 			}
 		}

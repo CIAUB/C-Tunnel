@@ -161,8 +161,13 @@ const server = createServer(async (req, res) => {
   if (['/api/sponsor', '/api/sponsor/image'].includes(requestURL.pathname)) { serveSponsor(req, res, requestURL, send); return; }
   if (route === '/api/hostips') { send(200, { public: '198.51.100.10', local: ['192.0.2.10'], local6: ['2001:db8::10'] }); return; }
   if (route === '/api/auto-refresh') {
-   if (req.method === 'POST') state.restartHours = body.hours;
-   send(200, { hours: state.restartHours || 0, now: new Date().toISOString(), next: new Date(Date.now() + 3600000).toISOString() }); return;
+   if (req.method === 'POST') {
+    state.restartHours = body.hours;
+    if (Number.isInteger(body.hour)) state.restartHour = body.hour;
+    if (Number.isInteger(body.minute)) state.restartMinute = body.minute;
+    if (!body.hours) { state.restartHour = 0; state.restartMinute = 0; }
+   }
+   send(200, { hours: state.restartHours || 0, hour: state.restartHour || 0, minute: state.restartMinute || 0, now: new Date().toISOString(), next: state.restartHours ? new Date(Date.now() + 3600000).toISOString() : null }); return;
   }
   if (route === '/api/telegram') {
    if (req.method === 'POST') state.telegram = body.remove ? {} : {
@@ -331,11 +336,7 @@ const { chromium } = require(process.env.PLAYWRIGHT_PATH || 'playwright');
 await mkdir('test-results', { recursive: true });
 const browser = await chromium.launch({ headless: true, executablePath: process.env.CHROMIUM_PATH || undefined, args: [`--proxy-server=http://127.0.0.1:${port}`] });
 async function ensureCardDetails(card) {
- const toggle = card.locator('.tun-details-toggle');
- if (await toggle.getAttribute('aria-expanded') !== 'true') {
-  await toggle.click();
-  await card.locator('.tun-details[data-open="true"]').waitFor({ state: 'visible' });
- }
+ await card.locator('.tun-col-meta').waitFor({ state: 'visible' });
 }
 async function openCardMenuItem(card, name) {
  const more = card.locator('.tun-more-btn');
@@ -346,7 +347,7 @@ async function openCardMenuItem(card, name) {
  await card.getByRole('menuitem', { name, exact: true }).click();
 }
 async function openTunnelEditor(page) {
- await openCardMenuItem(page.locator('#tunnels article.tun').first(), 'Edit');
+ await page.locator('#tunnels article.tun').first().getByRole('button', { name: 'Edit', exact: true }).click();
  // The hash changes before its handler fills and opens the reused dialog.
  await page.locator('#dlg-new[open] #f-name:disabled').waitFor({ state: 'attached' });
 }
@@ -486,10 +487,8 @@ async function exerciseTunnelTelemetry() {
   assert.doesNotMatch(await overviewView.innerText(), /awaiting peer/i);
   await page.locator('#nav-tunnels').click();
   const card = page.getByRole('article', { name: first.name, exact: true });
-  assert.equal(await card.locator('.tun-details-toggle').getAttribute('aria-expanded'), 'false');
-  assert.equal(await card.locator('.tun-details').isVisible(), false);
   await ensureCardDetails(card);
-  assert.deepEqual(await card.locator('.tunnel-health dd').allTextContents(), ['10 ms', '0 ms', '0s']);
+  assert.deepEqual(await card.locator('.tun-tiles .tun-tile-v').allTextContents(), ['10 ms', '0 ms', '0%', '0s']);
   assert.deepEqual(await card.locator('.rates b').allTextContents(), ['0', '22']);
   assert.equal(await card.locator('figcaption').textContent(), 'Peak 25.6 Mb/s');
   assert.equal(await card.locator('.kv .k').first().textContent(), 'Peer · IPv6');
@@ -498,10 +497,10 @@ async function exerciseTunnelTelemetry() {
   assert.equal(await page.getByRole('article', { name: waiting.name, exact: true }).locator('.state').textContent(), 'Awaiting peer');
   const secondCard = page.getByRole('article', { name: second.name, exact: true });
   await ensureCardDetails(secondCard);
-  assert.deepEqual(await secondCard.locator('.tunnel-health dd').allTextContents(), ['30 ms', '2 ms', '1h 1m 1s']);
+  assert.deepEqual(await secondCard.locator('.tun-tiles .tun-tile-v').allTextContents(), ['30 ms', '2 ms', '0%', '1h 1m']);
   const thirdCard = page.getByRole('article', { name: third.name, exact: true });
   await ensureCardDetails(thirdCard);
-  assert.deepEqual(await thirdCard.locator('.tunnel-health dd').allTextContents(), ['—', '—', '—']);
+  assert.deepEqual(await thirdCard.locator('.tun-tiles .tun-tile-v').allTextContents(), ['—', '—', '—', '—']);
 
   const sort = page.locator('#t-sort');
   const names = () => page.locator('#tunnels article.tun').evaluateAll(cards => cards.map(c => c.getAttribute('aria-label')));
@@ -525,7 +524,7 @@ async function exerciseTunnelTelemetry() {
   await page.locator('#nav-tunnels').click();
   await ensureCardDetails(card);
   assert.deepEqual(await card.locator('.rates b').allTextContents(), ['—', '—']);
-  assert.deepEqual(await card.locator('.tunnel-health dd').allTextContents(), ['10 ms', '—', '0s']);
+  assert.deepEqual(await card.locator('.tun-tiles .tun-tile-v').allTextContents(), ['10 ms', '—', '66.7%', '0s']);
  } finally { await page.close(); }
 }
 
@@ -832,7 +831,7 @@ async function exerciseTunnelControls(locale, viewport) {
   const comparison = first.locator('svg.tunnel-traffic-chart');
   assert.equal(await comparison.isVisible(), true);
   assert.ok(await comparison.getAttribute('aria-label'));
-  const curves = await comparison.locator('path').evaluateAll(paths => paths.map(p => p.getAttribute('d')));
+  const curves = await comparison.locator('path.chart-line').evaluateAll(paths => paths.map(p => p.getAttribute('d')));
   assert.equal(curves.length, 2);
   for (const curve of curves) assert.match(curve, /^M.+C/);
   assert.notEqual(curves[0], curves[1]);
@@ -848,7 +847,6 @@ async function exerciseTunnelControls(locale, viewport) {
   await search.fill('no-such-endpoint');
   assert.equal(await cards.count(), 0);
   await search.fill('');
-  assert.equal(await first.locator('.tun-details-toggle').getAttribute('aria-expanded'), 'false');
   assert.equal(await first.locator('.tun-more-btn').getAttribute('aria-expanded'), 'false');
   await first.locator('.tun-more-btn').focus();
   await page.keyboard.press('ArrowDown');
@@ -860,7 +858,7 @@ async function exerciseTunnelControls(locale, viewport) {
   const single = first.getByRole('button', {name: (fa ? 'کپی قانون پورت ' : 'Copy port rule ') + '8443=443', exact:true});
   const copied = fa ? 'کپی شد ✓' : 'Copied ✓';
   await copyAndRead(page, single, '8443=443', copied);
-  await copyAndRead(page, first.locator('button.copy-value').filter({hasText:'203.0.113.8'}), '203.0.113.8', copied);
+  await copyAndRead(page, first.locator('.kv button.copy-value').filter({hasText:'203.0.113.8'}), '203.0.113.8', copied);
   const more = first.locator('.port-more');
   await more.focus();
   await page.keyboard.press('Space');
@@ -1132,6 +1130,7 @@ async function exerciseOverviewTraffic() {
   }
   assert.equal(await page.locator('#traffic-time').getAttribute('datetime'), new Date(start + 24000).toISOString());
   assert.equal(await page.locator('#traffic-cursor').isVisible(), true);
+  await page.waitForTimeout(140);
   await assertRingsOnCurves();
   await page.mouse.move(8, 8);
   assert.equal(await page.locator('#traffic-tooltip').isHidden(), true);
@@ -1524,7 +1523,7 @@ try {
  assert.deepEqual(state.lastUpdate.remote_alternates, ['198.51.100.22', '198.51.100.23']);
  await page.locator('#dlg-link .dfoot [data-close]').click();
  // Live log: routed per tunnel, lines coloured by level, filterable.
- await openCardMenuItem(page.locator('#tunnels article.tun').first(), 'Logs');
+ await page.locator('#tunnels article.tun').first().getByRole('button', { name: 'Logs', exact: true }).click();
  await page.locator('#log-list li.err').waitFor();
  assert.equal(await page.evaluate(() => location.hash), '#/t/t1/logs');
  await page.locator('#log-filter').fill('tunnel t1 up');
@@ -1872,7 +1871,7 @@ try {
  await ui.keyboard.press('ArrowRight');
  await ui.locator('#tunnels .state').filter({ hasText: 'Awaiting peer' }).waitFor();
  await ensureCardDetails(ui.locator('#tunnels article.tun').first());
- assert.equal(await ui.locator('#tunnels .traffic-totals bdi').first().textContent(), '2 MiB', 'opening Tunnels must use the latest poll');
+ assert.match(await ui.locator('#tunnels .tun-totals').first().textContent(), /↓ 2 MiB/, 'opening Tunnels must use the latest poll');
  await ui.keyboard.press('Home');
  await ui.locator('#view-overview').waitFor();
  await ui.locator('#theme-btn').click();
@@ -1958,12 +1957,12 @@ try {
  await ui.locator('#nav-tunnels').click();
  const card = ui.locator('#tunnels .tun').first();
  await ensureCardDetails(card);
- assert.equal(await card.locator('.fwd-pills button.port-pill:not(.port-more)').count(), 3);
+ assert.equal(await card.locator('.tun-ports button.port-pill:not(.port-more)').count(), 3);
  const more = card.getByRole('button', {name:'Show 1 more forwarded port', exact:true});
  assert.equal(await more.textContent(), '+1');
  assert.equal(await more.getAttribute('aria-controls'), 'dlg-ports');
- assert.match(await card.locator('.rates [data-traffic="download"]').textContent(), /↓ Download/);
- assert.match(await card.locator('.traffic-totals [data-traffic="upload"]').textContent(), /↑ Upload/);
+ assert.match(await card.locator('.rates .rate-pill.dn').textContent(), /↓/);
+ assert.match(await card.locator('.tun-totals').textContent(), /↑/);
  await more.focus();
  await ui.keyboard.press('Enter');
  await ui.locator('#dlg-ports').waitFor();
@@ -1974,7 +1973,7 @@ try {
  await ui.locator('#ports-copy-all').click();
  await ui.keyboard.press('Escape');
  await card.locator('.port-more:focus').waitFor();
- await ui.getByRole('button', { name: '+ Add Quota' }).click();
+ await card.locator('.tun-qm-btn').click();
  await ui.locator('#qa-gb').fill('0');
  await ui.locator('#qa-form [type=submit]').click();
  await ui.locator('#qa-error').waitFor();
@@ -1995,6 +1994,90 @@ try {
  await ui.locator('#btn-logout').click();
  await ui.getByRole('button', {name:'Log in', exact:true}).waitFor();
  await ui.close();
+ async function exerciseAutoRestartClockAndUpgrades() {
+  reset();
+  state.tunnels.push(makeTunnel({ name: 'alpha', method: 'atlas', family: 'Reverse-L4', reverse: true, role: 'iran', profile: 'hyper', lanes: 4, stream_tls: true, sni: 'cdn.example.com', ports: ['443', '8443', '2053', '2083'], quota_gb: 100, quota: { active: true, quota_gb: 100, used_bytes: 25e9, percent: 25, stopped: false } }));
+  for (const locale of ['en-US', 'fa-IR']) {
+   for (const width of [360, 1440]) {
+    const context = await browser.newContext({ viewport: { width, height: 900 }, locale, colorScheme: width === 360 ? 'light' : 'dark' });
+    const page = watchPage(await context.newPage());
+    try {
+     await page.goto(`http://panel.test:${port}${state.path}/`);
+     await page.locator('#login-code').fill(fixtureCode);
+     await page.locator('#login-form [type=submit]').click();
+     await page.locator('#app:not([hidden]):not([aria-busy])').waitFor();
+     await page.evaluate(mode => applyTheme(mode), width === 360 ? 'light' : 'dark');
+     // 1. Check Total Traffic fluid wave triggers on fresh sample & settles to 0 active animations when idle
+     await page.locator('#traffic-frame').scrollIntoViewIfNeeded();
+     await page.evaluate(() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))));
+     state.trafficFixture = { rx_mbps: 142.5, tx_mbps: 38.2 };
+     const waveCount = await page.evaluate(async () => {
+      await refresh({ force: true });
+      return document.getElementById('traffic-wave-band')?.getAnimations().length ?? 0;
+     });
+     assert.equal(waveCount, 1, `${locale} ${width}px fresh tick must trigger exactly 1 fluid wave sweep`);
+     assert.ok(await page.locator('#overview-traffic').evaluate(el => el.scrollWidth <= el.clientWidth), `${locale} ${width}px overview-traffic overflow`);
+     await page.waitForTimeout(950);
+     const idleAnims = await page.evaluate(() => document.getElementById('traffic-wave-band')?.getAnimations().length ?? 0);
+     assert.equal(idleAnims, 0, 'traffic wave must settle to 0 active animations when idle');
+     state.trafficFixture = null;
+
+     // 2. Check Tunnel Card 0px overflow & Line/Bars toggle persistence
+     await page.locator('#nav-tunnels').click();
+     const card = page.locator('#tunnels article.tun').first();
+     await card.waitFor();
+     assert.ok(await card.evaluate(el => el.scrollWidth <= el.clientWidth), `${locale} ${width}px tunnel card overflow`);
+     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth), `${locale} ${width}px page overflow on tunnels`);
+     if (width === 1440) {
+      const barsBtn = card.locator('.tun-vw button').nth(1);
+      await barsBtn.click();
+      assert.equal(await barsBtn.getAttribute('aria-pressed'), 'true');
+      assert.equal(await card.locator('.tun-bars').isHidden(), false);
+      await page.evaluate(() => refresh({ force: true }));
+      assert.equal(await barsBtn.getAttribute('aria-pressed'), 'true', 'Line/Bars choice must persist across refreshes');
+     }
+
+     // 3. Check Interactive Auto-Restart 24h Clock (3, 6, 9 o'clock — identical physical coords in EN LTR & FA RTL!)
+     if (width === 1440) {
+      state.restartHours = 0; state.restartHour = 0; state.restartMinute = 0;
+      await page.locator('#nav-manage').click();
+      const dial = page.locator('#ar-dial');
+      await page.locator('#ar-status:not([aria-busy])').waitFor();
+      await dial.scrollIntoViewIfNeeded();
+      await dial.waitFor();
+      for (const [fx, fy, wantTime, wantDeg] of [[0.34, 0, '06:00', 90], [0, 0.34, '12:00', 180], [-0.34, 0, '18:00', 270]]) {
+       await dial.scrollIntoViewIfNeeded();
+       const box = await dial.boundingBox();
+       await page.mouse.click(box.x + box.width / 2 + box.width * fx, box.y + box.height / 2 + box.height * fy);
+       await page.waitForFunction(expected => document.getElementById('ar-clock-time')?.getAttribute('data-time') === expected, wantTime, { timeout: 5000 });
+       const gotDeg = Number(await page.locator('#ar-hand').getAttribute('data-angle'));
+       assert.equal(gotDeg, wantDeg, `${locale} dial angle for ${wantTime}`);
+      }
+      assert.equal(state.restartHours, 24);
+      assert.equal(state.restartHour, 18);
+      assert.equal(state.restartMinute, 0);
+      // Verify drag interaction updates immediately and persists on pointerup
+      const box = await dial.boundingBox();
+      const cx = box.x + box.width / 2, cy = box.y + box.height / 2, r = box.width * 0.34;
+      await page.mouse.move(cx - r, cy);
+      await page.mouse.down();
+      await page.mouse.move(cx + r, cy, { steps: 6 });
+      assert.equal(await page.locator('#ar-clock-time').getAttribute('data-time'), '06:00', `${locale} drag preview must update immediately`);
+      const savedReq = page.waitForResponse(res => res.url().includes('/api/auto-refresh') && res.request().method() === 'POST');
+      await page.mouse.up();
+      await savedReq;
+      await page.waitForFunction(() => document.getElementById('ar-hand')?.getAttribute('data-angle') === '90', undefined, { timeout: 5000 });
+      assert.equal(state.restartHour, 6);
+      await page.reload();
+      await page.locator('#ar-status:not([aria-busy])').waitFor();
+      assert.equal(await page.locator('#ar-clock-time').getAttribute('data-time'), '06:00', `${locale} clock time must persist after reload`);
+      assert.equal(Number(await page.locator('#ar-hand').getAttribute('data-angle')), 90);
+     }
+    } finally { await context.close(); }
+   }
+  }
+ }
+ await exerciseAutoRestartClockAndUpgrades();
  for (const locale of ['en-US', 'fa-IR']) {
   for (const viewport of [{width:1440,height:900}, {width:390,height:844}]) {
    await exerciseTunnelControls(locale, viewport);

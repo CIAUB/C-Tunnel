@@ -450,22 +450,56 @@ func (s *Server) handleIndex(w http.ResponseWriter, r *http.Request) {
 	s.serveIndex(w, r)
 }
 
+func etagMatches(header, etag string) bool {
+	if header == "" {
+		return false
+	}
+	for _, part := range strings.Split(header, ",") {
+		tag := strings.TrimSpace(part)
+		if tag == "*" || tag == etag || tag == "W/"+etag {
+			return true
+		}
+	}
+	return false
+}
+
+func acceptsGzip(header string) bool {
+	for _, part := range strings.Split(header, ",") {
+		fields := strings.Split(part, ";")
+		if !strings.EqualFold(strings.TrimSpace(fields[0]), "gzip") {
+			continue
+		}
+		q := 1.0
+		for _, param := range fields[1:] {
+			k, v, ok := strings.Cut(strings.TrimSpace(param), "=")
+			if ok && strings.EqualFold(strings.TrimSpace(k), "q") {
+				if parsed, err := strconv.ParseFloat(strings.TrimSpace(v), 64); err == nil {
+					q = parsed
+				}
+			}
+		}
+		return q > 0
+	}
+	return false
+}
+
 func (s *Server) serveIndex(w http.ResponseWriter, r *http.Request) {
 	p := servedPanel()
 	h := w.Header()
 	h.Set("Content-Type", "text/html; charset=utf-8")
 	h.Set("ETag", p.etag)
 	h.Set("Vary", "Accept-Encoding")
-	if r.Header.Get("If-None-Match") == p.etag {
+	if etagMatches(r.Header.Get("If-None-Match"), p.etag) {
 		w.WriteHeader(http.StatusNotModified)
 		return
 	}
-	if strings.Contains(r.Header.Get("Accept-Encoding"), "gzip") && len(p.gz) > 0 {
+	body := p.raw
+	if acceptsGzip(r.Header.Get("Accept-Encoding")) && len(p.gz) > 0 {
 		h.Set("Content-Encoding", "gzip")
-		_, _ = w.Write(p.gz)
-		return
+		body = p.gz
 	}
-	_, _ = w.Write(p.raw)
+	h.Set("Content-Length", strconv.Itoa(len(body)))
+	_, _ = w.Write(body)
 }
 
 func clientIP(r *http.Request) string {
@@ -637,6 +671,29 @@ func state(s tunnel.Status) string {
 	}
 }
 
+type methodView struct {
+	catalog.MethodSpec
+	SupportsIPv6Endpoint              bool
+	DirectAvailable, ReverseAvailable bool
+	PinnedTLSRequired                 bool
+	StandaloneTestAvailable           bool
+}
+
+var cachedMethodViews = sync.OnceValue(func() []methodView {
+	methods := make([]methodView, 0, len(catalog.Methods))
+	for _, method := range catalog.Methods {
+		methods = append(methods, methodView{
+			MethodSpec:              method,
+			SupportsIPv6Endpoint:    method.SupportsIPv6Endpoint(),
+			DirectAvailable:         method.Available(false),
+			ReverseAvailable:        method.Available(true),
+			PinnedTLSRequired:       method.RequiresPinnedTLS(),
+			StandaloneTestAvailable: !method.Legacy && !method.IPv6Underlay,
+		})
+	}
+	return methods
+})
+
 func (s *Server) handleOverview(w http.ResponseWriter, r *http.Request) {
 	st, err := s.store()
 	if err != nil {
@@ -683,29 +740,11 @@ func (s *Server) handleOverview(w http.ResponseWriter, r *http.Request) {
 	telemetry := s.currentTelemetry(views, now)
 	minutes, _ := strconv.Atoi(r.URL.Query().Get("traffic"))
 	s.trafficWindow(&telemetry, minutes, now)
-	type methodView struct {
-		catalog.MethodSpec
-		SupportsIPv6Endpoint              bool
-		DirectAvailable, ReverseAvailable bool
-		PinnedTLSRequired                 bool
-		StandaloneTestAvailable           bool
-	}
-	methods := make([]methodView, 0, len(catalog.Methods))
-	for _, method := range catalog.Methods {
-		methods = append(methods, methodView{
-			MethodSpec:              method,
-			SupportsIPv6Endpoint:    method.SupportsIPv6Endpoint(),
-			DirectAvailable:         method.Available(false),
-			ReverseAvailable:        method.Available(true),
-			PinnedTLSRequired:       method.RequiresPinnedTLS(),
-			StandaloneTestAvailable: !method.Legacy && !method.IPv6Underlay,
-		})
-	}
 	writeJSON(w, http.StatusOK, map[string]any{
 		"version":    version.Version,
 		"system":     s.sampler.Sample(),
 		"csrf_token": s.csrfToken,
-		"methods":    methods,
+		"methods":    cachedMethodViews(),
 		"tunnels":    views,
 		"total_traffic": map[string]any{
 			"recorded_bytes": recordedBytes,

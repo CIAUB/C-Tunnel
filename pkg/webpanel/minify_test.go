@@ -92,6 +92,26 @@ func TestIndexSupportsGzipAndETagRevalidation(t *testing.T) {
 	if res2.StatusCode != http.StatusNotModified {
 		t.Fatalf("If-None-Match status = %d, want 304", res2.StatusCode)
 	}
+	req3, _ := http.NewRequest(http.MethodGet, c.base+"/", nil)
+	req3.Header.Set("Accept-Encoding", "gzip;q=0, identity")
+	res3, err := hc.Do(req3)
+	if err != nil {
+		t.Fatal(err)
+	}
+	res3.Body.Close()
+	if res3.Header.Get("Content-Encoding") == "gzip" {
+		t.Fatal("gzip;q=0 must not return gzip Content-Encoding")
+	}
+	req4, _ := http.NewRequest(http.MethodGet, c.base+"/", nil)
+	req4.Header.Set("If-None-Match", `"other", W/`+etag)
+	res4, err := hc.Do(req4)
+	if err != nil {
+		t.Fatal(err)
+	}
+	res4.Body.Close()
+	if res4.StatusCode != http.StatusNotModified {
+		t.Fatalf("multi/weak If-None-Match status = %d, want 304", res4.StatusCode)
+	}
 }
 
 func BenchmarkCachedPanel(b *testing.B) {

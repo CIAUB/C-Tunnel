@@ -284,7 +284,7 @@ func isJSIdent(c byte) bool {
 
 var (
 	cssCommentRe = regexp.MustCompile(`(?s)/\*.*?\*/`)
-	cssHSpacesRe = regexp.MustCompile(`[ \t]+`)
+	cssSpacesRe  = regexp.MustCompile(`[ \t\n]+`)
 	cssPunctRe   = regexp.MustCompile(`[ \t]*([{};])[ \t]*`)
 	htmlNoteRe   = regexp.MustCompile(`(?s)<!--.*?-->`)
 	blankLinesRe = regexp.MustCompile(`\n[ \t]*\n+`)
@@ -294,7 +294,7 @@ func minifyCSS(src []byte) []byte {
 	s := bytes.ReplaceAll(src, []byte("\r\n"), []byte("\n"))
 	s = bytes.ReplaceAll(s, []byte("\r"), []byte("\n"))
 	s = cssCommentRe.ReplaceAll(s, nil)
-	s = cssHSpacesRe.ReplaceAll(s, []byte(" "))
+	s = cssSpacesRe.ReplaceAll(s, []byte(" "))
 	s = cssPunctRe.ReplaceAll(s, []byte("$1"))
 	s = blankLinesRe.ReplaceAll(s, []byte("\n"))
 	return bytes.TrimSpace(s)

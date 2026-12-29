@@ -90,3 +90,83 @@ func TestNextRunFollowsTheCronLine(t *testing.T) {
 		}
 	}
 }
+
+func TestHourlySpecAtAndRoundTrip(t *testing.T) {
+	cases := []struct {
+		hours, hour, minute int
+		wantSpec            string
+		wantH, wantHr       int
+	}{
+		{1, 0, 0, "0 * * * *", 1, 0},
+		{6, 0, 0, "0 */6 * * *", 6, 0},
+		{24, 0, 0, "0 0 * * *", 24, 0},
+		{48, 0, 0, "0 0 */2 * *", 48, 0},
+		{1, 6, 15, "15 * * * *", 1, 0},
+		{6, 2, 30, "30 2,8,14,20 * * *", 6, 2},
+		{6, 14, 45, "45 2,8,14,20 * * *", 6, 2},
+		{12, 18, 0, "0 6,18 * * *", 12, 6},
+		{24, 6, 0, "0 6 * * *", 24, 6},
+		{24, 18, 45, "45 18 * * *", 24, 18},
+		{48, 12, 30, "30 12 */2 * *", 48, 12},
+		{50, 12, 30, "30 12 */2 * *", 48, 12},
+		{0, 6, 30, "", 0, 0},
+		{24, 24, 0, "", 0, 0},
+		{24, 6, 60, "", 0, 0},
+	}
+	for _, tc := range cases {
+		spec := HourlySpecAt(tc.hours, tc.hour, tc.minute)
+		if spec != tc.wantSpec {
+			t.Errorf("HourlySpecAt(%d, %d, %d) = %q, want %q", tc.hours, tc.hour, tc.minute, spec, tc.wantSpec)
+			continue
+		}
+		if spec == "" {
+			continue
+		}
+		gotH, gotHr, gotMin := scheduleFromLine(spec + " /usr/local/bin/ctunnel restart-all # ctunnel-auto-refresh")
+		if gotH != tc.wantH || gotHr != tc.wantHr || gotMin != tc.minute {
+			t.Errorf("round-trip %q = (%d, %d, %d), want (%d, %d, %d)", spec, gotH, gotHr, gotMin, tc.wantH, tc.wantHr, tc.minute)
+		}
+	}
+}
+
+func TestInvalidAnchoredLinesReadAsDisabled(t *testing.T) {
+	for _, line := range []string{
+		"30 4 * * 1 cmd # marker",
+		"60 0 * * * cmd # marker",
+		"0 25 * * * cmd # marker",
+		"0 1,5 * * * cmd # marker",
+		"0 8,2 * * * cmd # marker",
+		"0 0 */0 * * cmd # marker",
+		"@reboot cmd # marker",
+		"",
+	} {
+		if h, hr, min := scheduleFromLine(line); h != 0 || hr != 0 || min != 0 {
+			t.Errorf("%q read back as (%d, %d, %d), want (0, 0, 0)", line, h, hr, min)
+		}
+	}
+}
+
+func TestNextRunAtFollowsAnchor(t *testing.T) {
+	loc := time.FixedZone("IRST", 3*3600+1800)
+	at := func(d, h, m int) time.Time { return time.Date(2026, 11, d, h, m, 0, 0, loc) }
+	for _, tc := range []struct {
+		hours, hour, minute int
+		now, want           time.Time
+	}{
+		{0, 6, 30, at(3, 10, 5), time.Time{}},
+		{1, 0, 30, at(3, 10, 5), at(3, 10, 30)},
+		{1, 0, 30, at(3, 10, 30), at(3, 11, 30)},
+		{6, 2, 15, at(3, 7, 0), at(3, 8, 15)},
+		{6, 2, 15, at(3, 21, 0), at(4, 2, 15)},
+		{24, 6, 0, at(3, 5, 59), at(3, 6, 0)},
+		{24, 6, 0, at(3, 6, 0), at(4, 6, 0)},
+		{24, 18, 45, at(3, 10, 5), at(3, 18, 45)},
+		{48, 12, 30, at(3, 12, 0), at(3, 12, 30)},
+		{48, 12, 30, at(3, 12, 30), at(5, 12, 30)},
+		{24, 25, 0, at(3, 10, 5), time.Time{}},
+	} {
+		if got := NextRunAt(tc.hours, tc.hour, tc.minute, tc.now); !got.Equal(tc.want) {
+			t.Errorf("NextRunAt(%d, %d, %d, %v) = %v, want %v", tc.hours, tc.hour, tc.minute, tc.now, got, tc.want)
+		}
+	}
+}

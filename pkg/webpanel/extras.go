@@ -2,6 +2,7 @@ package webpanel
 
 import (
 	"net/http"
+	"reflect"
 	"time"
 
 	"ctunnel/pkg/localproxy"
@@ -11,44 +12,85 @@ import (
 // What the Auto Refresh and Built-in Proxy cards change on the machine.
 // ctunnel-local and the tests replace them.
 var (
-	AutoRefreshHours = schedule.AutoRefreshHours
-	SetAutoRefresh   = schedule.SetAutoRefresh
-	ProxyLoad        = localproxy.Load
-	ProxyEnable      = localproxy.EnableService
-	ProxyDisable     = localproxy.DisableService
-	ProxyRunning     = localproxy.Running
+	AutoRefreshHours    = schedule.AutoRefreshHours
+	SetAutoRefresh      = schedule.SetAutoRefresh
+	AutoRefreshSchedule func() (int, int, int)
+	SetAutoRefreshAt    func(hours, hour, minute int) error
+	ProxyLoad           = localproxy.Load
+	ProxyEnable         = localproxy.EnableService
+	ProxyDisable        = localproxy.DisableService
+	ProxyRunning        = localproxy.Running
 )
 
 const maxAutoRefreshHours = 30 * 24
 
 type autoRefreshView struct {
-	Hours int        `json:"hours"`
-	Next  *time.Time `json:"next"`
-	Now   time.Time  `json:"now"`
+	Hours  int        `json:"hours"`
+	Hour   int        `json:"hour"`
+	Minute int        `json:"minute"`
+	Next   *time.Time `json:"next"`
+	Now    time.Time  `json:"now"`
+}
+
+func currentAutoRefresh() (hours, hour, minute int) {
+	if AutoRefreshSchedule != nil {
+		return AutoRefreshSchedule()
+	}
+	if reflect.ValueOf(AutoRefreshHours).Pointer() == reflect.ValueOf(schedule.AutoRefreshHours).Pointer() {
+		return schedule.AutoRefreshSchedule()
+	}
+	return AutoRefreshHours(), 0, 0
+}
+
+func applyAutoRefresh(hours, hour, minute int) error {
+	if SetAutoRefreshAt != nil {
+		return SetAutoRefreshAt(hours, hour, minute)
+	}
+	if reflect.ValueOf(SetAutoRefresh).Pointer() == reflect.ValueOf(schedule.SetAutoRefresh).Pointer() {
+		return schedule.SetAutoRefreshAt(hours, hour, minute)
+	}
+	return SetAutoRefresh(hours)
 }
 
 func autoRefreshState() autoRefreshView {
 	now := time.Now()
-	v := autoRefreshView{Hours: AutoRefreshHours(), Now: now}
-	if next := schedule.NextRun(v.Hours, now); !next.IsZero() {
+	hours, hour, minute := currentAutoRefresh()
+	v := autoRefreshView{Hours: hours, Hour: hour, Minute: minute, Now: now}
+	if next := schedule.NextRunAt(v.Hours, v.Hour, v.Minute, now); !next.IsZero() {
 		v.Next = &next
 	}
 	return v
 }
 
-// handleAutoRefresh reads or sets how often every tunnel is restarted (0 = off).
+// handleAutoRefresh reads or sets how often every tunnel is restarted (0 = off)
+// and the anchor hour/minute on the server clock.
 // It is the same cron line as Manage → Auto Refresh in the terminal menu.
 func (s *Server) handleAutoRefresh(w http.ResponseWriter, r *http.Request) {
 	if r.Method == http.MethodPost {
 		var in struct {
-			Hours int `json:"hours"`
+			Hours  int  `json:"hours"`
+			Hour   *int `json:"hour"`
+			Minute *int `json:"minute"`
 		}
 		if err := decodeJSON(r, &in); err != nil || in.Hours < 0 || in.Hours > maxAutoRefreshHours {
 			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "hours must be 0 (off) to 720"})
 			return
 		}
 		s.mu.Lock()
-		err := SetAutoRefresh(schedule.EffectiveHours(in.Hours))
+		_, curHour, curMinute := currentAutoRefresh()
+		hour, minute := curHour, curMinute
+		if in.Hour != nil {
+			hour = *in.Hour
+		}
+		if in.Minute != nil {
+			minute = *in.Minute
+		}
+		if hour < 0 || hour > 23 || minute < 0 || minute > 59 {
+			s.mu.Unlock()
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "hour must be 0-23 and minute must be 0-59"})
+			return
+		}
+		err := applyAutoRefresh(schedule.EffectiveHours(in.Hours), hour, minute)
 		s.mu.Unlock()
 		if err != nil {
 			writeError(w, http.StatusInternalServerError, err)

@@ -9,11 +9,21 @@ import (
 
 func fakeExtras(t *testing.T) (*int, *localproxy.Config) {
 	t.Helper()
-	hours := 0
+	hours, hour, minute := 0, 0, 0
 	cfg := localproxy.Config{Type: localproxy.SOCKS5, BindScope: localproxy.BindLoopback}
-	saved := []any{AutoRefreshHours, SetAutoRefresh, ProxyLoad, ProxyEnable, ProxyDisable, ProxyRunning}
+	saved := []any{AutoRefreshHours, SetAutoRefresh, AutoRefreshSchedule, SetAutoRefreshAt, ProxyLoad, ProxyEnable, ProxyDisable, ProxyRunning}
 	AutoRefreshHours = func() int { return hours }
 	SetAutoRefresh = func(h int) error { hours = h; return nil }
+	AutoRefreshSchedule = func() (int, int, int) { return hours, hour, minute }
+	SetAutoRefreshAt = func(h, hr, min int) error {
+		hours = h
+		if h == 0 {
+			hour, minute = 0, 0
+		} else {
+			hour, minute = hr, min
+		}
+		return nil
+	}
 	ProxyLoad = func() localproxy.Config { return cfg }
 	ProxyEnable = func(c localproxy.Config) error { c.Enabled = true; cfg = c; return nil }
 	ProxyDisable = func() error { cfg.Enabled = false; return nil }
@@ -21,10 +31,12 @@ func fakeExtras(t *testing.T) (*int, *localproxy.Config) {
 	t.Cleanup(func() {
 		AutoRefreshHours = saved[0].(func() int)
 		SetAutoRefresh = saved[1].(func(int) error)
-		ProxyLoad = saved[2].(func() localproxy.Config)
-		ProxyEnable = saved[3].(func(localproxy.Config) error)
-		ProxyDisable = saved[4].(func() error)
-		ProxyRunning = saved[5].(func() bool)
+		AutoRefreshSchedule = saved[2].(func() (int, int, int))
+		SetAutoRefreshAt = saved[3].(func(int, int, int) error)
+		ProxyLoad = saved[4].(func() localproxy.Config)
+		ProxyEnable = saved[5].(func(localproxy.Config) error)
+		ProxyDisable = saved[6].(func() error)
+		ProxyRunning = saved[7].(func() bool)
 	})
 	return &hours, &cfg
 }
@@ -33,15 +45,50 @@ func TestAutoRefreshSetsTheScheduleAndCountsDown(t *testing.T) {
 	c, st, _ := setup(t)
 	hours, _ := fakeExtras(t)
 	c.login(st.PanelCode)
-	if _, out := c.do("GET", "/api/auto-refresh", nil); out["hours"] != float64(0) || out["next"] != nil {
+	if _, out := c.do("GET", "/api/auto-refresh", nil); out["hours"] != float64(0) || out["hour"] != float64(0) || out["minute"] != float64(0) || out["next"] != nil {
 		t.Fatalf("off: %v", out)
 	}
 	res, out := c.do("POST", "/api/auto-refresh", map[string]any{"hours": 50})
 	if res.StatusCode != http.StatusOK || *hours != 48 || out["hours"] != float64(48) || out["next"] == nil {
 		t.Fatalf("set 50 (cron rounds to whole days): %d %v hours=%d", res.StatusCode, out, *hours)
 	}
-	if res, _ := c.do("POST", "/api/auto-refresh", map[string]any{"hours": -1}); res.StatusCode != http.StatusBadRequest {
-		t.Fatalf("negative hours: %d", res.StatusCode)
+	// Setting an anchor hour and minute persists and is preserved when only hours changes.
+	res, out = c.do("POST", "/api/auto-refresh", map[string]any{"hours": 24, "hour": 18, "minute": 45})
+	if res.StatusCode != http.StatusOK || out["hours"] != float64(24) || out["hour"] != float64(18) || out["minute"] != float64(45) || out["next"] == nil {
+		t.Fatalf("set 24h at 18:45: %d %v", res.StatusCode, out)
+	}
+	res, out = c.do("POST", "/api/auto-refresh", map[string]any{"hours": 6})
+	if res.StatusCode != http.StatusOK || out["hours"] != float64(6) || out["hour"] != float64(18) || out["minute"] != float64(45) {
+		t.Fatalf("changing hours should keep anchor time: %d %v", res.StatusCode, out)
+	}
+	for _, bad := range []map[string]any{
+		{"hours": -1},
+		{"hours": 721},
+		{"hours": 24, "hour": -1, "minute": 0},
+		{"hours": 24, "hour": 24, "minute": 0},
+		{"hours": 24, "hour": 6, "minute": -1},
+		{"hours": 24, "hour": 6, "minute": 60},
+	} {
+		if res, _ := c.do("POST", "/api/auto-refresh", bad); res.StatusCode != http.StatusBadRequest {
+			t.Fatalf("bad auto-refresh %v: got %d, want 400", bad, res.StatusCode)
+		}
+	}
+}
+
+func TestAutoRefreshLegacyOverrideDoesNotCallSchedule(t *testing.T) {
+	c, st, _ := setup(t)
+	savedH, savedS, savedHS, savedSS := AutoRefreshHours, SetAutoRefresh, AutoRefreshSchedule, SetAutoRefreshAt
+	hours := 0
+	AutoRefreshSchedule, SetAutoRefreshAt = nil, nil
+	AutoRefreshHours = func() int { return hours }
+	SetAutoRefresh = func(h int) error { hours = h; return nil }
+	t.Cleanup(func() {
+		AutoRefreshHours, SetAutoRefresh, AutoRefreshSchedule, SetAutoRefreshAt = savedH, savedS, savedHS, savedSS
+	})
+	c.login(st.PanelCode)
+	res, out := c.do("POST", "/api/auto-refresh", map[string]any{"hours": 12, "hour": 6, "minute": 30})
+	if res.StatusCode != http.StatusOK || hours != 12 || out["hours"] != float64(12) || out["hour"] != float64(0) || out["minute"] != float64(0) {
+		t.Fatalf("legacy override: %d %v hours=%d", res.StatusCode, out, hours)
 	}
 }
 

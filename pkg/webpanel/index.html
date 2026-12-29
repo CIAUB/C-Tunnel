@@ -262,9 +262,12 @@ button.chip{cursor:pointer}
 
 /* Total Traffic card & responsive mobile fix */
 .hero,.tun,.net-meter{--download:var(--focus);--upload:var(--wr)}
-#overview-traffic{padding:clamp(14px,2vw,22px);display:grid;grid-template-columns:minmax(0,1fr);gap:16px;min-width:0;contain:layout}
+#overview-traffic{position:relative;padding:clamp(14px,2vw,22px);display:grid;grid-template-columns:minmax(0,1fr);gap:16px;min-width:0;contain:layout;overflow:hidden}
 .traffic-heading{font-size:13px;font-weight:500;color:var(--mu)}
-.traffic-top-row{display:grid;grid-template-columns:minmax(0,1fr);gap:14px;align-items:end;min-width:0}
+.traffic-top-row{position:relative;display:grid;grid-template-columns:minmax(0,1fr);gap:14px;align-items:end;min-width:0;overflow:hidden;border-radius:10px}
+.traffic-top-row>:not(.traffic-wave-fx){position:relative;z-index:1}
+.traffic-wave-fx{position:absolute;inset:0;overflow:hidden;pointer-events:none;border-radius:inherit;z-index:0}
+.traffic-wave-band{position:absolute;inset:0;width:100%;height:100%;opacity:0;transform:translate3d(-105%,0,0);will-change:transform,opacity;pointer-events:none;display:block}
 .traffic-header{display:grid;gap:6px;text-align:start;min-width:0}
 .traffic-consumption{display:grid;gap:4px;color:var(--mu);font-size:12.5px;min-width:0}
 .traffic-consumption strong{color:var(--tx);font-size:clamp(28px,3.2vw,40px);font-weight:500;line-height:1.05;font-variant-numeric:tabular-nums;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}
@@ -336,10 +339,13 @@ button.chip{cursor:pointer}
 #traffic-grid{stroke:color-mix(in srgb,var(--ln2) 65%,transparent);stroke-width:1;stroke-dasharray:4 4;fill:none}
 #traffic-grid path{vector-effect:non-scaling-stroke}
 #traffic-layer{will-change:transform;pointer-events:none}
-#traffic-markers{position:absolute;inset:0}
-.traffic-cursor{position:absolute;left:0;inset-block:6.6667%;border-left:1px dashed color-mix(in srgb,var(--mu) 62%,transparent)}
-.traffic-ring{position:absolute;left:0;width:10px;height:10px;transform:translate(-50%,-50%);border:2px solid var(--trace);border-radius:50%;background:var(--s1);box-shadow:0 0 0 1px color-mix(in srgb,var(--s1) 80%,transparent)}
-.traffic-ring.traffic-tx{width:10px;height:10px;background:var(--s1)}
+#traffic-markers{position:absolute;inset:0;pointer-events:none;will-change:transform}
+#traffic-markers:not([data-snap=true]){transition:transform 85ms cubic-bezier(0.22,1,0.36,1)}
+#traffic-markers:not([data-snap=true]) .traffic-ring{transition:top 85ms cubic-bezier(0.22,1,0.36,1)}
+.traffic-cursor{position:absolute;left:0;inset-block:4%;width:1px;border:0;background:linear-gradient(to bottom,transparent,color-mix(in srgb,var(--tx) 48%,transparent) 18%,color-mix(in srgb,var(--tx) 48%,transparent) 82%,transparent)}
+.traffic-ring{position:absolute;left:0;width:12px;height:12px;transform:translate(-50%,-50%);border:2px solid var(--s1);border-radius:50%;background:var(--trace);box-shadow:0 0 0 1px color-mix(in srgb,var(--trace) 50%,transparent),0 2px 6px color-mix(in srgb,var(--trace) 28%,transparent)}
+.traffic-ring::before{content:"";position:absolute;left:50%;top:50%;width:22px;height:22px;border-radius:50%;background:color-mix(in srgb,var(--trace) 24%,transparent);transform:translate(-50%,-50%)}
+.traffic-ring.traffic-tx{width:12px;height:12px;background:var(--trace)}
 .traffic-x-axis{
   grid-column:2;grid-row:3;display:flex;align-items:center;justify-content:space-between;gap:6px;
   min-width:0;overflow:hidden;direction:ltr;padding:0 4% 0 2%;
@@ -416,17 +422,18 @@ button.ov-message{cursor:pointer}
 #t-segments button[aria-pressed=true]{background:var(--s1);color:var(--tx);border-color:var(--ln2)}
 #t-extra-filter,#t-sort{width:auto;max-width:100%;min-height:38px;border-radius:var(--r);background-color:var(--s2);font-size:12px}
 #t-search{max-width:280px;min-height:38px;margin-inline-start:auto;border-radius:var(--r)}
-.tunnels{display:grid;grid-template-columns:minmax(0,1fr);gap:12px;align-items:start}
-@media(min-width:1024px){.tunnels{grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}}
+.tunnels{display:grid;grid-template-columns:minmax(0,1fr);gap:14px;align-items:start}
 .empty{grid-column:1/-1;padding:56px 24px;text-align:center;color:var(--mu);border:1px dashed var(--ln2);border-radius:var(--r-lg);background:var(--s1)}
 .empty b{display:block;color:var(--tx);font-size:15px;margin-bottom:6px}
 
+/* 3-column desktop / 1-column stacked mobile tunnel card */
 .tun{
-  --mc:var(--mu);
-  container:tun/inline-size;position:relative;display:flex;flex-direction:column;min-width:0;
+  --mc:var(--tx2);
+  position:relative;display:grid;
+  grid-template-columns:minmax(0,1fr) minmax(0,1.15fr) minmax(0,1.22fr);
+  gap:18px;padding:18px 20px 14px;min-width:0;
   border:1px solid var(--ln);border-radius:var(--r-card);box-shadow:var(--surface-shadow);
-  background:var(--s1);
-  transition:border-color 160ms ease;
+  background:var(--s1);transition:border-color 160ms ease;
 }
 @media(hover:hover) and (pointer:fine){.tun:hover{border-color:var(--ln2)}}
 .tun[data-menu-open=true]{z-index:30;content-visibility:visible}
@@ -435,78 +442,151 @@ button.ov-message{cursor:pointer}
 .tun.st-up{--mc:var(--ok)}
 .tun.st-warn{--mc:var(--wr)}
 .tun.st-bad,.tun.st-quota{--mc:var(--er)}
-.tun.st-off:not(.st-quota){--mc:var(--dim)}
+.tun.st-off:not(.st-quota){--mc:var(--tx2)}
 
-.tun-top{display:flex;align-items:center;justify-content:space-between;gap:8px 12px;padding:14px 16px 0;min-width:0}
-.tun-head-main{display:flex;align-items:center;flex-wrap:wrap;min-width:0;gap:4px 8px}
+.tun-col-id,.tun-col-live,.tun-col-meta{display:flex;flex-direction:column;min-width:0;gap:10px}
+.tun-col-live,.tun-col-meta{border-inline-start:1px solid var(--ln);padding-inline-start:20px}
+
+/* Column 1: Identity, capability chips & endpoints */
+.tun-id-head{display:flex;align-items:center;gap:10px;min-width:0}
+.tun-role{
+  width:32px;height:32px;flex:none;border-radius:8px;
+  display:grid;place-items:center;font:700 11px/1 var(--mono);letter-spacing:.03em;
+  border:1px solid color-mix(in srgb,var(--mc) 32%,var(--ln2));
+  background:color-mix(in srgb,var(--mc) 11%,var(--s2));color:var(--mc);
+}
+.tun.st-off:not(.st-quota) .tun-role{border-color:var(--ln2);background:var(--s2);color:var(--mu)}
+.tun-id-title{min-width:0;flex:1 1 auto;display:grid;gap:1px}
+.tun .name{font-size:15px;font-weight:600;line-height:1.25;letter-spacing:-.015em;color:var(--tx);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tun-sub{font-size:11.5px;line-height:1.35;color:var(--mu);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tun-status{display:inline-flex;align-items:center;gap:6px;flex:none;max-width:44%}
 .tun-dot{width:7px;height:7px;border-radius:50%;flex:none;background:var(--mc)}
-.tun .name{font-size:15px;font-weight:600;line-height:1.3;letter-spacing:-.015em;overflow-wrap:anywhere;color:var(--tx)}
-.tun-meta-pill{
-  display:inline-flex;align-items:center;gap:5px;padding:1px 7px;border-radius:6px;
-  border:1px solid var(--ln);background:var(--s2);color:var(--mu);
-  font-size:11.5px;font-weight:500;line-height:1.45;white-space:nowrap;max-width:100%;
-}
-.tun-protocol{color:var(--tx2);font-family:var(--mono);font-size:11px;font-weight:500}
-.tun-sep{color:var(--dim)}
-.tun .state{
-  flex:none;font-size:12px;font-weight:500;color:var(--mc);text-align:end;line-height:1.35;
-  white-space:nowrap;overflow-wrap:anywhere;
-}
+.tun .state{font-size:11.5px;font-weight:600;color:var(--mc);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;line-height:1.3}
 .tun.st-off:not(.st-quota) .state{color:var(--mu)}
 
-.tun-metrics{
-  display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr) minmax(56px,auto) minmax(96px,136px);
-  align-items:start;gap:10px 16px;padding:12px 16px 14px;min-width:0;
+.tun-chips{display:flex;flex-wrap:wrap;gap:5px;align-items:center;min-width:0}
+.tun-chip{
+  display:inline-flex;align-items:center;gap:4px;min-height:22px;padding:1px 7px;
+  border-radius:6px;border:1px solid var(--ln);background:var(--s2);color:var(--tx2);
+  font-size:11px;font-weight:500;line-height:1.35;white-space:nowrap;max-width:100%;overflow:hidden;text-overflow:ellipsis;
 }
-.tun-metric{display:grid;gap:2px;min-width:0;align-content:start}
-.tun-metric-lbl{display:inline-flex;align-items:center;gap:5px;font-size:11px;font-weight:500;color:var(--dim);line-height:1.2;white-space:nowrap}
-.tun-metric-lbl.dn::before,.tun-metric-lbl.upr::before{content:"";width:8px;height:0;border-top:2px solid var(--download);flex:none}
-.tun-metric-lbl.upr::before{border-color:var(--upload);border-top-style:dashed}
-.rates{display:contents}
-.rate-value{display:inline-flex;align-items:baseline;gap:3px;min-width:0;max-width:100%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-variant-numeric:tabular-nums}
-.rates b{font-size:15px;font-weight:600;line-height:1.25;color:var(--tx)}
-.rates .dn b{color:var(--download)}
-.rates .upr b{color:var(--upload)}
-.rates small{font-size:11px;color:var(--mu);font-weight:400}
-.tun-metric-sub{font:400 11px/1.25 var(--mono);color:var(--dim);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-variant-numeric:tabular-nums}
-.tun-ping-val{font:600 14px/1.25 var(--mono);color:var(--tx);white-space:nowrap;font-variant-numeric:tabular-nums;margin-top:1px}
-.tun-spark-col{display:grid;gap:2px;min-width:0;align-self:center;align-items:center;justify-items:stretch}
-.tunnel-traffic{display:contents}
-.tunnel-traffic-chart{display:block;width:100%;height:30px;overflow:visible;direction:ltr}
-.tunnel-traffic-chart .chart-line{stroke-width:1.55;opacity:.82}
-.tunnel-traffic-peak{font:400 10.5px/1.2 var(--mono);color:var(--dim);white-space:nowrap;text-align:end;font-variant-numeric:tabular-nums;unicode-bidi:plaintext}
+.tun-chip.tun-protocol{font-family:var(--mono);font-weight:600;color:var(--tx)}
+.tun-chip.tun-chip-prof{font-family:var(--mono);font-size:10.5px;letter-spacing:.03em;color:var(--focus);border-color:color-mix(in srgb,var(--focus) 28%,var(--ln))}
+.tun-chip.warn{color:var(--wr);border-color:color-mix(in srgb,var(--wr) 34%,var(--ln))}
+.tun-chip.bad{color:var(--er);border-color:color-mix(in srgb,var(--er) 34%,var(--ln))}
+.tun-ports{display:flex;flex-wrap:wrap;gap:4px;align-items:center;min-width:0;max-width:100%}
+.tun .port-pill{font-size:11px;border-radius:6px;border-color:var(--ln);min-height:22px;padding:1px 7px;max-width:100%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tun .port-pill.port-more{min-width:26px;min-height:22px;padding:1px 7px}
 
-/* Compact footer bar: 1 primary toggle + Details + More */
-.tun .band{
-  display:flex;align-items:center;gap:8px;padding:7px 12px;
-  border-top:1px solid var(--ln);border-radius:0 0 calc(var(--r-card) - 1px) calc(var(--r-card) - 1px);
-  background:color-mix(in srgb,var(--s2) 38%,transparent);
+.tun-ends{margin-top:auto;display:flex;flex-direction:column;gap:0;min-width:0}
+.tun-end{
+  display:flex;align-items:center;justify-content:space-between;gap:8px;min-width:0;
+  padding:6px 10px;border-radius:8px;border:1px solid var(--ln);background:var(--s2);
 }
-.tun .tun-end-acts{display:flex;align-items:center;gap:4px;margin-inline-start:auto}
-.tun .band .btn{min-height:32px;padding:0 10px;font-size:12px;font-weight:500;gap:5px;border-radius:7px}
-.tun .band .btn:focus-visible{outline-offset:-2px}
-.tun .band .btn svg{width:14px;height:14px}
-.tun .band .tun-toggle{background:var(--s1);border-color:var(--ln2);color:var(--tx2)}
-@media(hover:hover) and (pointer:fine){.tun .band .tun-toggle:not(:disabled):hover{background:var(--s3);border-color:var(--ln3);color:var(--tx)}}
-.tun .band .tun-details-toggle{background:transparent;border-color:transparent;color:var(--mu)}
-@media(hover:hover) and (pointer:fine){.tun .band .tun-details-toggle:not(:disabled):hover{background:var(--s3);color:var(--tx)}}
-.tun .band .tun-details-toggle[aria-expanded=true]{color:var(--tx);background:var(--s3)}
-.tun .band .tun-details-toggle svg{transition:transform 200ms var(--ease-out)}
-.tun .band .tun-details-toggle[aria-expanded=true] svg{transform:rotate(180deg)}
-.tun .band .tun-more-btn{width:32px;padding:0;background:transparent;border-color:transparent;color:var(--mu)}
-@media(hover:hover) and (pointer:fine){.tun .band .tun-more-btn:not(:disabled):hover{background:var(--s3);color:var(--tx)}}
-.tun .band .tun-more-btn[aria-expanded=true]{background:var(--s3);color:var(--tx)}
+.tun-end-lbl{font-size:10.5px;font-weight:600;color:var(--dim);white-space:nowrap;flex:none}
+.tun-end-val{min-width:0;font:500 11.5px/1.3 var(--mono);color:var(--tx2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-variant-numeric:tabular-nums}
+.tun-end-val .copy-value{max-width:100%;overflow:hidden;text-overflow:ellipsis;min-height:18px;font-size:11.5px}
+.tun-wire{width:0;height:10px;margin-inline-start:20px;border-inline-start:1.5px dashed var(--ln3);flex:none}
+.tun.st-up .tun-wire{border-inline-start-style:solid;border-color:var(--ok)}
+.tun.st-warn .tun-wire{border-color:var(--wr)}
+.tun.st-bad .tun-wire,.tun.st-quota .tun-wire{border-color:var(--er)}
+
+/* Column 2: Metric tiles, live rate + view switch, inline SVG chart */
+.tun-tiles{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;min-width:0}
+.tun-tile{display:grid;gap:2px;padding:7px 9px;border-radius:8px;border:1px solid var(--ln);background:var(--s2);min-width:0}
+.tun-tile-k{font-size:10.5px;font-weight:500;color:var(--dim);line-height:1.2;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tun-tile-v{font:600 12.5px/1.25 var(--mono);color:var(--tx);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-variant-numeric:tabular-nums}
+
+.tun-rate{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;min-width:0}
+.rates{display:flex;align-items:center;gap:12px;flex-wrap:wrap;min-width:0}
+.rate-pill{display:inline-flex;align-items:baseline;gap:4px;min-width:0;white-space:nowrap;font-variant-numeric:tabular-nums}
+.rate-dot{width:6px;height:6px;border-radius:50%;flex:none;align-self:center;background:var(--mc)}
+.rate-pill.upr .rate-dot{background:var(--dim)}
+.rates b{font:600 13px/1.2 var(--mono);color:var(--tx)}
+.rates .dn b{color:var(--mc)}
+.tun.st-off:not(.st-quota) .rates .dn b{color:var(--tx2)}
+.rates small{font:400 11px/1.2 var(--mono);color:var(--mu)}
+.rate-arrow{font:600 11px/1 var(--mono);color:var(--dim)}
+
+.tun-vw{display:inline-flex;padding:2px;gap:2px;border-radius:7px;border:1px solid var(--ln);background:var(--sunk);flex:none}
+.tun-vw button{
+  min-height:22px;padding:0 8px;border:0;border-radius:5px;background:transparent;
+  color:var(--mu);font-size:10.5px;font-weight:600;cursor:pointer;white-space:nowrap;
+}
+.tun-vw button[aria-pressed=true]{background:var(--s1);color:var(--tx);box-shadow:0 1px 2px rgba(0,0,0,.12)}
+
+.tunnel-traffic{display:grid;gap:5px;min-width:0;margin:0}
+.tun-chart{
+  position:relative;min-height:76px;height:76px;border-radius:8px;
+  border:1px solid var(--ln);background:var(--s2);overflow:hidden;min-width:0;
+}
+.tun-chart.is-waiting{border-style:dashed}
+.tunnel-traffic-chart{display:block;width:100%;height:100%;direction:ltr}
+.tunnel-traffic-chart .chart-line{stroke-width:1.6;vector-effect:non-scaling-stroke}
+.tunnel-traffic-chart .chart-line.rx{stroke:var(--mc);opacity:.95}
+.tunnel-traffic-chart .chart-line.tx{stroke:var(--dim);stroke-dasharray:4 3;opacity:.85}
+.tun.st-off:not(.st-quota) .tunnel-traffic-chart .chart-line.rx{stroke:var(--mu)}
+.tunnel-traffic-chart .tun-area-rx{fill:var(--mc);opacity:.12;stroke:none}
+.tunnel-traffic-chart .tun-guide{stroke:var(--ln2);stroke-width:1;stroke-dasharray:3 3;vector-effect:non-scaling-stroke}
+.tunnel-traffic-chart .tun-bar-rx{fill:var(--mc);opacity:.82;stroke:none}
+.tunnel-traffic-chart .tun-bar-tx{fill:var(--dim);opacity:.62;stroke:none}
+.tun-chart-wait{
+  position:absolute;inset:0;display:grid;place-items:center;pointer-events:none;
+  font-size:11px;font-weight:500;color:var(--dim);text-align:center;padding:6px;
+}
+.tun-under{display:flex;align-items:center;justify-content:space-between;gap:8px;min-width:0;font:400 11px/1.25 var(--mono);color:var(--dim);font-variant-numeric:tabular-nums}
+.tunnel-traffic-peak,.tun-avg{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;unicode-bidi:plaintext}
+
+/* Column 3: Facts, quota bar & action bar */
+.tun .kv{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px 12px;min-width:0}
+.tun .kv>div{min-width:0;padding:0;border:0}
+.tun .kv .k{font-size:10.5px;font-weight:500;color:var(--dim);margin-bottom:1px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tun .kv .v{font:500 11.5px/1.35 var(--mono);color:var(--tx2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tun .kv .copy-value{min-height:18px;max-width:100%;overflow:hidden;text-overflow:ellipsis;font-size:11.5px}
+.atlas-path{color:var(--focus);font:500 11.5px/1.4 var(--mono);overflow-wrap:anywhere}
+.atlas-resources{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px 10px;color:var(--mu);font-size:11px;overflow-wrap:anywhere;padding-top:8px;border-top:1px solid var(--ln)}
+.atlas-resources bdi{display:block;color:var(--tx);font:500 11.5px/1.35 var(--mono)}
+.atlas-resources progress{display:block;inline-size:100%;block-size:4px;margin-block-start:3px;accent-color:var(--focus);appearance:none;border:none;border-radius:2px;overflow:hidden;background:var(--s3)}
+.atlas-resources progress::-webkit-progress-bar{background:var(--s3)}
+.atlas-resources progress::-webkit-progress-value{background:var(--focus)}
+.atlas-resources progress::-moz-progress-bar{background:var(--focus)}
+
+.tun-qm{margin-top:auto;display:grid;gap:6px;padding:8px 10px;border-radius:8px;border:1px solid var(--ln);background:var(--s2);min-width:0}
+.tun-qm-head{display:flex;align-items:center;justify-content:space-between;gap:8px;min-width:0}
+.tun-qm-copy{display:grid;gap:1px;min-width:0;flex:1 1 auto}
+.tun-qm-lbl{font-size:10.5px;font-weight:500;color:var(--dim);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tun-qm-val{font:500 11.5px/1.3 var(--mono);color:var(--tx);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-variant-numeric:tabular-nums}
+.tun-qm-btn{width:28px;height:28px;flex:none;border-radius:7px;border:1px solid var(--ln);background:var(--s1);color:var(--mu);display:grid;place-items:center;cursor:pointer;padding:0}
+.tun-qm-btn svg{width:13px;height:13px}
+@media(hover:hover) and (pointer:fine){.tun-qm-btn:hover{border-color:var(--ln3);color:var(--tx);background:var(--s3)}}
+.tun-qbar{position:relative;height:5px;border-radius:999px;background:var(--sunk);overflow:hidden}
+.tun-qbar>i{display:block;height:100%;width:100%;transform-origin:0 50%;transform:scaleX(0);background:var(--ok);border-radius:inherit;transition:transform 220ms var(--ease-out)}
+[dir=rtl] .tun-qbar>i{transform-origin:100% 50%}
+.tun-qbar.warn>i{background:var(--wr)}
+.tun-qbar.bad>i{background:var(--er)}
+.tun-qbar.unlim>i{background:var(--ln3);transform:scaleX(.18)}
+.tun-qacts{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+
+.tun-foot{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:6px 8px;padding-top:10px;border-top:1px solid var(--ln);min-width:0}
+.tun-totals{font:500 11px/1.3 var(--mono);color:var(--mu);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-variant-numeric:tabular-nums;min-width:0}
+.tun-acts{display:flex;align-items:center;gap:4px;flex:none;margin-inline-start:auto}
+.tun-ic{
+  width:29px;height:29px;padding:0;border-radius:8px;border:1px solid var(--ln);
+  background:var(--s2);color:var(--tx2);display:inline-flex;align-items:center;justify-content:center;cursor:pointer;
+}
+.tun-ic svg{width:14px;height:14px}
+@media(hover:hover) and (pointer:fine){.tun-ic:not(:disabled):hover{background:var(--s3);border-color:var(--ln3);color:var(--tx)}}
+.tun-ic.tun-toggle.is-on{color:var(--ok)}
+.tun-ic[aria-expanded=true]{background:var(--s3);border-color:var(--ln3);color:var(--tx)}
 
 /* Origin-aware overflow popover menu */
 .tun-menu-wrap{position:relative;display:inline-flex}
 .tun-menu{
   position:absolute;z-index:40;top:calc(100% + 6px);inset-inline-end:0;
-  min-width:176px;padding:5px;border:1px solid var(--ln2);border-radius:10px;
-  background:var(--s2);box-shadow:var(--lift);
-  display:grid;gap:2px;
+  min-width:184px;max-width:calc(100vw - 28px);padding:5px;border:1px solid var(--ln2);border-radius:10px;
+  background:var(--s2);box-shadow:var(--lift);display:grid;gap:2px;
   opacity:0;visibility:hidden;pointer-events:none;
-  transform:translateY(-4px) scale(.96);
-  transform-origin:top right;
+  transform:translateY(-4px) scale(.96);transform-origin:top right;
   transition:opacity 140ms var(--ease-out),transform 160ms var(--ease-out),visibility 0s linear 160ms;
 }
 [dir=rtl] .tun-menu{transform-origin:top left}
@@ -530,66 +610,30 @@ button.ov-message{cursor:pointer}
 @media(hover:hover) and (pointer:fine){.tun-menu-item.danger:hover{background:color-mix(in srgb,var(--er) 12%,transparent);color:var(--er)}}
 .tun-menu-sep{height:1px;margin:4px 6px;background:var(--ln)}
 
-/* Collapsible details drawer */
-.tun-details{
-  display:grid;grid-template-rows:0fr;visibility:hidden;opacity:0;
-  border-top:0 solid transparent;
-  transition:grid-template-rows 200ms var(--ease-out),opacity 160ms var(--ease-out),visibility 0s linear 200ms;
-}
-.tun-details[data-open=true]{
-  grid-template-rows:1fr;visibility:visible;opacity:1;
-  border-top:1px solid var(--ln);
-  transition:grid-template-rows 220ms var(--ease-out),opacity 200ms var(--ease-out),visibility 0s;
-}
-.tun-details-inner{overflow:hidden;min-height:0}
-.tun-details-body{display:grid;gap:12px;padding:12px 16px 14px}
-.tun .meth{color:var(--mu);font-size:12px;line-height:1.45;overflow-wrap:anywhere}
-.tun .meth:empty{display:none}
-.atlas-path{color:var(--focus);font:500 12.5px/1.5 var(--mono);overflow-wrap:anywhere}
-.atlas-resources{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px 12px;color:var(--mu);font-size:12px;overflow-wrap:anywhere}
-.atlas-resources:lang(fa){font-size:13px;line-height:1.55}
-.atlas-resources>div:first-child{grid-column:1/-1}
-.atlas-resources bdi{display:block;color:var(--tx);font:12.5px/1.45 var(--mono)}
-.atlas-resources progress{display:block;inline-size:100%;block-size:5px;margin-block-start:4px;accent-color:var(--focus)}
-@container tun (min-width:500px){
-  .atlas-resources{grid-template-columns:repeat(3,minmax(0,1fr)) minmax(0,1.3fr)}
-  .atlas-resources>div:first-child bdi{display:inline}
-}
-@container tun (min-width:660px){
-  .atlas-resources{grid-template-columns:minmax(0,1.65fr) repeat(4,minmax(0,1fr))}
-  .atlas-resources>div:first-child{grid-column:auto}
-}
-.tun .kv{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px 14px;min-width:0}
-.tun .kv>div{min-width:0;padding:0;border:0}
-.tun .kv .k{font-size:11.5px;font-weight:500;color:var(--dim);margin-bottom:2px}
-.tun .kv .v{font-size:12.5px;color:var(--tx2)}
-.tun .kv .copy-value:not(.port-pill){min-height:22px}
-.tun .port-pill{font-size:11.5px;border-radius:5px;border-color:var(--ln);max-width:100%;white-space:normal;overflow-wrap:anywhere}
-.tun .traffic-totals bdi{color:var(--tx)}
-.tun .atlas-resources{padding-top:10px;border-top:1px solid var(--ln)}
-.tun .q-box{padding:10px 12px;border-radius:var(--r);background:var(--s2);border:1px solid var(--ln);font-size:12px}
-.traffic-totals{display:grid;gap:2px}.traffic-totals>span{display:flex;align-items:baseline;flex-wrap:wrap;column-gap:5px}.traffic-totals small{color:var(--mu);font:11.5px/1.45 var(--sans)}
 [data-traffic]{white-space:nowrap;unicode-bidi:isolate}
 
-@container tun (max-width:439px){
-  .tun-top,.tun-metrics,.tun-details-body{padding-inline:12px}
-  .tun-top{flex-wrap:wrap;gap:4px 8px}
-  .tun-metrics{grid-template-columns:minmax(0,1fr) minmax(0,1fr) auto;gap:8px 12px;padding-block:10px 12px}
-  .tun-spark-col{grid-column:1/-1;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:10px;justify-items:stretch}
-  .tunnel-traffic-chart{height:24px}
-  .tun .kv{grid-template-columns:minmax(0,1fr);gap:8px}
-  .tun .kv>div{display:grid;grid-template-columns:34% minmax(0,1fr);gap:8px;align-items:baseline}
-  .tun .kv .k{margin:0}
-  .tun .band{padding:7px 10px}
+/* Responsive stacking <= 980px: endpoints side-by-side with live horizontal wire */
+@media(max-width:980px){
+  .tun{grid-template-columns:minmax(0,1fr);gap:14px}
+  .tun-col-live,.tun-col-meta{border-inline-start:0;padding-inline-start:0;border-top:1px solid var(--ln);padding-top:12px}
+  .tun-ends{flex-direction:row;align-items:center;gap:0}
+  .tun-end{flex:1 1 0;min-width:0;flex-direction:column;align-items:flex-start;gap:2px}
+  .tun-wire{width:20px;height:0;margin-inline-start:0;border-inline-start:0;border-top:1.5px dashed var(--ln3)}
+  .tun.st-up .tun-wire{border-top-style:solid}
 }
-@container tun (max-width:310px){
-  .tun-metrics{gap:6px 8px}
-  .rates b{font-size:13.5px}
-  .tun-ping-val{font-size:13px}
+@media(max-width:520px){
+  .tun{padding:15px 14px 12px}
+  .tun-end{padding:6px 8px}
+  .tun-end-val,.tun-end-val .copy-value{font-size:11px;max-width:100%}
+  .tun-wire{width:12px}
+}
+@media(max-width:420px){
+  .tun-tiles{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .tun .kv{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
 }
 @media(pointer:coarse){
-  .tun .band .btn{min-height:40px}
-  .tun .band .tun-more-btn{width:40px}
+  .tun-ic{width:36px;height:36px}
+  .tun-qm-btn{width:34px;height:34px}
   .tun-menu-item{min-height:42px}
 }
 .kv{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px 16px}
@@ -698,7 +742,6 @@ details[open] summary{margin-bottom:12px}
 .copy-value,.copy-block{font:inherit;color:inherit;text-align:start;cursor:copy}
 .copy-value:not(.port-pill):not(.port-card){background:none;border:0;padding:0;max-width:100%;overflow-wrap:anywhere}
 .copy-value:hover,.copy-block:hover{text-decoration:underline;text-underline-offset:3px}
-.fwd-pills .copy-value{min-height:28px}
 .ip-choice{display:inline-flex;align-items:center;gap:5px}
 button.ip-copy{display:inline-grid;place-items:center;min-width:28px;min-height:28px}
 .ip-copy svg{width:14px;height:14px}
@@ -734,22 +777,6 @@ button.copy-block{display:block;width:100%;direction:ltr;text-align:left}
 .sc-next:hover{background:var(--s3);color:var(--tx);border-color:var(--ln2)}
 .sc-next svg{width:12px;height:12px}
 .sc-next[aria-busy=true] svg{animation:spin .65s linear infinite}
-.q-box{display:grid;gap:7px;padding:10px 12px;border-radius:var(--r);background:var(--s2);border:1px solid var(--ln);font-size:12px}
-.q-head{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
-.q-head b{font-variant-numeric:tabular-nums;font-size:12px}
-.q-prog{appearance:none;-webkit-appearance:none;width:100%;height:6px;border:0;border-radius:999px;overflow:hidden;background:var(--s3)}
-.q-prog::-webkit-progress-bar{background:var(--s3);border-radius:999px}
-.q-prog::-webkit-progress-value{background:var(--ok);border-radius:999px}
-.q-prog.warn::-webkit-progress-value{background:var(--wr)}
-.q-prog.bad::-webkit-progress-value{background:var(--er)}
-.q-prog::-moz-progress-bar{background:var(--ok);border-radius:999px}
-.q-prog.warn::-moz-progress-bar{background:var(--wr)}
-.q-prog.bad::-moz-progress-bar{background:var(--er)}
-.q-acts{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
-.q-pill{display:inline-flex;align-items:center;gap:4px;padding:2px 7px;border-radius:var(--r);font-size:12px;font-weight:600;background:var(--s3);color:var(--tx2)}
-.q-pill.bad{background:color-mix(in srgb,var(--er) 16%,transparent);color:var(--er)}
-.q-pill.warn{background:color-mix(in srgb,var(--wr) 18%,transparent);color:var(--wr)}
-.q-pill.ok{background:color-mix(in srgb,var(--ok) 15%,transparent);color:var(--ok)}
 .proto-tag.game{background:color-mix(in srgb,#10b981 18%,transparent);color:#34d399;border-color:color-mix(in srgb,#10b981 40%,transparent)}
 :root[data-theme=light] .proto-tag.game{color:#047857}
 .lim-box{display:grid;gap:10px;padding:12px 14px;border-radius:var(--r);border:1px solid var(--ln);background:var(--s2)}
@@ -793,16 +820,22 @@ button.copy-block{display:block;width:100%;direction:ltr;text-align:left}
   *,*::before,*::after,dialog::backdrop{transition:none!important;animation:none!important}
   :where(button,a.btn):active,a.sc-link:hover .sc-el,.sc-cta:hover svg{transform:none}
 }
-.dial{width:112px;height:112px;flex:none}
-.dial .tick{stroke:var(--ln3);stroke-width:2;stroke-linecap:round}
-.dial .tick.on{stroke:var(--ac);stroke-width:4}
-.dial .hand{stroke:var(--tx);stroke-width:2;stroke-linecap:round}
+.dial{width:136px;height:136px;flex:none;direction:ltr;cursor:pointer;touch-action:none;user-select:none;-webkit-user-select:none;border-radius:50%}
+.dial:focus-visible{outline:2px solid var(--focus);outline-offset:3px}
+.dial .ar-ring{fill:var(--s2);stroke:var(--ln2);stroke-width:1.4}
+.dial .tick{stroke:var(--ln3);stroke-width:1.6;stroke-linecap:round}
+.dial .tick.major{stroke-width:2.2}
+.dial .tick.on{stroke:var(--focus);stroke-width:2.8}
+.dial .ar-num{fill:var(--dim);stroke:none;font:600 9px/1 var(--mono);text-anchor:middle;dominant-baseline:central;pointer-events:none}
+.dial .hand{stroke:var(--tx);stroke-width:2.2;stroke-linecap:round}
+.dial .ar-knob{fill:var(--focus);stroke:var(--s1);stroke-width:1.8}
 .dial .hub{fill:var(--tx)}
-.arwrap{display:flex;align-items:center;gap:18px}
-.arwrap .cd{display:grid;gap:2px;min-width:0}
+.arwrap{display:flex;align-items:center;gap:18px;flex-wrap:wrap}
+.arwrap .cd{display:grid;gap:3px;min-width:0;flex:1 1 160px}
 .arwrap .cd small{font-size:12px;color:var(--mu)}
-.arwrap .cd b{font-size:26px;font-variant-numeric:tabular-nums}
+.arwrap .cd b{font-size:26px;font-variant-numeric:tabular-nums;line-height:1.15}
 .arwrap .cd b.off{color:var(--mu);font-size:20px}
+.ar-clock-time{display:inline-flex;align-items:center;gap:6px;width:fit-content;padding:2px 8px;border-radius:6px;border:1px solid var(--ln);background:var(--s2);font:600 13px/1.3 var(--mono)!important;color:var(--focus);font-variant-numeric:tabular-nums}
 .presets{display:flex;gap:6px;flex-wrap:wrap}
 .presets button[aria-pressed=true]{background:var(--ac);color:var(--ac-tx);border-color:var(--ac)}
 .kv{display:grid;grid-template-columns:auto 1fr;gap:6px 14px;font-size:13px}
@@ -818,7 +851,6 @@ button.copy-block{display:block;width:100%;direction:ltr;text-align:left}
 .bench-wrap table{min-width:560px}
 .bench-wrap tr.best td{background:color-mix(in srgb,var(--ac) 10%,transparent)}
 .bench-wrap td.num{font-variant-numeric:tabular-nums}
-.fwd-pills{display:flex;align-items:center;gap:5px;flex-wrap:wrap}
 .port-pill{display:inline-flex;align-items:center;gap:4px;padding:1px 7px;border:1px solid var(--ln2);border-radius:7px;background:var(--s2);font:600 11px/1.5 var(--mono);color:var(--tx2);white-space:nowrap}
 .port-more{min-height:28px;min-width:36px;touch-action:manipulation;cursor:pointer;border-color:color-mix(in srgb,var(--ac) 40%,var(--ln2));background:color-mix(in srgb,var(--ac) 8%,var(--s2));color:var(--tx)}
 .port-more:hover{background:color-mix(in srgb,var(--ac) 16%,var(--s2));border-color:var(--ac)}
@@ -1077,34 +1109,23 @@ tr.ct-row-fail td:first-child{box-shadow:inset 3px 0 var(--er)}
 #app[aria-busy=true] #master-chart{visibility:hidden}
 #app[aria-busy=true] #traffic-frame::after{content:"";position:absolute;inset:0;border-radius:6px;background:var(--s2)}
 #app[aria-busy=true] .foot-links{visibility:hidden}
-.tunnel-skeleton .tun-top{justify-content:space-between;align-items:center;min-height:34px}
-.tunnel-skeleton .tun-metrics{grid-template-columns:minmax(0,1fr) minmax(0,1fr) auto minmax(96px,136px);gap:10px 16px}
-.tunnel-skeleton .skel-metric{height:38px}
-.tunnel-skeleton .skel-spark{height:30px}
-.tunnel-skeleton .band{justify-content:space-between;min-height:47px}
-.tunnel-skeleton .band .skel-act{width:64px;height:26px;border-radius:7px}
-.tunnel-skeleton .band .skel-end{display:flex;gap:6px;align-items:center}
-.tunnel-skeleton .band .skel-more{width:28px;height:26px;border-radius:7px}
+.tunnel-skeleton .skel-row{display:flex;flex-direction:column;gap:10px}
+.tunnel-skeleton .skel-tiles{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px}
+.tunnel-skeleton .skel-metric{height:40px}
+.tunnel-skeleton .skel-spark{height:76px}
+.tunnel-skeleton .skel-end{display:flex;gap:6px;align-items:center;justify-content:flex-end;margin-top:auto}
+.tunnel-skeleton .skel-act{width:30px;height:30px;border-radius:8px}
 #tunnels .empty .btn{margin-block-start:14px}
 [data-first-load] .load-value{min-inline-size:3ch}
 #t-iran-panel[data-first-load] .test-actions .btn{color:transparent;background:var(--s3);border-color:var(--s3);box-shadow:none}
-.tunnel-health{display:grid;margin:0;min-inline-size:0;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px 12px;padding-block:0 10px;border-block-end:1px solid var(--ln)}
-.tunnel-health dt{font-size:11.5px;font-weight:500;color:var(--dim);line-height:1.3;overflow-wrap:anywhere}
-.tunnel-health dd{margin:2px 0 0;font-variant-numeric:tabular-nums;overflow-wrap:anywhere;min-block-size:1.3em;font-size:12.5px;font-weight:600;line-height:1.3;color:var(--tx)}
-@container tun (max-width:439px){
-  .tunnel-skeleton .tun-metrics{grid-template-columns:minmax(0,1fr) minmax(0,1fr) auto}
-  .tunnel-skeleton .skel-spark{grid-column:1/-1;height:24px}
+@media(max-width:420px){
+  .tunnel-skeleton .skel-tiles{grid-template-columns:repeat(2,minmax(0,1fr))}
 }
-.atlas-resources{padding-top:8px;border-top:1px solid var(--ln)}
-.atlas-resources progress{appearance:none;border:none;border-radius:2px;overflow:hidden;background:var(--s3)}
-.atlas-resources progress::-webkit-progress-bar{background:var(--s3)}
-.atlas-resources progress::-webkit-progress-value{background:var(--focus)}
-.atlas-resources progress::-moz-progress-bar{background:var(--focus)}
 #view-test .vhead{display:grid;grid-template-columns:minmax(0,1fr)}
 .foot-links{padding-top:18px;border-top:1px solid var(--ln)}
 button,a,input,select,summary{touch-action:manipulation}
 #u-state:empty{display:none}
-.tun:nth-child(n+7){content-visibility:auto;contain-intrinsic-block-size:auto 164px}
+.tun:nth-child(n+7){content-visibility:auto;contain-intrinsic-block-size:auto 220px}
 
 /* Dialogs, logs & forms */
 dialog{--pad:22px;overscroll-behavior:contain;scroll-padding-block:12px 80px;scrollbar-color:var(--ln2) var(--s1);background:var(--s1)}
@@ -1395,6 +1416,20 @@ dialog::backdrop{background:var(--scrim);backdrop-filter:blur(4px);-webkit-backd
     </section>
       <article id="overview-traffic" class="card hero">
         <div class="traffic-top-row">
+          <div class="traffic-wave-fx" aria-hidden="true">
+            <svg class="traffic-wave-band" id="traffic-wave-band" viewBox="0 0 600 120" preserveAspectRatio="none">
+              <defs>
+                <linearGradient id="traffic-wave-grad" x1="0" y1="0" x2="1" y2="0">
+                  <stop offset="0%" stop-color="var(--download)" stop-opacity="0"/>
+                  <stop offset="38%" stop-color="var(--download)" stop-opacity=".16"/>
+                  <stop offset="68%" stop-color="var(--upload)" stop-opacity=".11"/>
+                  <stop offset="100%" stop-color="var(--upload)" stop-opacity="0"/>
+                </linearGradient>
+              </defs>
+              <path d="M0 0H600V120H0Z" fill="url(#traffic-wave-grad)"/>
+              <path d="M-60 94C60 58 170 110 290 72C410 34 510 92 660 54V120H-60Z" fill="var(--download)" opacity=".08"/>
+            </svg>
+          </div>
           <header id="traffic-header" class="traffic-header">
             <h3 class="traffic-heading" id="traffic-heading" data-i18n="traffic.heading">Tunnel traffic</h3>
             <p class="traffic-consumption" id="traffic-consumption">
@@ -1736,8 +1771,8 @@ dialog::backdrop{background:var(--scrim);backdrop-filter:blur(4px);-webkit-backd
       <article class="card mcard">
         <div class="mcard-head"><div class="ic"><svg aria-hidden="true"><use href="#i-refresh"/></svg></div><div><b data-i18n="manage.ar_title">Auto restart</b><span data-i18n="manage.ar_desc">Schedule restarts on the server clock.</span></div></div>
         <div class="arwrap">
-          <svg id="ar-dial" class="dial" viewBox="0 0 120 120" role="img" data-i18n-aria="manage.ar_dial_aria" aria-label="Restart times over the day"></svg>
-          <div class="cd" id="ar-status" data-first-load aria-busy="true" aria-live="polite"><small id="ar-label" data-i18n="manage.ar_title">Auto restart</small><b id="ar-left" class="off load-value" data-i18n="common.off">Off</b><small id="ar-next"></small></div>
+          <svg id="ar-dial" class="dial" viewBox="0 0 120 120" dir="ltr" role="slider" tabindex="0" aria-valuemin="0" aria-valuemax="1425" aria-valuenow="0" data-i18n-aria="manage.ar_clock_aria" aria-label="Auto-restart time on a 24-hour clock"></svg>
+          <div class="cd" id="ar-status" data-first-load aria-busy="true" aria-live="polite"><small id="ar-label" data-i18n="manage.ar_title">Auto restart</small><b id="ar-left" class="off load-value" data-i18n="common.off">Off</b><b id="ar-clock-time" class="ar-clock-time" dir="ltr" data-time="00:00">00:00</b><small id="ar-next"></small><small class="hint" data-i18n="manage.ar_clock_hint">Click or drag the dial to pick the restart time</small></div>
         </div>
         <div class="presets" role="group" data-i18n-aria="manage.ar_every_aria" aria-label="Restart every">
           <button class="btn sm" type="button" data-ar="0" data-i18n="common.off">Off</button><button class="btn sm" type="button" data-ar="1">1h</button><button class="btn sm" type="button" data-ar="3">3h</button><button class="btn sm" type="button" data-ar="6">6h</button><button class="btn sm" type="button" data-ar="12">12h</button><button class="btn sm" type="button" data-ar="24">24h</button><button class="btn sm" type="button" data-ar="48" data-i18n="manage.ar_2d">2 days</button>
@@ -2268,7 +2303,7 @@ function applyLanguage(lang, persist = false) {
   if (typeof syncForm === "function" && methods.length && $("dlg-new")?.open) syncForm();
   if (typeof renderMethodPicker === "function" && methods.length) renderMethodPicker();
   if (typeof renderManagePeerCard === "function" && loaded) renderManagePeerCard();
-  if (typeof renderAutoRefresh === "function" && autoRefresh && loaded) renderAutoRefresh();
+  if (typeof renderAutoRefresh === "function" && autoRefresh && loaded) { dialKey = ""; renderAutoRefresh(); }
   if (typeof renderProxyCard === "function" && proxyInfo && loaded) renderProxyCard();
   if (typeof lastIranView === "object" && lastIranView) renderTestServer(lastIranView);
   if (typeof lastKharejJob === "object" && lastKharejJob) applyJobPayload(lastKharejJob);
@@ -2296,6 +2331,11 @@ if ($("gate-lang-btn")) $("gate-lang-btn").onclick = toggleLanguage;
 /* ---------- small helpers ---------- */
 function setText(node, value) {
   const text = String(value);
+  const fc = node.firstChild;
+  if (fc && fc.nodeType === 3 && !fc.nextSibling) {
+    if (fc.nodeValue !== text) fc.nodeValue = text;
+    return;
+  }
   if (node.textContent !== text) node.textContent = text;
 }
 function setAttr(node, name, value) {
@@ -2403,8 +2443,10 @@ function renderConsumedTraffic(total) {
       const sum = total.rx_bytes + total.tx_bytes;
       const rxPct = Math.round((total.rx_bytes / sum) * 100);
       const txPct = 100 - rxPct;
-      $("traffic-split-rx").style.width = rxPct + "%";
-      $("traffic-split-tx").style.width = txPct + "%";
+      const rxW = rxPct + "%", txW = txPct + "%";
+      const rxBar = $("traffic-split-rx"), txBar = $("traffic-split-tx");
+      if (rxBar.style.width !== rxW) rxBar.style.width = rxW;
+      if (txBar.style.width !== txW) txBar.style.width = txW;
       setText($("traffic-split-rx-lbl"), t("traffic.split_rx", { pct: metricCount.format(rxPct) }));
       setText($("traffic-split-tx-lbl"), t("traffic.split_tx", { pct: metricCount.format(txPct) }));
     }
@@ -2667,8 +2709,33 @@ trafficRange.addEventListener("change", () => {
 const trafficLeft = 12, trafficRight = 576, trafficBottom = 112, trafficTop = 8;
 const trafficDirections = [["rx", "download"], ["tx", "upload"]];
 let trafficSamples = [], trafficScale = 1, trafficIndex = 0, trafficAnimation = null, trafficInView = false;
+let trafficWaveAnim = null, lastWaveStamp = null, lastWaveRate = "";
+
+function stopTrafficWave() {
+  if (!trafficWaveAnim) return;
+  const anim = trafficWaveAnim;
+  trafficWaveAnim = null;
+  anim.cancel();
+}
+
+function triggerTrafficWave() {
+  const band = $("traffic-wave-band");
+  if (!band || !trafficInView || !activeView("overview") || document.hidden || trafficMotion.matches || typeof band.animate !== "function") return;
+  stopTrafficWave();
+  const anim = band.animate([
+    { transform: "translate3d(-105%,0,0)", opacity: 0 },
+    { transform: "translate3d(-15%,0,0)", opacity: 0.95, offset: 0.35 },
+    { transform: "translate3d(45%,0,0)", opacity: 0.55, offset: 0.7 },
+    { transform: "translate3d(105%,0,0)", opacity: 0 }
+  ], { duration: 850, easing: "cubic-bezier(0.22, 1, 0.36, 1)" });
+  trafficWaveAnim = anim;
+  const clear = () => { if (trafficWaveAnim === anim) trafficWaveAnim = null; };
+  anim.onfinish = clear;
+  anim.oncancel = clear;
+}
 
 function stopTrafficMotion() {
+  stopTrafficWave();
   trafficAnimation?.();
   trafficAnimation = null;
 }
@@ -3082,9 +3149,13 @@ function inspectTraffic(index, visible, pointerX = null) {
     if (value !== null) marker.style.top = (clampTrafficY(sampleTrafficY(value)) / 120 * 100) + "%";
   }
   const markers = $("traffic-markers");
+  const wasHidden = markers.hidden;
+  const snap = wasHidden || pointerX === null;
+  setAttr(markers, "data-snap", snap ? "true" : "false");
   // Avoid layout rounding on steep spans by moving the full-width overlay.
   markers.style.transform = "translateX(" + x / 6 + "%)";
   markers.hidden = false;
+  if (wasHidden) void markers.offsetWidth;
   trafficTip.hidden = false;
   positionTrafficTip(x);
 }
@@ -3171,11 +3242,21 @@ function renderTrafficStatus() {
 function renderTrafficHistory(aggregate, interval, bucketSeconds) {
   trafficCadenceMs = Number.isFinite(interval) && interval > 0 ? interval * 1000 : 4000;
   const samples = readTrafficSamples(aggregate, bucketSeconds || interval);
+  const rateKey = (aggregate?.rx_mbps ?? "") + "|" + (aggregate?.tx_mbps ?? "");
   if (trafficPlot.hasAttribute("aria-valuetext") && samples.length === trafficSamples.length &&
       samples.every(({time, rx, tx, gap}, i) => {
         const last = trafficSamples[i];
         return time === last.time && rx === last.rx && tx === last.tx && gap === last.gap;
-      })) { renderTrafficStatus(); return; }
+      })) {
+    renderTrafficStatus();
+    if (samples.length && lastWaveRate !== "" && rateKey !== lastWaveRate) {
+      lastWaveRate = rateKey;
+      if (!syncFailed && !livePauseReason) triggerTrafficWave();
+    } else if (samples.length && aggregate) {
+      lastWaveRate = rateKey;
+    }
+    return;
+  }
   const prevSamples = trafficSamples;
   const prevDomain = trafficDomain(prevSamples);
   const previous = prevSamples.at(-1);
@@ -3197,10 +3278,16 @@ function renderTrafficHistory(aggregate, interval, bucketSeconds) {
   if (end) trafficStamp(latest, end.time);
   renderTrafficStatus();
   if (!end) {
+    lastWaveStamp = null;
+    lastWaveRate = "";
     closeTrafficTip();
     setAttr(trafficPlot, "aria-valuenow", "0");
     return;
   }
+  const freshSample = (lastWaveStamp !== null && end.time > lastWaveStamp) || (lastWaveRate !== "" && rateKey !== lastWaveRate);
+  lastWaveStamp = end.time;
+  lastWaveRate = rateKey;
+  if (freshSample && !syncFailed && !livePauseReason) triggerTrafficWave();
   const index = tipVisible ? samples.findIndex(sample => sample.time >= selected) : samples.length - 1;
   inspectTraffic(index < 0 ? samples.length - 1 : index, tipVisible, trafficPointerX);
 }
@@ -3307,11 +3394,10 @@ const compactPortLimit = 3;
 function renderForwardsCompact(box, tun) {
   box.replaceChildren();
   const ports = tun.ports || [];
-  if (!ports.length) { box.textContent = "—"; return; }
-  const wrap = el("div", "fwd-pills");
+  if (!ports.length) return;
   for (const p of ports.slice(0, compactPortLimit)) {
     const label = p.includes("=") ? p.replace("=", "→") : p;
-    wrap.appendChild(copyButton(p, "rule", label, "port-pill"));
+    box.appendChild(copyButton(p, "rule", label, "port-pill"));
   }
   if (ports.length > compactPortLimit) {
     const extra = ports.length - compactPortLimit;
@@ -3325,47 +3411,23 @@ function renderForwardsCompact(box, tun) {
     more.type = "button";
     more.title = label;
     more.onclick = () => openPortsModal(tun);
-    wrap.appendChild(more);
+    box.appendChild(more);
   }
-  box.appendChild(wrap);
-}
-function tunnelHealthRow() {
-  const row = el("dl", "tunnel-health");
-  row.lang = labelLang;
-  row.dir = persianLabels ? "rtl" : "ltr";
-  const values = [t("tunnels.latency"), t("tunnels.jitter"), t("tunnels.uptime")].map(label => {
-    const cell = el("div"), value = el("bdi"), field = el("dd");
-    value.dir = "ltr";
-    value.textContent = "—";
-    field.appendChild(value);
-    cell.append(el("dt", "", label), field);
-    row.appendChild(cell);
-    return value;
-  });
-  return { row, values };
 }
 function tunnelProbeName(probe) {
   const key = { icmp: "tunnels.probe_icmp", "l4-stream": "tunnels.probe_l4_stream", "l4-tcp": "tunnels.probe_l4_tcp", "tunnel-echo": "tunnels.probe_echo" }[probe];
   return key ? t(key) : "";
 }
-function updateTunnelHealth(health, series, tunnel, pingOut) {
-  const [rtt, jitter, age] = health.values;
-  const status = tunnel.status, active = status?.service === "active";
-  const connected = active && tunnel.state === "up" && !tunnel.pending_peer_identity;
-  const ping = readPing(connected ? series : null);
-  const rttText = formatMillis(ping.rtt);
-  const rttTitle = ping.rtt === null ? "" : [tunnelProbeName(series.ping_probe),
-    hasMeasurement(series.loss_pct) && series.loss_pct > 0 ? t("tunnels.loss_pct", { pct: metricDecimal.format(series.loss_pct) }) : ""].filter(Boolean).join(" · ");
-  setText(rtt, rttText);
-  setText(jitter, formatMillis(ping.jitter));
-  setAttr(rtt, "title", rttTitle);
-  if (pingOut) {
-    setText(pingOut, rttText);
-    setAttr(pingOut, "title", rttTitle);
-  }
-  const seconds = status?.uptime_sec;
-  setText(age, active && Number.isInteger(seconds) && seconds >= 0
-    ? (seconds >= 60 ? uptime(seconds) + " " : "") + seconds % 60 + "s" : "—");
+function formatLoss(series) {
+  return hasMeasurement(series?.loss_pct) ? metricDecimal.format(series.loss_pct) + "%" : "—";
+}
+function formatShortUptime(active, seconds) {
+  if (!active || !Number.isInteger(seconds) || seconds < 0) return "—";
+  if (seconds < 60) return seconds + "s";
+  const d = Math.floor(seconds / 86400), h = Math.floor((seconds % 86400) / 3600), m = Math.floor((seconds % 3600) / 60);
+  if (d > 0) return d + "d " + h + "h";
+  if (h > 0) return h + "h " + m + "m";
+  return m + "m " + (seconds % 60) + "s";
 }
 function cardProtocolName(method) {
   const raw = String(method || "").replace(/^(?:rev|frp)\+/, "").replace(/\s*\(Legacy Direct L4\)$/, "");
@@ -3443,65 +3505,137 @@ function kv(parent, key) {
   return v;
 }
 const cards = new Map();
+const tunnelChartViews = new Map();
 const tunnelURL = (name, action) => "/api/tunnels/" + encodeURIComponent(name) + (action ? "/" + action : "");
 
-function tunnelTrafficChart() {
+function tunnelTrafficChart(name) {
   const figure = el("figure", "tunnel-traffic");
-  const peak = el("figcaption", "tunnel-traffic-peak");
+  const frame = el("div", "tun-chart is-waiting");
   const ns = "http://www.w3.org/2000/svg";
   const svg = document.createElementNS(ns, "svg");
   svg.setAttribute("class", "tunnel-traffic-chart");
-  svg.setAttribute("viewBox", "0 0 600 120");
+  svg.setAttribute("viewBox", "0 0 360 76");
   svg.setAttribute("preserveAspectRatio", "none");
   svg.setAttribute("role", "img");
   svg.setAttribute("lang", labelLang);
+  const guide = document.createElementNS(ns, "line");
+  guide.setAttribute("class", "tun-guide");
+  guide.setAttribute("x1", "0"); guide.setAttribute("x2", "360");
+  guide.setAttribute("y1", "38"); guide.setAttribute("y2", "38");
+  const area = document.createElementNS(ns, "path");
+  area.setAttribute("class", "tun-area-rx");
   const download = document.createElementNS(ns, "path"), upload = document.createElementNS(ns, "path");
   download.setAttribute("class", "chart-line rx download");
   upload.setAttribute("class", "chart-line tx upload");
-  svg.append(download, upload);
-  figure.append(peak, svg);
-  return {figure, peak, svg, download, upload};
+  const barsGroup = document.createElementNS(ns, "g");
+  barsGroup.setAttribute("class", "tun-bars");
+  barsGroup.setAttribute("hidden", "");
+  svg.append(guide, area, download, upload, barsGroup);
+  const wait = el("span", "tun-chart-wait", t("tunnels.chart_waiting"));
+  frame.append(svg, wait);
+
+  const under = el("div", "tun-under");
+  const peak = el("figcaption", "tunnel-traffic-peak");
+  const peakLbl = el("span", "", t("common.peak") + " ");
+  const peakVal = el("bdi", "", "—"); peakVal.dir = "ltr";
+  peak.append(peakLbl, peakVal);
+  const avg = el("span", "tun-avg");
+  const avgLbl = el("span", "", t("tunnels.avg") + " ");
+  const avgVal = el("bdi", "", "—"); avgVal.dir = "ltr";
+  avg.append(avgLbl, avgVal);
+  under.append(peak, avg);
+  figure.append(frame, under);
+  return { name, figure, frame, svg, area, download, upload, barsGroup, bars: [], wait, peak, peakVal, avgVal, mode: tunnelChartViews.get(name) || "line" };
 }
 function tunnelTrafficPath(values, max, count) {
-  let line = "", lastX, lastY;
+  let line = "", lastX = 0, lastY = 0;
   for (let i = 0; i < values.length; i++) {
     const index = count - values.length + i;
-    const x = count > 1 ? 2 + 596 * index / (count - 1) : 598;
-    const y = 118 - 116 * values[i] / max;
-    if (i === 0) line = "M" + x + "," + y;
+    const x = count > 1 ? 2 + 356 * index / (count - 1) : 358;
+    const y = 72 - 66 * values[i] / max;
+    if (i === 0) line = "M" + x.toFixed(1) + "," + y.toFixed(1);
     else {
       const middle = (lastX + x) / 2;
-      line += " C" + middle + "," + lastY + " " + middle + "," + y + " " + x + "," + y;
+      line += " C" + middle.toFixed(1) + "," + lastY.toFixed(1) + " " + middle.toFixed(1) + "," + y.toFixed(1) + " " + x.toFixed(1) + "," + y.toFixed(1);
     }
     lastX = x; lastY = y;
   }
   return values.length === 1 ? line + " l0,0" : line;
 }
-function updateTunnelTraffic(chart, stats, interval) {
+function tunnelAreaPath(line, count, firstIdx) {
+  if (count < 2 || !line) return "";
+  const x0 = 2 + 356 * firstIdx / (count - 1);
+  return line + " L358,76 L" + x0.toFixed(1) + ",76 Z";
+}
+function syncTunnelChartBars(chart, rx, tx, scale, count) {
+  const ns = "http://www.w3.org/2000/svg";
+  const need = count * 2;
+  while (chart.bars.length < need) {
+    const r = document.createElementNS(ns, "rect");
+    r.setAttribute("rx", "1");
+    chart.barsGroup.appendChild(r);
+    chart.bars.push(r);
+  }
+  const slotW = count > 0 ? 356 / count : 0;
+  const barW = Math.max(2, Math.min(8, (slotW - 3) / 2));
+  for (let i = 0; i < chart.bars.length; i++) {
+    const rect = chart.bars[i];
+    if (i >= need) { setAttr(rect, "height", "0"); continue; }
+    const idx = i >> 1, isTx = (i & 1) === 1;
+    const arr = isTx ? tx : rx;
+    const off = count - arr.length;
+    const val = idx >= off ? arr[idx - off] : 0;
+    const h = val > 0 ? Math.max(2, 66 * val / scale) : 0;
+    const x = 2 + slotW * idx + (slotW - barW * 2 - 1) / 2 + (isTx ? barW + 1 : 0);
+    setAttr(rect, "class", isTx ? "tun-bar-tx" : "tun-bar-rx");
+    setAttr(rect, "x", x.toFixed(1));
+    setAttr(rect, "y", (74 - h).toFixed(1));
+    setAttr(rect, "width", barW.toFixed(1));
+    setAttr(rect, "height", h.toFixed(1));
+  }
+}
+function updateTunnelTraffic(chart, stats, interval, forceMode = false) {
+  const mode = tunnelChartViews.get(chart.name) || "line";
+  const modeChanged = forceMode || chart.mode !== mode;
+  chart.mode = mode;
   const limit = Math.floor(60 / (interval > 0 ? interval : 4)) + 1;
   const recent = values => {
     const samples = Array.isArray(values) ? values.slice(-limit) : [];
     return samples.every(n => Number.isFinite(n) && n >= 0) ? samples : [];
   };
   const rx = recent(stats?.rx_history), tx = recent(stats?.tx_history);
-  if (chart.rx && sameValues(rx, chart.rx) && sameValues(tx, chart.tx)) return;
+  if (!modeChanged && chart.rx && sameValues(rx, chart.rx) && sameValues(tx, chart.tx)) return;
   chart.rx = rx; chart.tx = tx;
-  const count = Math.max(rx.length, tx.length), peak = Math.max(0, ...rx, ...tx);
+  const count = Math.max(rx.length, tx.length);
+  let peak = 0, sum = 0;
+  for (let i = 0; i < rx.length; i++) { if (rx[i] > peak) peak = rx[i]; sum += rx[i]; }
+  for (let i = 0; i < tx.length; i++) { if (tx[i] > peak) peak = tx[i]; }
   const scale = peak || 1;
-  chart.download.setAttribute("d", tunnelTrafficPath(rx, scale, count));
-  chart.upload.setAttribute("d", tunnelTrafficPath(tx, scale, count));
-  const peakLabel = t("common.peak");
-  if (count) {
-    const rate = el("bdi", "", sampleRate(peak));
-    rate.dir = "ltr";
-    chart.peak.replaceChildren(peakLabel + " ", rate);
+  const isBars = mode === "bars";
+  const waiting = count < 2;
+  chart.frame.classList.toggle("is-waiting", waiting);
+  setHidden(chart.wait, !waiting);
+  if (isBars) {
+    chart.barsGroup.removeAttribute("hidden");
+    setAttr(chart.area, "d", "");
+    setAttr(chart.download, "d", "");
+    setAttr(chart.upload, "d", "");
+    syncTunnelChartBars(chart, rx, tx, scale, count);
   } else {
-    chart.peak.textContent = t("traffic.awaiting");
+    chart.barsGroup.setAttribute("hidden", "");
+    const dLine = tunnelTrafficPath(rx, scale, count);
+    const uLine = tunnelTrafficPath(tx, scale, count);
+    setAttr(chart.download, "d", dLine);
+    setAttr(chart.area, "d", tunnelAreaPath(dLine, count, Math.max(0, count - rx.length)));
+    setAttr(chart.upload, "d", uLine);
   }
+  const avg = rx.length ? sum / rx.length : null;
+  setText(chart.peakVal, count ? sampleRate(peak) : "—");
+  setText(chart.avgVal, avg !== null ? sampleRate(avg) : "—");
   const seriesPeak = values => values.length ? sampleRate(Math.max(...values)) : "—";
-  chart.svg.setAttribute("aria-label", count
-    ? [peakLabel, trafficLabel("download"), seriesPeak(rx), trafficLabel("upload"), seriesPeak(tx)].join(" · ")
-    : chart.peak.textContent);
+  setAttr(chart.svg, "aria-label", count
+    ? [t("common.peak"), trafficLabel("download"), seriesPeak(rx), trafficLabel("upload"), seriesPeak(tx)].join(" · ")
+    : t("traffic.awaiting"));
 }
 function updateAtlas(c, status) {
   const { atlas_path: path, atlas_switches: switches = 0, atlas_buffer_limit: limit, atlas_memory_limit: memory } = status;
@@ -3518,7 +3652,6 @@ function updateAtlas(c, status) {
   if (memory > 0) fields.push([t("tunnels.atlas_go_mem"), bytes(memory)]);
   const list = c.atlasResources;
   setHidden(list, !fields.length);
-  // Only rebuild the label/value pairs when a peer changes which metrics it reports.
   if (list.childElementCount !== fields.length) {
     list.replaceChildren(...fields.map(([label], i) => {
       const item = el("div"), value = el("bdi");
@@ -3535,142 +3668,152 @@ function updateAtlas(c, status) {
     setAttr(c.atlasMeter, "value", status.atlas_buffer_bytes || 0);
   }
 }
+function iconBtn(cls, label, iconID, onClick) {
+  const b = el("button", "tun-ic " + cls);
+  b.type = "button";
+  b.setAttribute("aria-label", label);
+  b.title = label;
+  b.appendChild(icon(iconID));
+  b.onclick = onClick;
+  return b;
+}
+function makeMetricTile(label) {
+  const tile = el("div", "tun-tile");
+  const k = el("span", "tun-tile-k", label);
+  const v = el("bdi", "tun-tile-v", "—");
+  v.dir = "ltr";
+  tile.append(k, v);
+  return { tile, v };
+}
 function tunnelCard(tun) {
   const seq = ++tunnelCardSeq;
-  const detailsID = "tun-det-" + seq;
   const menuID = "tun-menu-" + seq;
   const card = el("article", "tun");
   card.tabIndex = -1;
   card.setAttribute("aria-label", tun.name);
 
-  /* Header row: status dot + name + single concise Protocol · Mode pill + state */
-  const top = el("div", "tun-top");
-  const headMain = el("div", "tun-head-main");
-  const dot = el("span", "tun-dot");
-  dot.setAttribute("aria-hidden", "true");
+  /* Column 1: Identity & Endpoints */
+  const colId = el("div", "tun-col-id");
+  const idHead = el("div", "tun-id-head");
+  const roleBadge = el("span", "tun-role"); roleBadge.dir = "ltr";
+  const idTitle = el("div", "tun-id-title");
   const heading = el("h3", "name", tun.name);
-  const metaPill = el("span", "tun-meta-pill");
-  const protocol = el("bdi", "tun-protocol");
-  protocol.dir = "ltr";
-  const sep = el("span", "tun-sep", "·");
-  sep.setAttribute("aria-hidden", "true");
-  const modeSpan = el("span", "tun-mode");
-  metaPill.append(protocol, sep, modeSpan);
+  const sub = el("div", "tun-sub");
+  idTitle.append(heading, sub);
+  const statusWrap = el("div", "tun-status");
+  const dot = el("span", "tun-dot"); dot.setAttribute("aria-hidden", "true");
   const state = el("span", "state");
-  headMain.append(dot, heading, metaPill);
-  top.append(headMain, state);
+  statusWrap.append(dot, state);
+  idHead.append(roleBadge, idTitle, statusWrap);
 
-  /* Compact single-strip live metrics: RX / TX (+ totals) / Ping / subtle sparkline */
-  const metrics = el("div", "tun-metrics");
+  const chips = el("div", "tun-chips");
+  const modeChip = el("span", "tun-chip");
+  const protocol = el("span", "tun-chip tun-protocol"); protocol.dir = "ltr";
+  const profChip = el("span", "tun-chip tun-chip-prof"); profChip.dir = "ltr";
+  const flagChip = el("span", "tun-chip warn"); flagChip.hidden = true;
+  const forwards = el("div", "tun-ports");
+  chips.append(modeChip, protocol, profChip, flagChip, forwards);
+
+  const ends = el("div", "tun-ends");
+  const localEnd = el("div", "tun-end");
+  const localLbl = el("span", "tun-end-lbl");
+  const localVal = el("span", "tun-end-val"); localVal.dir = "ltr";
+  localEnd.append(localLbl, localVal);
+  const wire = el("span", "tun-wire"); wire.setAttribute("aria-hidden", "true");
+  const remoteEnd = el("div", "tun-end");
+  const remoteLbl = el("span", "tun-end-lbl");
+  const remoteVal = el("span", "tun-end-val"); remoteVal.dir = "ltr";
+  remoteEnd.append(remoteLbl, remoteVal);
+  ends.append(localEnd, wire, remoteEnd);
+  colId.append(idHead, chips, ends);
+
+  /* Column 2: Live Metrics & Inline Chart */
+  const colLive = el("div", "tun-col-live");
+  const tiles = el("div", "tun-tiles");
+  const tPing = makeMetricTile(t("common.ping"));
+  const tJitter = makeMetricTile(t("tunnels.jitter"));
+  const tLoss = makeMetricTile(t("tunnels.loss_col"));
+  const tUptime = makeMetricTile(t("tunnels.uptime_short"));
+  tiles.append(tPing.tile, tJitter.tile, tLoss.tile, tUptime.tile);
+
+  const rateRow = el("div", "tun-rate");
   const rates = el("div", "rates");
-  const rxB = el("b"), txB = el("b"), rxS = el("small"), txS = el("small");
-  const rxSub = el("span", "tun-metric-sub", "—");
-  const txSub = el("span", "tun-metric-sub", "—");
-  rxSub.dir = txSub.dir = "ltr";
-  const rxValue = el("span", "rate-value"), txValue = el("span", "rate-value");
-  rxValue.dir = txValue.dir = "ltr";
-  rxValue.append(rxB, rxS); txValue.append(txB, txS);
-  const rxLbl = el("span", "tun-metric-lbl dn");
-  rxLbl.append(setTrafficLabel(el("small", "sr"), "download"), el("span", "", "RX"));
-  const txLbl = el("span", "tun-metric-lbl upr");
-  txLbl.append(setTrafficLabel(el("small", "sr"), "upload"), el("span", "", "TX"));
-  const rxD = el("div", "tun-metric dn"); rxD.append(rxLbl, rxValue, rxSub);
-  const txD = el("div", "tun-metric upr"); txD.append(txLbl, txValue, txSub);
-  rates.append(rxD, txD);
+  const rxPill = el("span", "rate-pill dn"), txPill = el("span", "rate-pill upr");
+  const rxB = el("b", "", "—"), rxS = el("small"), txB = el("b", "", "—"), txS = el("small");
+  const rxWrap = el("span"), txWrap = el("span"); rxWrap.dir = txWrap.dir = "ltr";
+  rxWrap.append(rxB, " ", rxS); txWrap.append(txB, " ", txS);
+  const rxDot = el("i", "rate-dot"); rxDot.setAttribute("aria-hidden", "true");
+  const txDot = el("i", "rate-dot"); txDot.setAttribute("aria-hidden", "true");
+  rxPill.append(rxDot, el("span", "rate-arrow", "↓"), rxWrap);
+  txPill.append(txDot, el("span", "rate-arrow", "↑"), txWrap);
+  rates.append(rxPill, txPill);
 
-  const pingCol = el("div", "tun-metric tun-ping-col");
-  const pingVal = el("bdi", "tun-ping-val", "—");
-  pingVal.dir = "ltr";
-  pingCol.append(el("span", "tun-metric-lbl", t("common.ping")), pingVal);
+  const vw = el("div", "tun-vw"); vw.setAttribute("role", "group");
+  const lineBtn = el("button", "", t("tunnels.view_line")); lineBtn.type = "button";
+  const barsBtn = el("button", "", t("tunnels.view_bars")); barsBtn.type = "button";
+  const chart = tunnelTrafficChart(tun.name);
+  const syncViewBtns = () => {
+    const mode = tunnelChartViews.get(tun.name) || "line";
+    setAttr(lineBtn, "aria-pressed", String(mode === "line"));
+    setAttr(barsBtn, "aria-pressed", String(mode === "bars"));
+  };
+  lineBtn.onclick = () => { tunnelChartViews.set(tun.name, "line"); syncViewBtns(); updateTunnelTraffic(chart, telemetry?.tunnels?.[c.t.name], telemetry?.sample_seconds, true); };
+  barsBtn.onclick = () => { tunnelChartViews.set(tun.name, "bars"); syncViewBtns(); updateTunnelTraffic(chart, telemetry?.tunnels?.[c.t.name], telemetry?.sample_seconds, true); };
+  syncViewBtns();
+  vw.append(lineBtn, barsBtn);
+  rateRow.append(rates, vw);
+  colLive.append(tiles, rateRow, chart.figure);
 
-  const sparkCol = el("div", "tun-spark-col");
-  const chart = tunnelTrafficChart();
-  sparkCol.appendChild(chart.figure);
-  metrics.append(rates, pingCol, sparkCol);
+  /* Column 3: Facts, Quota & Clean Action Bar */
+  const colMeta = el("div", "tun-col-meta");
+  const info = el("div", "kv");
+  const peer = kv(info, t("tunnels.peer_col"));
+  const tunnelIP = kv(info, t("tunnels.tun_ip_col"));
+  const serviceVal = kv(info, t("tunnels.service_col"));
+  const lanes = kv(info, t("tunnels.lanes_col"));
+  const security = kv(info, t("tunnels.tls_col"));
+  const sni = kv(info, t("tunnels.sni_col"));
+  const edge = kv(info, t("tunnels.edge_col"));
+  for (const value of [peer, tunnelIP, serviceVal, lanes, sni, edge]) value.dir = "ltr";
+  for (const value of [lanes, security, sni, edge]) value.parentElement.hidden = true;
 
-  /* Collapsible details drawer: secondary metadata, health, Atlas, quota */
-  const details = el("div", "tun-details");
-  details.id = detailsID;
-  details.dataset.open = "false";
-  details.inert = true;
-  const detailsInner = el("div", "tun-details-inner");
-  const detailsBody = el("div", "tun-details-body");
-  const meth = el("div", "meth");
-  const atlasPath = el("div", "atlas-path");
-  const atlasResources = el("div", "atlas-resources");
+  const atlasPath = el("div", "atlas-path"); atlasPath.hidden = true;
+  const atlasResources = el("div", "atlas-resources"); atlasResources.hidden = true;
   atlasResources.lang = labelLang;
   atlasResources.dir = persianLabels ? "rtl" : "ltr";
-  const atlasMeter = el("progress");
-  atlasMeter.setAttribute("aria-hidden", "true");
-  const info = el("div", "kv");
-  const qBox = el("div", "q-box");
-  qBox.hidden = true;
-  const qHead = el("div", "q-head");
-  const qText = el("b");
-  const qPill = el("span", "q-pill");
-  qHead.append(qText, qPill);
-  const qBar = el("progress", "q-prog");
-  qBar.max = 100; qBar.value = 0;
-  const qActs = el("div", "q-acts");
-  const qOverride = el("button", "btn xs primary", t("tunnels.override_start"));
-  qOverride.type = "button";
-  const qReset = el("button", "btn xs", t("tunnels.reset_usage"));
-  qReset.type = "button";
-  const qAdd = el("button", "btn xs", t("tunnels.add_quota"));
-  qAdd.type = "button";
-  qActs.append(qOverride, qReset, qAdd);
-  qBox.append(qHead, qBar, qActs);
+  const atlasMeter = el("progress"); atlasMeter.setAttribute("aria-hidden", "true");
 
-  const health = tunnelHealthRow();
-  const c = { card, protocol, modeSpan, meth, atlasPath, atlasResources, atlasMeter, state,
-    rxB, rxS, txB, txS, rxSub, txSub, pingVal, health, chart, details, t: tun,
-    peer: kv(info, t("tunnels.peer_col")), tunnelIP: kv(info, t("tunnels.tun_ip_col")),
-    forwards: kv(info, t("tunnels.forwards_col")), io: kv(info, t("tunnels.total_traffic_col")),
-    lanes: kv(info, t("tunnels.lanes_col")), security: kv(info, t("tunnels.tls_col")),
-    sni: kv(info, t("tunnels.sni_col")), edge: kv(info, t("tunnels.edge_col")),
-    qBox, qText, qPill, qBar, qActs, qOverride, qReset, qAdd };
-  for (const value of [c.peer, c.tunnelIP, c.forwards, c.lanes, c.sni, c.edge]) value.dir = "ltr";
-  for (const value of [c.lanes, c.security, c.sni, c.edge]) value.parentElement.hidden = true;
-  c.io.classList.add("traffic-totals");
-  for (const direction of ["download", "upload"]) {
-    const total = el("span"), value = el("bdi");
-    total.append(setTrafficLabel(el("small"), direction), value);
-    c.io.appendChild(total);
-    c[direction + "Total"] = value;
-  }
-  qOverride.onclick = e => run(e.currentTarget, () => api(tunnelURL(c.t.name, "start"), { method: "POST", timeout: 120000 }), t("toast.override_started", { name: c.t.name }));
-  qReset.onclick = async e => {
-    const btn = e.currentTarget;
-    if (!(await confirmAction(t("tunnels.reset_title", { name: c.t.name }), t("tunnels.reset_body"), t("tunnels.reset_usage")))) return;
-    run(btn, () => api(tunnelURL(c.t.name, "quota/reset"), { method: "POST", timeout: 60000 }), t("toast.reset_usage", { name: c.t.name }));
-  };
-  qAdd.onclick = () => openQuotaAdd(c.t);
-  detailsBody.append(meth, health.row, info, atlasPath, atlasResources, qBox);
-  detailsInner.appendChild(detailsBody);
-  details.appendChild(detailsInner);
+  const qm = el("div", "tun-qm");
+  const qHead = el("div", "tun-qm-head");
+  const qCopy = el("div", "tun-qm-copy");
+  const qLbl = el("span", "tun-qm-lbl", t("tunnels.quota_col"));
+  const qVal = el("span", "tun-qm-val", "—"); qVal.dir = "ltr";
+  qCopy.append(qLbl, qVal);
+  const qEditBtn = el("button", "tun-qm-btn");
+  qEditBtn.type = "button";
+  qEditBtn.setAttribute("aria-label", t("tunnels.quota_edit"));
+  qEditBtn.title = t("tunnels.quota_edit");
+  qEditBtn.appendChild(icon("i-sliders"));
+  qEditBtn.onclick = () => openQuotaAdd(c.t);
+  qHead.append(qCopy, qEditBtn);
+  const qBar = el("div", "tun-qbar unlim");
+  const qFill = el("i"); qBar.appendChild(qFill);
+  const qActs = el("div", "tun-qacts"); qActs.hidden = true;
+  const qOverride = el("button", "btn xs primary", t("tunnels.override_start")); qOverride.type = "button";
+  const qReset = el("button", "btn xs", t("tunnels.reset_usage")); qReset.type = "button";
+  qActs.append(qOverride, qReset);
+  qm.append(qHead, qBar, qActs);
 
-  /* Compact footer bar: 1 primary toggle + Details + More overflow menu */
-  const band = el("div", "band");
-  c.toggle = smallButton(t("common.stop"), "i-stop", e => toggleTunnel(e.currentTarget, c.t));
-  c.toggle.classList.add("tun-toggle");
+  const foot = el("div", "tun-foot");
+  const totals = el("span", "tun-totals", "↓ — · ↑ —"); totals.dir = "ltr";
+  const acts = el("div", "tun-acts");
+  const toggleBtn = iconBtn("tun-toggle", t("common.stop"), "i-stop", e => toggleTunnel(e.currentTarget, c.t));
+  const copyLinkBtn = iconBtn("tun-copy-link", t("tunnels.copy_link"), "i-link", () => { if (c.t.setup_link) copyValue(c.t.setup_link); });
+  const editBtn = iconBtn("", t("common.edit"), "i-edit", () => navigate("#/t/" + encodeURIComponent(c.t.name) + "/edit"));
+  const logsBtn = iconBtn("", t("common.logs"), "i-log", () => navigate("#/t/" + encodeURIComponent(c.t.name) + "/logs"));
 
-  const endActs = el("div", "tun-end-acts");
-  c.detailsBtn = el("button", "btn sm tun-details-toggle");
-  c.detailsBtn.type = "button";
-  c.detailsBtn.setAttribute("aria-expanded", "false");
-  c.detailsBtn.setAttribute("aria-controls", detailsID);
-  c.detailsBtn.append(el("span", "lbl", t("tunnels.details")), icon("i-chevron"));
-  c.detailsBtn.onclick = () => {
-    const open = c.details.dataset.open !== "true";
-    c.details.dataset.open = String(open);
-    c.details.inert = !open;
-    c.detailsBtn.setAttribute("aria-expanded", String(open));
-    c.detailsBtn.querySelector(".lbl").textContent = t(open ? "tunnels.hide_details" : "tunnels.details");
-  };
-
-  const menuWrap = el("div", "tun-menu-wrap");
-  menuWrap.dataset.open = "false";
-  const moreBtn = el("button", "btn sm icon tun-more-btn");
+  const menuWrap = el("div", "tun-menu-wrap"); menuWrap.dataset.open = "false";
+  const moreBtn = el("button", "tun-ic tun-more-btn");
   moreBtn.type = "button";
   moreBtn.setAttribute("aria-haspopup", "menu");
   moreBtn.setAttribute("aria-expanded", "false");
@@ -3695,25 +3838,19 @@ function tunnelCard(tun) {
   menu.setAttribute("role", "menu");
   menu.setAttribute("aria-label", t("tunnels.more_actions", { name: tun.name }));
   menu.inert = true;
-  c.restart = menuItem(t("common.restart"), "i-refresh", () => run(c.moreBtn, () => api(tunnelURL(c.t.name, "restart"), { method: "POST", timeout: 120000 }), t("toast.restarted", { name: c.t.name })));
-  c.peerBtn = menuItem(t("peer.label"), "i-swap", () => navigate("#/t/" + encodeURIComponent(c.t.name) + "/peer"));
-  const sepItem = el("div", "tun-menu-sep");
-  sepItem.setAttribute("role", "separator");
+  const testItem = menuItem(t("tunnels.conn_test"), "i-gauge", () => navigate("#/test"));
+  const restartItem = menuItem(t("common.restart"), "i-refresh", () => run(c.moreBtn, () => api(tunnelURL(c.t.name, "restart"), { method: "POST", timeout: 120000 }), t("toast.restarted", { name: c.t.name })));
+  const peerBtn = menuItem(t("peer.label"), "i-swap", () => navigate("#/t/" + encodeURIComponent(c.t.name) + "/peer"));
+  const quotaItem = menuItem(t("tunnels.quota_menu"), "i-sliders", () => openQuotaAdd(c.t));
+  const linkItem = menuItem(t("common.link"), "i-link", () => navigate("#/t/" + encodeURIComponent(c.t.name) + "/link"));
+  const sepItem = el("div", "tun-menu-sep"); sepItem.setAttribute("role", "separator");
   const del = menuItem(t("common.delete"), "i-trash", async () => {
     if (await confirmAction(t("tunnels.delete_title", { name: c.t.name }), t("tunnels.delete_body"), t("tunnels.delete_ok"))) {
       run(c.moreBtn, () => api(tunnelURL(c.t.name), { method: "DELETE", timeout: 120000 }), t("toast.deleted", { name: c.t.name }));
     }
   }, true);
   del.setAttribute("aria-label", t("tunnels.delete_aria", { name: tun.name }));
-  menu.append(
-    c.restart,
-    menuItem(t("common.logs"), "i-log", () => navigate("#/t/" + encodeURIComponent(c.t.name) + "/logs")),
-    menuItem(t("common.link"), "i-link", () => navigate("#/t/" + encodeURIComponent(c.t.name) + "/link")),
-    c.peerBtn,
-    menuItem(t("common.edit"), "i-edit", () => navigate("#/t/" + encodeURIComponent(c.t.name) + "/edit")),
-    sepItem,
-    del
-  );
+  menu.append(testItem, restartItem, peerBtn, quotaItem, linkItem, sepItem, del);
   menu.onkeydown = e => {
     const items = tunnelMenuItems(c);
     const idx = items.indexOf(document.activeElement);
@@ -3725,13 +3862,29 @@ function tunnelCard(tun) {
     else if (e.key === "End" && items.length) { e.preventDefault(); items[items.length - 1].focus(); }
   };
   menuWrap.append(moreBtn, menu);
-  c.menuWrap = menuWrap;
-  c.menu = menu;
-  c.moreBtn = moreBtn;
-  endActs.append(c.detailsBtn, menuWrap);
-  band.append(c.toggle, endActs);
+  acts.append(toggleBtn, copyLinkBtn, editBtn, logsBtn, menuWrap);
+  foot.append(totals, acts);
 
-  card.append(top, metrics, details, band);
+  colMeta.append(info, atlasPath, atlasResources, qm, foot);
+  card.append(colId, colLive, colMeta);
+
+  const c = {
+    card, roleBadge, sub, state, modeChip, protocol, profChip, flagChip, forwards,
+    localLbl, localVal, remoteLbl, remoteVal,
+    pingV: tPing.v, jitterV: tJitter.v, lossV: tLoss.v, uptimeV: tUptime.v,
+    rxB, rxS, txB, txS, chart,
+    peer, tunnelIP, serviceVal, lanes, security, sni, edge,
+    atlasPath, atlasResources, atlasMeter,
+    qLbl, qVal, qBar, qFill, qActs, qOverride, qReset,
+    totals, toggle: toggleBtn, copyLinkBtn, restart: restartItem, peerBtn,
+    menuWrap, menu, moreBtn, t: tun, cache: {}
+  };
+  qOverride.onclick = e => run(e.currentTarget, () => api(tunnelURL(c.t.name, "start"), { method: "POST", timeout: 120000 }), t("toast.override_started", { name: c.t.name }));
+  qReset.onclick = async e => {
+    const btn = e.currentTarget;
+    if (!(await confirmAction(t("tunnels.reset_title", { name: c.t.name }), t("tunnels.reset_body"), t("tunnels.reset_usage")))) return;
+    run(btn, () => api(tunnelURL(c.t.name, "quota/reset"), { method: "POST", timeout: 60000 }), t("toast.reset_usage", { name: c.t.name }));
+  };
   return c;
 }
 async function toggleTunnel(btn, tun) {
@@ -3741,35 +3894,73 @@ async function toggleTunnel(btn, tun) {
 }
 function updateTunnel(c, tun) {
   c.t = tun;
+  const k = c.cache;
   const st = tunnelState(tun);
   const q = tun.quota || {};
-  setAttr(c.card, "class", "tun st-" + (st.cardClass || st.cls) + (q.stopped ? " st-quota" : ""));
-  const onBackup = tun.status && tun.status.on_backup;
-  updateAtlas(c, tun.status || {});
+  const cardCls = "tun st-" + (st.cardClass || st.cls) + (q.stopped ? " st-quota" : "");
+  if (k.cardCls !== cardCls) { k.cardCls = cardCls; setAttr(c.card, "class", cardCls); }
+
+  const onBackup = !!(tun.status && tun.status.on_backup);
+  const roleShort = tun.role === "kharej" ? "KH" : "IR";
+  if (k.roleShort !== roleShort) { k.roleShort = roleShort; setText(c.roleBadge, roleShort); }
+
   const method = onBackup ? tun.status.active_method : methodLabel(tun);
-  setText(c.protocol, cardProtocolName(method));
-  setText(c.modeSpan, t(tun.reverse ? "tunnels.mode_reverse" : "tunnels.mode_direct"));
-  setText(c.meth, [onBackup && legacyDirectL4(tun) ? t("tunnels.legacy_l4_tag") : "", profileLabel(tun), tun.legacy ? t("common.legacy").toUpperCase() : "", tun.family, tun.role,
-    tun.send_real_client_ip ? t("tunnels.real_ip_tag") : "",
-    tun.backup_method && !onBackup ? t("tunnels.backup_tag", { method: tun.backup_method }) : ""].filter(Boolean).join(" · "));
+  const protoName = cardProtocolName(method);
+  const modeName = t(tun.reverse ? "tunnels.mode_reverse" : "tunnels.mode_direct");
+  const profName = profileLabel(tun);
+  const subText = [
+    modeName,
+    protoName,
+    tun.lanes > 1 ? tun.lanes + "L" : "",
+    onBackup ? t("tunnels.on_backup").replace(/^\s*·\s*/, "") : tun.backup_method ? t("tunnels.backup_tag", { method: tun.backup_method }) : ""
+  ].filter(Boolean).join(" · ");
+  setText(c.sub, subText);
+  setText(c.protocol, protoName);
+  setText(c.modeChip, modeName);
+  setText(c.profChip, profName);
+
+  const flag = q.stopped ? ["bad", t("tunnels.quota_stopped")]
+    : tun.stream_pin ? ["", t("tunnels.tls_pinned")]
+    : tun.stream_tls ? ["", t("tunnels.tls_on")]
+    : tun.legacy ? ["warn", t("common.legacy")]
+    : legacyDirectL4(tun) ? ["warn", "L4"]
+    : null;
+  setHidden(c.flagChip, !flag);
+  if (flag) {
+    setAttr(c.flagChip, "class", "tun-chip" + (flag[0] ? " " + flag[0] : ""));
+    setText(c.flagChip, flag[1]);
+  }
+
   setAttr(c.state, "lang", labelLang);
   setAttr(c.state, "dir", "auto");
   setText(c.state, st.label + (onBackup ? t("tunnels.on_backup") : q.stopped ? " · " + t("tunnels.quota_short") : ""));
+
   const peerIP = tun.status?.active_remote_ip || tun.remote_ip;
   const peerPort = tun.status?.active_remote_ip ? (tun.status.active_port || 0) : tun.port;
+  const localLbl = tun.role === "kharej" ? t("tunnels.role_kharej") : t("tunnels.role_iran");
+  const remoteLbl = tun.role === "kharej" ? t("tunnels.role_iran") : t("tunnels.role_kharej");
+  setText(c.localLbl, localLbl);
+  setText(c.remoteLbl, remoteLbl);
+  const localAddr = tun.local_ip && tun.local_ip !== "0.0.0.0" && tun.local_ip !== "::" ? tun.local_ip : (tun.tun_local4 || "—");
+  const localDisplay = localAddr !== "—" && tun.port ? (localAddr.includes(":") ? "[" + localAddr + "]:" + tun.port : localAddr + ":" + tun.port) : localAddr;
+  renderCopyValue(c.localVal, localAddr === "—" ? "" : localDisplay, "ip");
+  const concretePeer = peerIP && peerIP !== "0.0.0.0" && peerIP !== "::";
+  const remoteDisplay = concretePeer ? (peerPort ? (peerIP.includes(":") ? "[" + peerIP + "]:" + peerPort : peerIP + ":" + peerPort) : peerIP) : t("tunnels.peer_any");
+  if (concretePeer) renderCopyValue(c.remoteVal, remoteDisplay, "ip");
+  else setText(c.remoteVal, remoteDisplay);
+
   if (c.remoteIP !== peerIP || c.peerPort !== peerPort || !c.peer.hasChildNodes()) {
     c.remoteIP = peerIP;
     c.peerPort = peerPort;
-    const concrete = peerIP && peerIP !== "0.0.0.0" && peerIP !== "::";
-    const family = !concrete ? "" : peerIP.includes(":") ? "IPv6" : /^[0-9.]+$/.test(peerIP) ? "IPv4" : "";
+    const family = !concretePeer ? "" : peerIP.includes(":") ? "IPv6" : /^[0-9.]+$/.test(peerIP) ? "IPv4" : "";
     setText(c.peer.previousElementSibling, family ? t("tunnels.peer_family", { family }) : t("tunnels.peer_col"));
-    c.peer.replaceChildren(concrete ? copyButton(peerIP, "ip") : t("tunnels.peer_any"));
+    c.peer.replaceChildren(concretePeer ? copyButton(peerIP, "ip") : t("tunnels.peer_any"));
     if (peerPort) {
-      if (concrete && peerIP.includes(":")) {
+      if (concretePeer && peerIP.includes(":")) {
         c.peer.prepend("[");
         c.peer.append("]:", copyButton(String(peerPort), "port"));
       } else {
-        c.peer.append(concrete ? ":" : " :", copyButton(String(peerPort), "port"));
+        c.peer.append(concretePeer ? ":" : " :", copyButton(String(peerPort), "port"));
       }
     }
   }
@@ -3780,13 +3971,17 @@ function updateTunnel(c, tun) {
   }
   if (isL4(tun.method)) setText(c.tunnelIP, legacyDirectL4(tun) ? t("tunnels.none_legacy_l4") : t("tunnels.none_l4"));
   else if (!tun.tun_local4 || !tun.tun_remote4) setText(c.tunnelIP, "—");
-  else if (c.tunnelIP.textContent !== tun.tun_local4 + " → " + tun.tun_remote4) {
+  else if (k.tunIP !== tun.tun_local4 + " → " + tun.tun_remote4) {
+    k.tunIP = tun.tun_local4 + " → " + tun.tun_remote4;
     c.tunnelIP.replaceChildren(copyButton(tun.tun_local4, "ip"), " → ", copyButton(tun.tun_remote4, "ip"));
   }
+  setText(c.serviceVal, tun.status?.service || "—");
+
   const portRules = (tun.ports || []).join(",");
   if (c.portRules !== portRules) {
     c.portRules = portRules;
     renderForwardsCompact(c.forwards, tun);
+    setHidden(c.forwards, !(tun.ports && tun.ports.length));
     if ($("dlg-ports").open && activePortsTunnel && activePortsTunnel.name === tun.name) {
       activePortsTunnel = tun;
       renderPortsModal();
@@ -3806,45 +4001,57 @@ function updateTunnel(c, tun) {
   setHidden(c.edge.parentElement, !tun.stream_edge);
   if (tun.stream_edge) renderCopyValue(c.edge, tun.stream_edge, "ip");
 
+  updateAtlas(c, tun.status || {});
+
   const rxTotalText = hasMeasurement(tun.status?.rx_bytes) ? bytes(tun.status.rx_bytes) : "—";
   const txTotalText = hasMeasurement(tun.status?.tx_bytes) ? bytes(tun.status.tx_bytes) : "—";
-  setText(c.downloadTotal, rxTotalText);
-  setText(c.uploadTotal, txTotalText);
-  setText(c.rxSub, rxTotalText);
-  setText(c.txSub, txTotalText);
+  setText(c.totals, "↓ " + rxTotalText + " · ↑ " + txTotalText);
 
   const hasQuota = !!(q.active && q.quota_gb > 0), hasRate = !!(tun.rate_mbps > 0);
-  setHidden(c.qBox, !(hasQuota || hasRate));
-  if (hasQuota || hasRate) {
-    const parts = [];
-    if (hasQuota) parts.push(t("tunnels.quota_line", { used: bytes(q.used_bytes || 0), cap: trafficNumber.format(q.quota_gb), pct: trafficNumber.format(q.percent || 0) }));
-    if (hasRate) parts.push(t("tunnels.cap_line", { rate: trafficNumber.format(tun.rate_mbps) }));
-    setText(c.qText, parts.join(" · "));
-    setHidden(c.qBar, !hasQuota);
-    setHidden(c.qActs, !hasQuota);
-    if (hasQuota) {
-      const pct = Math.min(100, Math.max(0, q.percent || 0));
-      if (c.qBar.value !== pct) c.qBar.value = pct;
-      setAttr(c.qBar, "class", "q-prog" + (q.stopped || pct >= 100 ? " bad" : pct >= 80 ? " warn" : ""));
-      if (q.stopped) { setText(c.qPill, t("tunnels.quota_stopped")); setAttr(c.qPill, "class", "q-pill bad"); }
-      else if (q.overridden) { setText(c.qPill, t("tunnels.override_active")); setAttr(c.qPill, "class", "q-pill warn"); }
-      else { setText(c.qPill, t("common.active")); setAttr(c.qPill, "class", "q-pill ok"); }
-      setHidden(c.qOverride, !!tun.pending_peer_identity || !(q.stopped || (q.exhausted && !q.overridden)));
-    } else {
-      setText(c.qPill, t("tunnels.rate_limit"));
-      setAttr(c.qPill, "class", "q-pill");
-    }
+  if (hasQuota) {
+    const pct = Math.min(100, Math.max(0, q.percent || 0));
+    const qLblText = q.stopped ? t("tunnels.quota_stopped") : q.overridden ? t("tunnels.override_active") : t("tunnels.quota_col") + (hasRate ? " · " + trafficNumber.format(tun.rate_mbps) + " Mb/s" : "");
+    setText(c.qLbl, qLblText);
+    setText(c.qVal, bytes(q.used_bytes || 0) + " / " + trafficNumber.format(q.quota_gb) + " GB (" + trafficNumber.format(q.percent || 0) + "%)");
+    setAttr(c.qBar, "class", "tun-qbar" + (q.stopped || pct >= 100 ? " bad" : pct >= 80 ? " warn" : ""));
+    const scaleX = "scaleX(" + (pct / 100).toFixed(4) + ")";
+    if (c.qFill.style.transform !== scaleX) c.qFill.style.transform = scaleX;
+    setHidden(c.qActs, false);
+    setHidden(c.qOverride, !!tun.pending_peer_identity || !(q.stopped || (q.exhausted && !q.overridden)));
+  } else {
+    const usedSum = hasMeasurement(tun.status?.rx_bytes) && hasMeasurement(tun.status?.tx_bytes) ? bytes(tun.status.rx_bytes + tun.status.tx_bytes) : "—";
+    setText(c.qLbl, hasRate ? t("tunnels.quota_col") + " · " + t("tunnels.cap_line", { rate: trafficNumber.format(tun.rate_mbps) }) : t("tunnels.quota_col"));
+    setText(c.qVal, usedSum + " / ∞ " + t("tunnels.quota_unlimited"));
+    setAttr(c.qBar, "class", "tun-qbar unlim");
+    if (c.qFill.style.transform) c.qFill.style.transform = "";
+    setHidden(c.qActs, true);
   }
+
   const s = telemetry && telemetry.tunnels ? telemetry.tunnels[tun.name] : null;
-  updateTunnelHealth(c.health, s, tun, c.pingVal);
+  const active = tun.status?.service === "active";
+  const connected = active && tun.state === "up" && !tun.pending_peer_identity;
+  const ping = readPing(connected ? s : null);
+  const rttText = formatMillis(ping.rtt);
+  const rttTitle = ping.rtt === null ? "" : [tunnelProbeName(s?.ping_probe),
+    hasMeasurement(s?.loss_pct) && s.loss_pct > 0 ? t("tunnels.loss_pct", { pct: metricDecimal.format(s.loss_pct) }) : ""].filter(Boolean).join(" · ");
+  setText(c.pingV, rttText);
+  setAttr(c.pingV, "title", rttTitle);
+  setText(c.jitterV, formatMillis(ping.jitter));
+  setText(c.lossV, connected ? formatLoss(s) : "—");
+  setText(c.uptimeV, formatShortUptime(active, tun.status?.uptime_sec));
+
   updateTunnelTraffic(c.chart, s, telemetry?.sample_seconds);
   const [rv, ru] = measuredRate(s, "rx"), [tv, tu] = measuredRate(s, "tx");
   setText(c.rxB, rv); setText(c.rxS, ru); setText(c.txB, tv); setText(c.txS, tu);
+
   const off = st.cls === "off";
   setHidden(c.toggle, !!tun.pending_peer_identity);
   setHidden(c.restart, !!tun.pending_peer_identity);
+  setHidden(c.copyLinkBtn, !tun.setup_link);
+  c.toggle.classList.toggle("is-on", !off);
   setAttr(c.toggle.querySelector("use"), "href", off ? "#i-play" : "#i-stop");
-  setText(c.toggle.querySelector(".lbl"), off ? (q.stopped ? t("tunnels.override_btn") : t("common.start")) : t("common.stop"));
+  const toggleLbl = off ? (q.stopped ? t("tunnels.override_btn") : t("common.start")) : t("common.stop");
+  setAttr(c.toggle, "aria-label", toggleLbl);
   setAttr(c.toggle, "title", off ? (q.stopped ? t("tunnels.override_title") : t("common.start")) : t("common.stop"));
 }
 let quotaAddTunnel = null;
@@ -3946,16 +4153,17 @@ function clearTunnelFilters() {
 function tunnelCardSkeleton() {
   const card = el("div", "tun tunnel-skeleton");
   card.setAttribute("aria-hidden", "true");
-  const top = el("div", "tun-top");
-  top.append(el("span", "skel skel-line w40"), el("span", "skel skel-sm"));
-  const metrics = el("div", "tun-metrics");
-  for (let i = 0; i < 3; i++) metrics.appendChild(el("div", "skel skel-metric"));
-  metrics.appendChild(el("div", "skel skel-spark"));
-  const band = el("div", "band");
+  const c1 = el("div", "skel-row");
+  c1.append(el("span", "skel skel-line w65"), el("span", "skel skel-line w40"), el("span", "skel skel-line h32"));
+  const c2 = el("div", "skel-row tun-col-live");
+  const tiles = el("div", "skel-tiles");
+  for (let i = 0; i < 4; i++) tiles.appendChild(el("div", "skel skel-metric"));
+  c2.append(tiles, el("div", "skel skel-spark"));
+  const c3 = el("div", "skel-row tun-col-meta");
   const end = el("div", "skel-end");
-  end.append(el("span", "skel skel-act"), el("span", "skel skel-more"));
-  band.append(el("span", "skel skel-act"), end);
-  card.append(top, metrics, band);
+  for (let i = 0; i < 4; i++) end.appendChild(el("span", "skel skel-act"));
+  c3.append(el("span", "skel skel-line w65"), el("span", "skel skel-line h32"), end);
+  card.append(c1, c2, c3);
   return card;
 }
 function renderTunnelSkeletons() {
@@ -5651,56 +5859,190 @@ $("tg-remove").onclick = async e => {
   if (!(await confirmAction(t("telegram.remove_title"), t("telegram.remove_body"), t("common.remove")))) return;
   await saveTelegram(btn, { remove: true }, () => toast(t("toast.tg_removed"), true));
 };
-function drawDial(hours, now) {
-  const svg = $("ar-dial"), ns = "http://www.w3.org/2000/svg";
-  svg.replaceChildren();
+function initAutoRefreshDial() {
+  const svg = $("ar-dial");
+  if (!svg || svg.dataset.ready) return;
+  svg.dataset.ready = "1";
+  const ns = "http://www.w3.org/2000/svg";
+  const ring = document.createElementNS(ns, "circle");
+  ring.setAttribute("cx", "60"); ring.setAttribute("cy", "60"); ring.setAttribute("r", "54");
+  ring.setAttribute("class", "ar-ring");
+  svg.appendChild(ring);
+  arTicks = [];
   for (let h = 0; h < 24; h++) {
-    const a = (h / 24) * 2 * Math.PI - Math.PI / 2, r1 = 50, r2 = h % 6 === 0 ? 40 : 44;
-    const on = hours > 0 && (hours >= 24 ? h === 0 : h % hours === 0);
+    const a = (h / 24) * 2 * Math.PI - Math.PI / 2, r1 = 50, r2 = h % 6 === 0 ? 42 : 46;
     const l = document.createElementNS(ns, "line");
-    l.setAttribute("x1", 60 + r1 * Math.cos(a)); l.setAttribute("y1", 60 + r1 * Math.sin(a));
-    l.setAttribute("x2", 60 + r2 * Math.cos(a)); l.setAttribute("y2", 60 + r2 * Math.sin(a));
-    l.setAttribute("class", "tick" + (on ? " on" : ""));
+    l.setAttribute("x1", (60 + r1 * Math.cos(a)).toFixed(2)); l.setAttribute("y1", (60 + r1 * Math.sin(a)).toFixed(2));
+    l.setAttribute("x2", (60 + r2 * Math.cos(a)).toFixed(2)); l.setAttribute("y2", (60 + r2 * Math.sin(a)).toFixed(2));
+    l.setAttribute("class", "tick" + (h % 6 === 0 ? " major" : ""));
     svg.appendChild(l);
+    arTicks.push(l);
+    if (h % 6 === 0) {
+      const txt = document.createElementNS(ns, "text");
+      txt.setAttribute("x", (60 + 28 * Math.cos(a)).toFixed(2));
+      txt.setAttribute("y", (60 + 28 * Math.sin(a)).toFixed(2));
+      txt.setAttribute("class", "ar-num");
+      txt.textContent = String(h).padStart(2, "0");
+      svg.appendChild(txt);
+    }
   }
-  // The dial is the server's clock: cron fires on its local time.
-  const local = new Date(now.getTime() + serverOffset * 60000);
-  const hr = local.getUTCHours() + local.getUTCMinutes() / 60, a = (hr / 24) * 2 * Math.PI - Math.PI / 2;
-  const hand = document.createElementNS(ns, "line");
-  hand.setAttribute("x1", 60); hand.setAttribute("y1", 60);
-  hand.setAttribute("x2", 60 + 32 * Math.cos(a)); hand.setAttribute("y2", 60 + 32 * Math.sin(a));
-  hand.setAttribute("class", "hand"); svg.appendChild(hand);
+  arHand = document.createElementNS(ns, "g");
+  arHand.id = "ar-hand";
+  arHand.setAttribute("transform", "rotate(0 60 60)");
+  arHand.setAttribute("data-angle", "0");
+  const needle = document.createElementNS(ns, "line");
+  needle.setAttribute("x1", "60"); needle.setAttribute("y1", "60");
+  needle.setAttribute("x2", "60"); needle.setAttribute("y2", "17");
+  needle.setAttribute("class", "hand");
+  const knob = document.createElementNS(ns, "circle");
+  knob.setAttribute("cx", "60"); knob.setAttribute("cy", "17"); knob.setAttribute("r", "4");
+  knob.setAttribute("class", "ar-knob");
+  arHand.append(needle, knob);
+  svg.appendChild(arHand);
   const hub = document.createElementNS(ns, "circle");
-  hub.setAttribute("cx", 60); hub.setAttribute("cy", 60); hub.setAttribute("r", 3); hub.setAttribute("class", "hub");
+  hub.setAttribute("cx", "60"); hub.setAttribute("cy", "60"); hub.setAttribute("r", "3.2");
+  hub.setAttribute("class", "hub");
   svg.appendChild(hub);
 }
-let serverOffset = 0, dialMinute, dialHours;
+let arTicks = [], arHand = null, arDragging = false, arDragTime = null, arSaving = false;
+function formatClockHM(hour, minute) {
+  const raw = String(hour).padStart(2, "0") + ":" + String(minute).padStart(2, "0");
+  return raw;
+}
+function safeArNowMs(ar) {
+  const parsed = Date.parse(ar?.now || "");
+  return Number.isFinite(parsed) ? parsed : Date.now();
+}
+function drawDial(hours, hour, minute) {
+  initAutoRefreshDial();
+  const svg = $("ar-dial");
+  if (!svg || !arHand) return;
+  const hNorm = ((Number(hour) || 0) % 24 + 24) % 24;
+  const mNorm = ((Number(minute) || 0) % 60 + 60) % 60;
+  const totalMins = hNorm * 60 + mNorm;
+  const deg = (totalMins / 1440) * 360;
+  for (let h = 0; h < 24; h++) {
+    const on = hours > 0 && (hours >= 24 ? h === hNorm : ((h - hNorm) % hours + hours) % hours === 0);
+    setAttr(arTicks[h], "class", "tick" + (h % 6 === 0 ? " major" : "") + (on ? " on" : ""));
+  }
+  const angleStr = String(Number(deg.toFixed(2)));
+  setAttr(arHand, "transform", "rotate(" + angleStr + " 60 60)");
+  setAttr(arHand, "data-angle", angleStr);
+  const timeStr = formatClockHM(hNorm, mNorm);
+  const readout = $("ar-clock-time");
+  if (readout) {
+    setAttr(readout, "data-time", timeStr);
+    setText(readout, persianLabels ? timeStr.replace(/\d/g, d => "۰۱۲۳۴۵۶۷۸۹"[d]) : timeStr);
+  }
+  setAttr(svg, "aria-valuenow", String(totalMins));
+  setAttr(svg, "aria-valuetext", timeStr);
+}
+function dialTimeFromPointer(e) {
+  const svg = $("ar-dial");
+  const r = svg.getBoundingClientRect();
+  const dx = e.clientX - (r.left + r.width / 2);
+  const dy = e.clientY - (r.top + r.height / 2);
+  const deg = (Math.atan2(dy, dx) * 180 / Math.PI + 90 + 360) % 360;
+  const totalMins = (Math.round((deg / 360) * 96) * 15) % 1440;
+  return { hour: Math.floor(totalMins / 60), minute: totalMins % 60 };
+}
+async function commitAutoRefreshTime(hour, minute) {
+  if (arSaving) return;
+  arSaving = true;
+  const hours = autoRefresh.hours || 24;
+  try {
+    autoRefresh = await api("/api/auto-refresh", { method: "POST", body: JSON.stringify({ hours, hour, minute }) });
+    const period = hours >= 48 ? t("common.days", { n: metricCount.format(hours / 24) }) : t(hours === 1 ? "common.hour" : "common.hours", { n: metricCount.format(hours) });
+    toast(t("manage.ar_toast_at", { period, time: formatClockHM(hour, minute) }), true);
+    renderAutoRefresh();
+  } catch (err) {
+    toast(err.message);
+    renderAutoRefresh();
+  } finally {
+    arSaving = false;
+  }
+}
+function bindAutoRefreshDial() {
+  const svg = $("ar-dial");
+  if (!svg || svg.dataset.bound) return;
+  svg.dataset.bound = "1";
+  svg.addEventListener("pointerdown", e => {
+    if (e.button !== undefined && e.button !== 0 && e.pointerType === "mouse") return;
+    e.preventDefault();
+    svg.setPointerCapture?.(e.pointerId);
+    arDragging = true;
+    arDragTime = dialTimeFromPointer(e);
+    drawDial(autoRefresh.hours || 24, arDragTime.hour, arDragTime.minute);
+  });
+  svg.addEventListener("pointermove", e => {
+    if (!arDragging) return;
+    arDragTime = dialTimeFromPointer(e);
+    drawDial(autoRefresh.hours || 24, arDragTime.hour, arDragTime.minute);
+  });
+  const finish = e => {
+    if (!arDragging) return;
+    arDragging = false;
+    try { svg.releasePointerCapture?.(e.pointerId); } catch (_) {}
+    const picked = arDragTime || dialTimeFromPointer(e);
+    arDragTime = null;
+    commitAutoRefreshTime(picked.hour, picked.minute);
+  };
+  svg.addEventListener("pointerup", finish);
+  svg.addEventListener("pointercancel", e => {
+    if (!arDragging) return;
+    arDragging = false;
+    arDragTime = null;
+    try { svg.releasePointerCapture?.(e.pointerId); } catch (_) {}
+    renderAutoRefresh();
+  });
+  svg.addEventListener("keydown", e => {
+    const step = { ArrowRight: 15, ArrowUp: 15, ArrowLeft: -15, ArrowDown: -15 }[e.key];
+    if (step === undefined && e.key !== "Home" && e.key !== "End") return;
+    e.preventDefault();
+    const curMins = Number(svg.getAttribute("aria-valuenow")) || 0;
+    const nextMins = e.key === "Home" ? 0 : e.key === "End" ? 1425 : (curMins + step + 1440) % 1440;
+    const hour = Math.floor(nextMins / 60), minute = nextMins % 60;
+    drawDial(autoRefresh.hours || 24, hour, minute);
+    commitAutoRefreshTime(hour, minute);
+  });
+}
+let serverOffset = 0, dialKey = "";
 function offsetMinutes(iso) {
   const m = /([+-])(\d\d):(\d\d)$/.exec(iso || "");
   return m ? (m[1] === "-" ? -1 : 1) * (Number(m[2]) * 60 + Number(m[3])) : 0;
 }
 function renderAutoRefresh() {
   if (!activeView("manage")) return;
-  const ar = autoRefresh, h = ar.hours;
+  initAutoRefreshDial();
+  bindAutoRefreshDial();
+  const ar = autoRefresh, h = ar.hours || 0;
   serverOffset = offsetMinutes(ar.now);
-  // The server's clock decides when cron fires; keep its offset from ours.
-  const skew = new Date(ar.now).getTime() - Date.now();
+  const skew = safeArNowMs(ar) - Date.now();
   document.querySelectorAll("[data-ar]").forEach(b => b.setAttribute("aria-pressed", String(Number(b.dataset.ar) === h)));
   stopCountdown();
   if (h && ar.next) {
     const period = h % 24 === 0 && h > 24
       ? t("common.days", { n: metricCount.format(h / 24) })
       : t(h === 1 ? "common.hour" : "common.hours", { n: metricCount.format(h) });
-    const next = new Date(ar.next).toLocaleTimeString(labelLang, {hour: "2-digit", minute: "2-digit"});
+    const next = new Date(ar.next).toLocaleTimeString(labelLang, { hour: "2-digit", minute: "2-digit" });
     setText($("ar-next"), t("manage.ar_next_at", { period, time: next }));
   }
   const tick = () => {
-    const now = new Date(Date.now() + skew);
-    const minute = Math.floor(now.getTime() / 60000) + serverOffset;
-    if (dialMinute !== minute || dialHours !== h) {
-      drawDial(h, now);
-      dialMinute = minute;
-      dialHours = h;
+    const nowMs = Date.now() + skew;
+    const now = new Date(Number.isFinite(nowMs) ? nowMs : Date.now());
+    if (!arDragging) {
+      let dispH = Number.isInteger(ar.hour) ? ar.hour : 0;
+      let dispM = Number.isInteger(ar.minute) ? ar.minute : 0;
+      if (!h) {
+        const local = new Date(now.getTime() + serverOffset * 60000);
+        dispH = local.getUTCHours();
+        dispM = local.getUTCMinutes();
+      }
+      const nextKey = h + ":" + dispH + ":" + dispM;
+      if (dialKey !== nextKey) {
+        drawDial(h, dispH, dispM);
+        dialKey = nextKey;
+      }
     }
     if (!h || !ar.next) {
       setText($("ar-label"), t("manage.ar_title")); setText($("ar-left"), t("common.off")); $("ar-left").classList.add("off");
@@ -5713,7 +6055,6 @@ function renderAutoRefresh() {
     setText($("ar-label"), t("manage.ar_next_in"));
     $("ar-left").classList.remove("off");
     setText($("ar-left"), (hh > 99 ? hh : String(hh).padStart(2, "0")) + ":" + String(mm).padStart(2, "0") + ":" + String(ss).padStart(2, "0"));
-
   };
   if (h && ar.next) cdTimer = setInterval(tick, 1000);
   tick();
