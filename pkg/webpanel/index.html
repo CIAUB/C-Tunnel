@@ -1339,10 +1339,65 @@ dialog::backdrop{background:var(--scrim);backdrop-filter:blur(4px);-webkit-backd
   dialog .dhead [data-close]{min-width:44px}
   .testcard>.seg button,#t-toolbar #t-segments button,#t-toolbar #t-extra-filter,#t-toolbar #t-sort,#t-toolbar #t-search{min-block-size:44px}
 }
+/* Fleet update dialog */
+#dlg-fleet-update .dbody{gap:16px}
+#fu-job-bar{display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:10px 12px;border:1px solid var(--ln);border-radius:var(--r);background:var(--field)}
+#fu-job-meta{font-size:12px;color:var(--mu);overflow-wrap:anywhere}
+#fu-job-err{flex-basis:100%;font-size:12px;color:var(--er);overflow-wrap:anywhere}
+.fu-seg{justify-self:start;max-inline-size:100%;background:var(--sunk)}
+.fu-panel{display:grid;gap:12px}
+.fu-upload-row{display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:12px;border:1px dashed var(--ln2);border-radius:var(--r);background:var(--field)}
+.fu-upload-row:focus-within{border-color:var(--focus)}
+#fu-files-summary{font-size:12px;color:var(--mu);overflow-wrap:anywhere}
+.fu-files-list{list-style:none;display:grid;gap:6px;margin:0;padding:0;font-size:12px}
+.fu-files-list li{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:6px 10px;border:1px solid var(--ln);border-radius:var(--r);background:var(--s2);overflow-wrap:anywhere}
+.fu-files-list bdi{min-inline-size:0;overflow-wrap:anywhere}
+.fu-files-list span{color:var(--mu);flex:none;font-variant-numeric:tabular-nums}
+.fu-peers-sec{display:grid;gap:10px;min-inline-size:0}
+.fu-peers-head{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+.fu-peers-head h4{font-size:13px;color:var(--tx)}
+.fu-table-wrap{max-block-size:38dvh;max-inline-size:100%}
+.fu-table{min-inline-size:580px}
+.fu-table th,.fu-table td{vertical-align:middle}
+.fu-col-check{inline-size:38px;text-align:center}
+.fu-table input[type=checkbox]{inline-size:16px;block-size:16px;accent-color:var(--ac);cursor:pointer;vertical-align:middle}
+.fu-table input[type=checkbox]:disabled{opacity:.4;cursor:not-allowed}
+.fu-srv-name{display:flex;align-items:center;gap:6px;flex-wrap:wrap;font-weight:600;color:var(--tx)}
+.fu-srv-meta{font-size:11.5px;color:var(--mu);margin-block-start:2px}
+.fu-self-tag{display:inline-flex;padding:1px 6px;border-radius:5px;background:var(--s3);color:var(--tx2);font-size:11px;font-weight:500}
+.fu-row-self td{background:color-mix(in srgb,var(--s2) 60%,transparent)}
+.badge.run{color:var(--focus)}
+.fu-prog-cell{min-inline-size:150px;white-space:normal}
+.fu-prog{display:flex;align-items:center;gap:8px}
+.fu-bar{inline-size:96px;block-size:6px;border:0;border-radius:999px;overflow:hidden;background:var(--s3);appearance:none;-webkit-appearance:none;flex:none}
+.fu-bar::-webkit-progress-bar{background:var(--s3);border-radius:999px}
+.fu-bar::-webkit-progress-value{background:var(--focus);border-radius:999px;transition:inline-size 160ms var(--ease-out)}
+.fu-bar::-moz-progress-bar{background:var(--focus);border-radius:999px}
+.fu-bar[data-tone=ok]::-webkit-progress-value{background:var(--ok)}
+.fu-bar[data-tone=ok]::-moz-progress-bar{background:var(--ok)}
+.fu-bar[data-tone=bad]::-webkit-progress-value{background:var(--er)}
+.fu-bar[data-tone=bad]::-moz-progress-bar{background:var(--er)}
+.fu-bar[data-tone=warn]::-webkit-progress-value{background:var(--wr)}
+.fu-bar[data-tone=warn]::-moz-progress-bar{background:var(--wr)}
+.fu-pct{font-size:11.5px;color:var(--tx2);min-inline-size:3.5ch;text-align:end}
+.fu-row-err{font-size:11.5px;line-height:1.4;color:var(--er);margin-block-start:3px;max-inline-size:260px;overflow-wrap:anywhere}
+.fu-row-err.muted{color:var(--mu)}
+.fu-empty{padding:20px 12px;text-align:center;color:var(--mu);white-space:normal}
+.fu-controls{display:grid;gap:10px;padding:12px;border:1px solid var(--ln);border-radius:var(--r);background:var(--field)}
+.fu-check{display:flex;align-items:flex-start;gap:9px;margin:0;font-size:13px;color:var(--tx2);cursor:pointer;line-height:1.45}
+.fu-check input[type=checkbox]{inline-size:16px;block-size:16px;margin-block-start:2px;flex:none;accent-color:var(--ac);cursor:pointer}
+.fu-policy{display:grid;gap:4px;padding-block-start:10px;border-block-start:1px solid var(--ln)}
+.fu-confirm-row{padding-block-start:10px;border-block-start:1px solid var(--ln);color:var(--tx)}
+@media(max-width:640px){
+  #dlg-fleet-update{--pad:16px}
+  #dlg-fleet-update .fu-seg{inline-size:100%;display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
+  #dlg-fleet-update .fu-seg button{padding-inline:8px;white-space:normal}
+}
 @media(forced-colors:active){
   .dock-indicator{border:1px solid Highlight}
   .dock button[aria-selected=true]{color:ButtonText}
   .route-drawing{display:none}
+  .fu-bar{appearance:auto;-webkit-appearance:auto}
 }
 </style>
 </head>
@@ -1885,7 +1940,7 @@ dialog::backdrop{background:var(--scrim);backdrop-filter:blur(4px);-webkit-backd
       </article>
       <article class="card mcard">
         <div class="mcard-head"><div class="ic"><svg aria-hidden="true"><use href="#i-down"/></svg></div><div><b data-i18n="manage.updates_title">Updates</b><span id="m-version">Running —</span></div></div>
-        <div class="acts"><button id="btn-check-update" class="btn" type="button" data-i18n="manage.updates_btn">Check for update</button></div>
+        <div class="acts"><button id="btn-check-update" class="btn" type="button" data-i18n="manage.updates_btn">Check for update</button><button id="btn-fleet-update" class="btn" type="button" data-go="#/fleet-update" data-i18n="fleet.open_btn">Update All Servers</button></div>
       </article>
     </div>
   </section>
@@ -2287,6 +2342,86 @@ dialog::backdrop{background:var(--scrim);backdrop-filter:blur(4px);-webkit-backd
   </div>
 </dialog>
 
+<dialog id="dlg-fleet-update" class="wide" aria-labelledby="fu-title">
+  <div class="dbody">
+    <div class="dhead">
+      <div><h3 id="fu-title" data-i18n="fleet.title">Update all servers</h3><p data-i18n="fleet.subtitle">Update connected tunnel servers together and finish with this server.</p></div>
+      <button class="btn icon sm" type="button" data-close data-i18n-aria="common.close" aria-label="Close"><svg aria-hidden="true"><use href="#i-x"/></svg></button>
+    </div>
+    <div id="fu-error" class="form-error" role="alert" tabindex="-1" hidden></div>
+    <div id="fu-job-bar" role="status" aria-live="polite" hidden>
+      <span id="fu-job-state" class="badge idle"></span>
+      <span id="fu-job-meta" dir="ltr"></span>
+      <span id="fu-job-err" hidden></span>
+    </div>
+    <div class="seg fu-seg" role="tablist" aria-labelledby="fu-title">
+      <button id="fu-tab-github" type="button" role="tab" data-fu-tab="github" aria-selected="true" aria-controls="fu-panel-github" data-i18n="fleet.tab_github">Official GitHub Release</button>
+      <button id="fu-tab-upload" type="button" role="tab" data-fu-tab="upload" aria-selected="false" aria-controls="fu-panel-upload" data-i18n="fleet.tab_upload">Offline Bundle Upload</button>
+    </div>
+    <div id="fu-panel-github" class="fu-panel" role="tabpanel" aria-labelledby="fu-tab-github">
+      <div class="grid2">
+        <div>
+          <label for="fu-version" data-i18n="fleet.version_label">Release version</label>
+          <input id="fu-version" type="text" dir="ltr" class="mono" value="latest" autocomplete="off" spellcheck="false" data-i18n-placeholder="fleet.version_ph" placeholder="latest or v2.2.2">
+        </div>
+        <div>
+          <label for="fu-delivery" data-i18n="fleet.delivery_label">Delivery method</label>
+          <select id="fu-delivery">
+            <option value="relay" data-i18n="fleet.delivery_relay">Relay from this server through tunnels</option>
+            <option value="peer_direct" data-i18n="fleet.delivery_direct">Peers pull from GitHub (fallback to relay)</option>
+          </select>
+        </div>
+      </div>
+    </div>
+    <div id="fu-panel-upload" class="fu-panel" role="tabpanel" aria-labelledby="fu-tab-upload" hidden>
+      <div>
+        <label for="fu-files" data-i18n="fleet.upload_label">Release bundle archives</label>
+        <div class="fu-upload-row">
+          <input id="fu-files" class="sr" type="file" accept=".tar.gz,application/gzip,application/x-gzip" multiple>
+          <button id="fu-upload-pick" class="btn sm" type="button"><svg aria-hidden="true"><use href="#i-up"/></svg><span data-i18n="fleet.upload_pick">Choose .tar.gz files</span></button>
+          <span id="fu-files-summary" data-i18n="fleet.upload_none">No bundle selected</span>
+        </div>
+        <p class="hint mt6" data-i18n="fleet.upload_hint">Select up to 4 release .tar.gz bundles.</p>
+        <ul id="fu-files-list" class="fu-files-list mt8" hidden></ul>
+      </div>
+    </div>
+    <section class="fu-peers-sec" aria-labelledby="fu-peers-heading">
+      <div class="fu-peers-head">
+        <h4 id="fu-peers-heading" data-i18n="fleet.peers_heading">Servers</h4>
+        <button id="fu-refresh" class="btn sm" type="button"><svg aria-hidden="true"><use href="#i-refresh"/></svg><span data-i18n="fleet.refresh_peers">Refresh</span></button>
+      </div>
+      <div class="table-wrap fu-table-wrap">
+        <table class="fu-table">
+          <thead>
+            <tr>
+              <th class="fu-col-check"><input id="fu-select-all" type="checkbox" data-i18n-aria="fleet.select_all" aria-label="Select all"></th>
+              <th data-i18n="fleet.col_server">Server</th>
+              <th data-i18n="fleet.col_arch">Arch</th>
+              <th data-i18n="fleet.col_version">Version</th>
+              <th data-i18n="fleet.col_status">Status</th>
+              <th data-i18n="fleet.col_progress">Progress</th>
+            </tr>
+          </thead>
+          <tbody id="fu-peers-body"></tbody>
+        </table>
+      </div>
+    </section>
+    <div class="fu-controls">
+      <label class="fu-check"><input id="fu-include-self" type="checkbox" checked><span data-i18n="fleet.include_self">Also update this server (runs last after all remote peers finish)</span></label>
+      <div class="fu-policy">
+        <label class="switch"><input id="fu-policy-disabled" type="checkbox"><span data-i18n="fleet.policy_toggle">Disable remote fleet updates on this server</span></label>
+        <p class="hint" data-i18n="fleet.policy_hint">Blocks other servers from pushing fleet updates to this node.</p>
+      </div>
+      <label class="fu-check fu-confirm-row"><input id="fu-confirm" type="checkbox"><span data-i18n="fleet.confirm_check">I confirm updating the selected servers and restarting their C-Tunnel services.</span></label>
+    </div>
+    <div class="dfoot">
+      <button class="btn ghost" type="button" data-close data-i18n="common.close">Close</button>
+      <button id="fu-cancel" class="btn danger" type="button" hidden data-i18n="fleet.cancel_btn">Cancel job</button>
+      <button id="fu-start" class="btn primary" type="button" data-i18n="fleet.start_btn">Start Fleet Update</button>
+    </div>
+  </div>
+</dialog>
+
 <div id="toast" class="toast" popover="manual" role="status" aria-live="polite" hidden></div>
 
 <script>
@@ -2388,6 +2523,7 @@ function applyLanguage(lang, persist = false) {
   if (typeof renderManagePeerCard === "function" && loaded) renderManagePeerCard();
   if (typeof renderAutoRefresh === "function" && autoRefresh && loaded) { dialKey = ""; renderAutoRefresh(); }
   if (typeof renderProxyCard === "function" && proxyInfo && loaded) renderProxyCard();
+  if (typeof renderFleetUpdate === "function" && $("dlg-fleet-update")?.open) { fuRenderFiles(); renderFleetUpdate(); }
   if (typeof lastIranView === "object" && lastIranView) renderTestServer(lastIranView);
   if (typeof lastKharejJob === "object" && lastKharejJob) applyJobPayload(lastKharejJob);
   else if (typeof setConsoleIdle === "function" && $("t-speed-gauge")) setConsoleIdle();
@@ -4687,6 +4823,7 @@ function showGate() {
   setTestMode("iran");
   for (const id of ["ar-status", "px-summary", "tg-summary"]) setFirstLoad($(id), true);
   hostIPs = null; hostIPRequest = null;
+  if (typeof fuResetState === "function") fuResetState();
   sponsorRequested = false; sponsorReqID++;
   clearSponsor();
   $("boot").hidden = true; $("app").hidden = true; $("gate").hidden = false;
@@ -4736,6 +4873,7 @@ function stopLiveTimers() {
   stopManagePoll();
   stopLogPoll();
   clearTimeout(updatePoll); updatePoll = null;
+  if (typeof fuStopPoll === "function") fuStopPoll();
   syncSponsor();
 }
 
@@ -4770,6 +4908,7 @@ function restartLiveReads(generation = liveEpoch) {
   if (currentView === "manage") loadManageExtras();
   startLogPoll();
   pollUpdate();
+  if (typeof fuResumePoll === "function") fuResumePoll();
   syncSponsor();
 }
 
@@ -4885,7 +5024,7 @@ function activeView(view) {
    Sections are pages; everything else is a dialog over the section it belongs
    to, and closing it returns there. Every screen has its own hash. */
 const SECTIONS = { "": "overview", test: "test", tunnels: "tunnels", manage: "manage", backup: "manage" };
-const DIALOG_ROUTES = { add: "tunnels", import: "tunnels", health: "manage", settings: "manage", update: "manage", proxy: "manage", telegram: "manage" };
+const DIALOG_ROUTES = { add: "tunnels", import: "tunnels", health: "manage", settings: "manage", update: "manage", "fleet-update": "manage", proxy: "manage", telegram: "manage" };
 let routeDialog = null, pushedDialog = false;
 const dockIndicator = $("dock-indicator"), dockTabs = dockIndicator.parentElement;
 const dockButtons = dockTabs.querySelectorAll('[role="tab"]'), dockGeometry = new Map();
@@ -5010,6 +5149,7 @@ function route() {
     else if (first === "settings") openSettings();
     else if (first === "proxy") openProxy();
     else if (first === "telegram") openTelegram();
+    else if (first === "fleet-update") openFleetUpdate();
     else if (first === "update") { if (versionInfo && versionInfo.update_available) openRouteDialog("dlg-update"); else history.replaceState(null, "", "#/manage"); }
     return;
   }
@@ -5055,6 +5195,7 @@ function openCommandRoute(hash) {
   if (location.hash !== hash || !routeDialog?.open) navigate(hash);
 }
 const commandActions = [
+  ["Update All Servers", "به‌روزرسانی همهٔ سرورها", "i-refresh", () => openCommandRoute("#/fleet-update"), "fleet.cmd_title"],
   ["Built-in Proxy", "پروکسی داخلی", "i-sliders", () => openCommandRoute("#/proxy")],
   ["Health Check", "بررسی سلامت", "i-pulse", () => openCommandRoute("#/health")],
   ["Backup & Restore", "پشتیبان‌گیری و بازیابی", "i-box", () => openCommandRoute("#/backup")],
@@ -5086,9 +5227,12 @@ function selectCommand(index, scroll) {
 function renderCommands() {
   const query = searchText(commandInput.value.trim());
   commandMatches = [];
-  for (const [en, fa, glyph, run] of commandActions) {
-    if (searchText(en + " " + fa).includes(query))
-      commandMatches.push({label: persianLabels ? fa : en, glyph, run});
+  for (const [en, fa, glyph, run, i18nKey] of commandActions) {
+    const localized = i18nKey ? t(i18nKey) : "";
+    const hasLocalized = localized && localized !== i18nKey;
+    const label = hasLocalized ? localized : (persianLabels ? fa : en);
+    if (searchText(en + " " + fa + (hasLocalized ? " " + localized : "")).includes(query))
+      commandMatches.push({label, glyph, run});
   }
   for (const tunnel of allTunnels) {
     if (searchText(tunnel.name).includes(query))
@@ -6644,6 +6788,631 @@ $("u-copy").onclick = async () => {
   try { await copyText($("u-command").value); toast(t("toast.copy_upd_ok"), true); }
   catch (_) { $("u-command").select(); toast(t("toast.copy_upd_fail")); }
 };
+
+/* ---------- fleet update ---------- */
+let fuTimer = 0, fuPollAbort = null, fuMode = "github", fuPeers = [], fuSelf = null, fuStatus = null;
+let fuSelected = new Set(), fuSelectionInit = false, fuPeersLoading = false, fuShowResults = false, fuStartBusy = false;
+const fuRowMap = new Map();
+const FU_POLL_MS = 700;
+const FU_MAX_FILES = 4;
+
+function fuEligible(peer) {
+  return !!(peer && peer.reachable && peer.allowed);
+}
+function fuCanPoll() {
+  return loaded && !changingSettings && !document.hidden && !livePauseReason && $("dlg-fleet-update")?.open;
+}
+function fuStopPoll() {
+  clearTimeout(fuTimer);
+  fuTimer = 0;
+  if (fuPollAbort) {
+    fuPollAbort.abort();
+    fuPollAbort = null;
+  }
+}
+function fuSchedulePoll() {
+  fuStopPoll();
+  if (!fuCanPoll() || !fuStatus?.running) return;
+  fuTimer = setTimeout(() => {
+    fuTimer = 0;
+    void fuPollStatus();
+  }, FU_POLL_MS);
+}
+function fuResumePoll() {
+  if (fuCanPoll() && fuStatus?.running && !fuTimer && !fuPollAbort) void fuPollStatus();
+}
+function fuResetState() {
+  fuStopPoll();
+  fuPeers = [];
+  fuSelf = null;
+  fuStatus = null;
+  fuSelected.clear();
+  fuSelectionInit = false;
+  fuPeersLoading = false;
+  fuShowResults = false;
+  fuStartBusy = false;
+  fuRowMap.clear();
+  $("fu-peers-body")?.replaceChildren();
+  const dlg = $("dlg-fleet-update");
+  if (dlg?.open) dlg.close();
+}
+function fuSetError(msg) {
+  const box = $("fu-error");
+  if (!msg) {
+    setText(box, "");
+    setHidden(box, true);
+    return;
+  }
+  setText(box, msg);
+  setHidden(box, false);
+  box.focus();
+}
+function fuSetMode(mode) {
+  fuMode = mode === "upload" ? "upload" : "github";
+  const isGH = fuMode === "github";
+  setAttr($("fu-tab-github"), "aria-selected", isGH);
+  setAttr($("fu-tab-upload"), "aria-selected", !isGH);
+  setHidden($("fu-panel-github"), !isGH);
+  setHidden($("fu-panel-upload"), isGH);
+  fuSetError("");
+}
+function fuRenderFiles() {
+  const files = Array.from($("fu-files").files || []);
+  const summary = $("fu-files-summary");
+  const list = $("fu-files-list");
+  if (!files.length) {
+    setText(summary, t("fleet.upload_none"));
+    list.replaceChildren();
+    setHidden(list, true);
+    return;
+  }
+  const total = files.reduce((sum, f) => sum + (f.size || 0), 0);
+  setText(summary, t("fleet.upload_selected", { n: metricCount.format(files.length), size: bytes(total) }));
+  const frag = document.createDocumentFragment();
+  for (const f of files) {
+    const li = el("li");
+    const name = el("bdi", "mono", f.name);
+    name.dir = "ltr";
+    li.append(name, el("span", "", bytes(f.size || 0)));
+    frag.append(li);
+  }
+  list.replaceChildren(frag);
+  setHidden(list, false);
+}
+function fuStageMeta(stage) {
+  switch (stage) {
+    case "queued": return { key: "fleet.stage_queued", cls: "badge idle", tone: "" };
+    case "preflight": return { key: "fleet.stage_preflight", cls: "badge idle", tone: "" };
+    case "streaming": return { key: "fleet.stage_streaming", cls: "badge run", tone: "" };
+    case "verifying": return { key: "fleet.stage_verifying", cls: "badge run", tone: "" };
+    case "applying": return { key: "fleet.stage_applying", cls: "badge run", tone: "" };
+    case "updated": return { key: "fleet.stage_updated", cls: "badge ok", tone: "ok" };
+    case "skipped": return { key: "fleet.stage_skipped", cls: "badge warn", tone: "warn" };
+    case "failed": return { key: "fleet.stage_failed", cls: "badge bad", tone: "bad" };
+    case "cancelled": return { key: "fleet.stage_cancelled", cls: "badge idle", tone: "warn" };
+    default: return { key: "fleet.stage_queued", cls: "badge idle", tone: "" };
+  }
+}
+function fuStateMeta(state) {
+  switch (state) {
+    case "running": return { key: "fleet.state_running", cls: "badge run" };
+    case "completed": return { key: "fleet.state_completed", cls: "badge ok" };
+    case "failed": return { key: "fleet.state_failed", cls: "badge bad" };
+    case "cancelled": return { key: "fleet.state_cancelled", cls: "badge warn" };
+    default: return null;
+  }
+}
+function fuCreateRow(key, peerName) {
+  const tr = el("tr");
+  const tdCheck = el("td", "fu-col-check");
+  const cb = el("input");
+  cb.type = "checkbox";
+  if (key === "self") {
+    cb.hidden = true;
+  } else {
+    cb.dataset.fuPeer = peerName;
+    cb.setAttribute("aria-label", peerName);
+    cb.onchange = () => {
+      if (cb.checked) fuSelected.add(peerName);
+      else fuSelected.delete(peerName);
+      fuSyncSelectAll();
+    };
+  }
+  tdCheck.append(cb);
+
+  const tdSrv = el("td");
+  const nameEl = el("div", "fu-srv-name");
+  const nameBdi = el("bdi");
+  nameBdi.dir = "ltr";
+  const selfTag = el("span", "fu-self-tag");
+  selfTag.hidden = key !== "self";
+  nameEl.append(nameBdi, selfTag);
+  const metaEl = el("div", "fu-srv-meta");
+  tdSrv.append(nameEl, metaEl);
+
+  const archEl = el("td", "mono");
+  archEl.dir = "ltr";
+
+  const verEl = el("td", "mono");
+  verEl.dir = "ltr";
+
+  const tdStatus = el("td");
+  const badgeEl = el("span", "badge idle");
+  tdStatus.append(badgeEl);
+
+  const tdProg = el("td", "fu-prog-cell");
+  const progWrap = el("div", "fu-prog");
+  const barEl = el("progress", "fu-bar");
+  barEl.max = 100;
+  barEl.value = 0;
+  const pctEl = el("span", "fu-pct mono");
+  pctEl.dir = "ltr";
+  progWrap.append(barEl, pctEl);
+  const errEl = el("div", "fu-row-err");
+  errEl.hidden = true;
+  tdProg.append(progWrap, errEl);
+
+  tr.append(tdCheck, tdSrv, archEl, verEl, tdStatus, tdProg);
+  return { tr, cb, nameBdi, selfTag, metaEl, archEl, verEl, badgeEl, progWrap, barEl, pctEl, errEl };
+}
+function fuPatchRow(row, item, running) {
+  row.tr.className = item.isSelf ? "fu-row-self" : "";
+  setText(row.nameBdi, item.name);
+  setHidden(row.selfTag, !item.isSelf);
+  if (item.isSelf) setText(row.selfTag, t("fleet.self_badge"));
+  setText(row.metaEl, item.meta);
+  setHidden(row.metaEl, !item.meta);
+  setText(row.archEl, item.arch || "—");
+  setText(row.verEl, item.version || "—");
+  if (!item.isSelf) {
+    row.cb.disabled = running || !item.eligible;
+    row.cb.checked = item.eligible && fuSelected.has(item.name);
+  }
+  setAttr(row.badgeEl, "class", item.badgeCls);
+  setText(row.badgeEl, item.badgeText);
+  setHidden(row.progWrap, !item.showProgress);
+  if (item.showProgress) {
+    const pct = Math.max(0, Math.min(100, Math.round(Number(item.percent) || 0)));
+    if (row.barEl.value !== pct) row.barEl.value = pct;
+    if (item.tone) setAttr(row.barEl, "data-tone", item.tone);
+    else row.barEl.removeAttribute("data-tone");
+    setText(row.pctEl, pct + "%");
+  }
+  setText(row.errEl, item.note || "");
+  setHidden(row.errEl, !item.note);
+  row.errEl.className = item.noteError ? "fu-row-err" : "fu-row-err muted";
+}
+function fuSyncSelectAll() {
+  const allBox = $("fu-select-all");
+  const running = !!fuStatus?.running;
+  const eligible = fuPeers.filter(fuEligible);
+  const checked = eligible.filter(p => fuSelected.has(p.name)).length;
+  allBox.disabled = running || eligible.length === 0;
+  allBox.checked = eligible.length > 0 && checked === eligible.length;
+  allBox.indeterminate = checked > 0 && checked < eligible.length;
+}
+function fuRowItemFromPeer(peer, res) {
+  const parts = [];
+  if (peer.role) parts.push(peer.role);
+  if (peer.method) parts.push(peer.method);
+  const meta = parts.join(" · ");
+  const arch = res?.arch || peer.arch || "";
+  const oldV = res?.old_version || peer.version || "";
+  const newV = res?.new_version || "";
+  const version = oldV && newV && newV !== oldV ? oldV + " → " + newV : (newV || oldV);
+  if (res) {
+    const sm = fuStageMeta(res.stage);
+    return {
+      key: "peer:" + peer.name,
+      isSelf: false,
+      name: peer.name,
+      meta,
+      arch,
+      version,
+      eligible: fuEligible(peer),
+      badgeCls: sm.cls,
+      badgeText: t(sm.key),
+      showProgress: true,
+      percent: res.percent,
+      tone: sm.tone,
+      note: res.error || "",
+      noteError: !!res.error && res.stage !== "skipped"
+    };
+  }
+  let badgeCls = "badge bad";
+  let badgeKey = "fleet.peer_unreachable";
+  if (peer.reachable && peer.allowed) {
+    badgeCls = "badge ok";
+    badgeKey = "fleet.peer_ready";
+  } else if (peer.reachable) {
+    badgeCls = "badge warn";
+    badgeKey = "fleet.peer_blocked";
+  }
+  return {
+    key: "peer:" + peer.name,
+    isSelf: false,
+    name: peer.name,
+    meta,
+    arch,
+    version,
+    eligible: fuEligible(peer),
+    badgeCls,
+    badgeText: t(badgeKey),
+    showProgress: false,
+    percent: 0,
+    tone: "",
+    note: peer.reason || "",
+    noteError: !peer.reachable
+  };
+}
+function fuRowItemFromResult(res, isSelf) {
+  const sm = fuStageMeta(res.stage);
+  const parts = [];
+  if (res.role) parts.push(res.role);
+  if (res.method) parts.push(res.method);
+  const oldV = res.old_version || (isSelf ? fuSelf?.version : "") || "";
+  const newV = res.new_version || "";
+  const version = oldV && newV && newV !== oldV ? oldV + " → " + newV : (newV || oldV);
+  return {
+    key: isSelf ? "self" : "peer:" + res.name,
+    isSelf,
+    name: res.name || (isSelf ? (fuSelf?.hostname || t("common.server")) : ""),
+    meta: isSelf ? "" : parts.join(" · "),
+    arch: res.arch || (isSelf ? fuSelf?.arch : "") || "",
+    version,
+    eligible: false,
+    badgeCls: sm.cls,
+    badgeText: t(sm.key),
+    showProgress: true,
+    percent: res.percent,
+    tone: sm.tone,
+    note: res.error || "",
+    noteError: !!res.error && res.stage !== "skipped"
+  };
+}
+function renderFleetUpdate() {
+  const body = $("fu-peers-body");
+  if (!body) return;
+  const running = !!fuStatus?.running;
+  const hasJob = !!(fuStatus && fuStatus.state && fuStatus.state !== "idle");
+  const showResults = fuShowResults && (running || hasJob);
+
+  const jobBar = $("fu-job-bar");
+  const stateMeta = hasJob ? fuStateMeta(fuStatus.state) : null;
+  setHidden(jobBar, !stateMeta);
+  if (stateMeta) {
+    setAttr($("fu-job-state"), "class", stateMeta.cls);
+    setText($("fu-job-state"), t(stateMeta.key));
+    const metaParts = [];
+    if (fuStatus.mode) metaParts.push(fuStatus.mode);
+    if (fuStatus.version) metaParts.push(fuStatus.version);
+    if (fuStatus.delivery && fuStatus.mode === "github") metaParts.push(fuStatus.delivery);
+    setText($("fu-job-meta"), metaParts.join(" · "));
+    setText($("fu-job-err"), fuStatus.error || "");
+    setHidden($("fu-job-err"), !fuStatus.error);
+  }
+
+  $("fu-include-self").disabled = running;
+  $("fu-refresh").disabled = running;
+  $("fu-tab-github").disabled = running;
+  $("fu-tab-upload").disabled = running;
+  $("fu-version").disabled = running;
+  $("fu-delivery").disabled = running;
+  $("fu-upload-pick").disabled = running;
+  $("fu-files").disabled = running;
+  $("fu-confirm").disabled = running;
+  setHidden($("fu-cancel"), !running);
+  if (!fuStartBusy) {
+    $("fu-start").disabled = running;
+    $("fu-start").removeAttribute("aria-busy");
+  }
+  if (fuSelf) $("fu-policy-disabled").checked = !!fuSelf.fleet_update_disabled;
+
+  const resMap = new Map();
+  if (showResults && Array.isArray(fuStatus.peers)) {
+    for (const r of fuStatus.peers) resMap.set(r.name, r);
+  }
+
+  const items = [];
+  if (running && Array.isArray(fuStatus.peers) && fuStatus.peers.length) {
+    for (const r of fuStatus.peers) items.push(fuRowItemFromResult(r, false));
+  } else if (fuPeers.length) {
+    for (const p of fuPeers) items.push(fuRowItemFromPeer(p, showResults ? resMap.get(p.name) : null));
+  } else if (showResults && Array.isArray(fuStatus.peers)) {
+    for (const r of fuStatus.peers) items.push(fuRowItemFromResult(r, false));
+  }
+
+  if (showResults && fuStatus.self) {
+    items.push(fuRowItemFromResult(fuStatus.self, true));
+  } else if (fuSelf && $("fu-include-self").checked) {
+    items.push({
+      key: "self",
+      isSelf: true,
+      name: fuSelf.hostname || t("common.server"),
+      meta: "",
+      arch: fuSelf.arch || "",
+      version: fuSelf.version || "",
+      eligible: false,
+      badgeCls: "badge ok",
+      badgeText: t("fleet.peer_ready"),
+      showProgress: false,
+      percent: 0,
+      tone: "",
+      note: "",
+      noteError: false
+    });
+  }
+
+  fuSyncSelectAll();
+
+  const wantKeys = new Set();
+  if (!items.length) {
+    wantKeys.add("__empty");
+    let emptyRow = fuRowMap.get("__empty");
+    if (!emptyRow) {
+      const tr = el("tr");
+      const td = el("td", "fu-empty");
+      td.colSpan = 6;
+      tr.append(td);
+      emptyRow = { tr, td, isEmpty: true };
+      fuRowMap.set("__empty", emptyRow);
+    }
+    setText(emptyRow.td, t(fuPeersLoading ? "fleet.loading_peers" : "fleet.no_peers"));
+    for (const [k, row] of fuRowMap) {
+      if (!wantKeys.has(k)) { row.tr.remove(); fuRowMap.delete(k); }
+    }
+    if (emptyRow.tr.parentElement !== body) body.append(emptyRow.tr);
+    return;
+  }
+
+  for (const item of items) {
+    wantKeys.add(item.key);
+    let row = fuRowMap.get(item.key);
+    if (!row) {
+      row = fuCreateRow(item.key, item.name);
+      fuRowMap.set(item.key, row);
+    }
+    fuPatchRow(row, item, running);
+  }
+  for (const [k, row] of fuRowMap) {
+    if (!wantKeys.has(k)) { row.tr.remove(); fuRowMap.delete(k); }
+  }
+  items.forEach((item, idx) => {
+    const tr = fuRowMap.get(item.key).tr;
+    if (body.children[idx] !== tr) body.insertBefore(tr, body.children[idx] || null);
+  });
+}
+function fuApplyStatus(status, fromStart = false) {
+  fuStatus = status || null;
+  if (fromStart || status?.running || (status?.state && status.state !== "idle")) {
+    fuShowResults = true;
+  }
+  if (status && typeof status.include_self === "boolean" && status.running) {
+    $("fu-include-self").checked = status.include_self;
+  }
+  renderFleetUpdate();
+  if (status?.running) fuSchedulePoll();
+  else fuStopPoll();
+}
+async function fuFetchStatus() {
+  if (!loaded || changingSettings) return null;
+  const epoch = sessionEpoch;
+  if (fuPollAbort) { fuPollAbort.abort(); fuPollAbort = null; }
+  const controller = new AbortController();
+  fuPollAbort = controller;
+  try {
+    const data = await api("/api/fleet-update/status", { signal: controller.signal, timeout: 15000 });
+    if (epoch !== sessionEpoch || fuPollAbort !== controller) return null;
+    fuPollAbort = null;
+    fuApplyStatus(data, false);
+    return data;
+  } catch (err) {
+    if (fuPollAbort === controller) fuPollAbort = null;
+    if (controller.signal.aborted) return null;
+    if (fuCanPoll()) fuSetError(err.message);
+    return null;
+  }
+}
+async function fuPollStatus() {
+  if (!fuCanPoll()) { fuStopPoll(); return; }
+  await fuFetchStatus();
+}
+async function fuLoadPeers(clearResults = false) {
+  if (!loaded || changingSettings) return;
+  const epoch = sessionEpoch;
+  fuPeersLoading = true;
+  renderFleetUpdate();
+  try {
+    const snap = await api("/api/fleet-update/peers", { timeout: 15000 });
+    if (epoch !== sessionEpoch) return;
+    fuSelf = snap?.self || null;
+    fuPeers = Array.isArray(snap?.peers) ? snap.peers : [];
+    const eligibleNames = new Set(fuPeers.filter(fuEligible).map(p => p.name));
+    if (!fuSelectionInit) {
+      fuSelected = new Set(eligibleNames);
+      fuSelectionInit = true;
+    } else {
+      for (const name of [...fuSelected]) {
+        if (!eligibleNames.has(name)) fuSelected.delete(name);
+      }
+    }
+    if (clearResults && !fuStatus?.running) fuShowResults = false;
+  } catch (err) {
+    if (epoch === sessionEpoch) fuSetError(err.message);
+  } finally {
+    if (epoch === sessionEpoch) {
+      fuPeersLoading = false;
+      renderFleetUpdate();
+    }
+  }
+}
+async function fuStartRequest({ body, headers, timeout }) {
+  const controller = new AbortController();
+  const epoch = sessionEpoch;
+  const deadline = setTimeout(() => controller.abort(), timeout);
+  const reqHeaders = { ...(headers || {}) };
+  if (csrf) reqHeaders["X-CSRF-Token"] = csrf;
+  try {
+    const res = await fetch(BASE_PATH + "/api/fleet-update/start", {
+      method: "POST",
+      headers: reqHeaders,
+      body,
+      credentials: "same-origin",
+      redirect: "error",
+      signal: controller.signal
+    });
+    const data = await res.json().catch(() => { throw new Error(t("error.unexpected_json")); });
+    if (res.status === 401) {
+      if (epoch === sessionEpoch) showGate();
+      throw new Error(t("error.session_expired"));
+    }
+    if (!res.ok) {
+      const err = new Error(data.error || "HTTP " + res.status);
+      err.status = res.status;
+      throw err;
+    }
+    return data;
+  } catch (err) {
+    if (err.name === "AbortError") throw new Error(t("error.timeout"));
+    throw err;
+  } finally {
+    clearTimeout(deadline);
+  }
+}
+async function fuStartJob() {
+  if (fuStartBusy || fuStatus?.running) return;
+  fuSetError("");
+  const selectedPeers = fuPeers.filter(p => fuEligible(p) && fuSelected.has(p.name)).map(p => p.name);
+  const includeSelf = $("fu-include-self").checked;
+  if (!selectedPeers.length && !includeSelf) {
+    fuSetError(t("fleet.err_select_target"));
+    return;
+  }
+  const files = Array.from($("fu-files").files || []);
+  if (fuMode === "upload") {
+    if (!files.length) {
+      fuSetError(t("fleet.err_need_file"));
+      return;
+    }
+    if (files.length > FU_MAX_FILES) {
+      fuSetError(t("fleet.upload_hint"));
+      return;
+    }
+  }
+  if (!$("fu-confirm").checked) {
+    fuSetError(t("fleet.err_need_confirm"));
+    return;
+  }
+
+  fuStartBusy = true;
+  setButtonPending($("fu-start"), true);
+  try {
+    let data;
+    if (fuMode === "upload") {
+      const fd = new FormData();
+      for (const f of files) fd.append("file", f, f.name);
+      fd.append("mode", "upload");
+      fd.append("peers", JSON.stringify(selectedPeers));
+      fd.append("include_self", includeSelf ? "true" : "false");
+      fd.append("confirm", "true");
+      data = await fuStartRequest({ body: fd, timeout: 120000 });
+    } else {
+      const payload = {
+        mode: "github",
+        version: $("fu-version").value.trim() || "latest",
+        delivery: $("fu-delivery").value || "relay",
+        peers: selectedPeers,
+        include_self: includeSelf,
+        confirm: true
+      };
+      data = await fuStartRequest({
+        body: JSON.stringify(payload),
+        headers: { "Content-Type": "application/json" },
+        timeout: 30000
+      });
+    }
+    $("fu-confirm").checked = false;
+    if (fuMode === "upload") {
+      $("fu-files").value = "";
+      fuRenderFiles();
+    }
+    fuApplyStatus(data, true);
+  } catch (err) {
+    if (err.status === 409) {
+      fuSetError(t("fleet.err_conflict"));
+      await fuFetchStatus();
+    } else {
+      fuSetError(err.message);
+    }
+  } finally {
+    fuStartBusy = false;
+    setButtonPending($("fu-start"), false);
+    renderFleetUpdate();
+  }
+}
+async function fuTogglePolicy() {
+  const box = $("fu-policy-disabled");
+  const disabled = box.checked;
+  box.disabled = true;
+  try {
+    const r = await api("/api/fleet-update/policy", {
+      method: "POST",
+      body: JSON.stringify({ disabled })
+    });
+    const saved = !!r.fleet_update_disabled;
+    if (fuSelf) fuSelf.fleet_update_disabled = saved;
+    box.checked = saved;
+    toast(t(saved ? "fleet.policy_saved_on" : "fleet.policy_saved_off"), true);
+    renderFleetUpdate();
+  } catch (err) {
+    box.checked = !disabled;
+    toast(err.message);
+  } finally {
+    box.disabled = false;
+  }
+}
+async function fuCancelJob() {
+  const btn = $("fu-cancel");
+  if (btn.disabled) return;
+  setButtonPending(btn, true);
+  try {
+    await api("/api/fleet-update/cancel", { method: "POST", body: "{}" });
+    await fuFetchStatus();
+  } catch (err) {
+    fuSetError(err.message);
+  } finally {
+    setButtonPending(btn, false);
+  }
+}
+function openFleetUpdate() {
+  openRouteDialog("dlg-fleet-update");
+  fuSetError("");
+  $("fu-confirm").checked = false;
+  fuSetMode(fuMode);
+  fuRenderFiles();
+  renderFleetUpdate();
+  void Promise.allSettled([fuLoadPeers(false), fuFetchStatus()]);
+}
+$("dlg-fleet-update").addEventListener("close", fuStopPoll);
+$("fu-tab-github").onclick = () => fuSetMode("github");
+$("fu-tab-upload").onclick = () => fuSetMode("upload");
+$("fu-upload-pick").onclick = () => $("fu-files").click();
+$("fu-files").onchange = () => { fuSetError(""); fuRenderFiles(); };
+$("fu-refresh").onclick = () => { fuSetError(""); void fuLoadPeers(true); };
+$("fu-include-self").onchange = () => renderFleetUpdate();
+$("fu-select-all").onchange = () => {
+  const on = $("fu-select-all").checked;
+  for (const p of fuPeers) {
+    if (fuEligible(p)) {
+      if (on) fuSelected.add(p.name);
+      else fuSelected.delete(p.name);
+    }
+  }
+  renderFleetUpdate();
+};
+$("fu-policy-disabled").onchange = () => void fuTogglePolicy();
+$("fu-start").onclick = () => void fuStartJob();
+$("fu-cancel").onclick = () => void fuCancelJob();
 $("btn-logout").onclick = async () => { await api("/api/logout", { method: "POST" }).catch(() => {}); csrf = ""; showGate(); };
 
 /* ---------- settings ---------- */

@@ -146,9 +146,13 @@ const server = createServer(async (req, res) => {
    res.writeHead(200, { 'Content-Type': 'text/html', 'Content-Security-Policy': `default-src 'none'; script-src ${hash('script')}; style-src ${hash('style')}; connect-src 'self'; img-src 'self' data:; media-src 'self'; base-uri 'none'` }); res.end(html); return;
   }
   if (!req.url.startsWith(prefix + '/api/')) { send(404, {}); return; }
-  let raw = ''; for await (const b of req) raw += b;
-  const body = raw ? JSON.parse(raw) : {};
   const route = req.url.slice(prefix.length);
+  const reqChunks = []; for await (const b of req) reqChunks.push(b);
+  const rawBuf = Buffer.concat(reqChunks);
+  const reqContentType = String(req.headers['content-type'] || '').toLowerCase();
+  const isMultipart = reqContentType.startsWith('multipart/form-data');
+  const raw = isMultipart ? '' : rawBuf.toString('utf8');
+  const body = raw ? JSON.parse(raw) : {};
   if (route === '/api/login') {
    if (body.code !== fixtureCode) { send(401, { error: 'Wrong login code' }); return; }
    res.setHeader('Set-Cookie', `${sessionName(req.headers.host)}=fixture; Path=${prefix}/; HttpOnly; SameSite=Strict`); send(200, { ok: true }); setTimeout(() => state.releaseOverview?.(), 100); return;
@@ -184,6 +188,62 @@ const server = createServer(async (req, res) => {
    send(req.method === 'GET' ? 200 : 202, req.method === 'GET'
     ? { done: true, ok: false, stage: 'restart', disk_version: fixtureNextVersion, failed_service: 'fixture.service', log: 'Simulated restart failure' }
     : { started: true, from: displayVersion }); return;
+  }
+  if (route.startsWith('/api/fleet-update/')) {
+   state.fleet ||= {
+    policyCalls: [],
+    startCalls: [],
+    statusCalls: 0,
+    cancelCalls: 0,
+    statusQueue: [],
+    conflictOnce: false,
+    self: { hostname: 'hub-iran-01', version: displayVersion, arch: 'amd64', fleet_update_disabled: false },
+    peers: [
+     { name: 'kh-ready', role: 'kharej', method: 'gre', host: '10.77.1.2', transport: 'tunnel_ip', version: '2.2.1', arch: 'amd64', reachable: true, allowed: true },
+     { name: 'kh-blocked', role: 'kharej', method: 'tcp', host: '10.77.2.2', transport: 'l4_socket', version: '2.2.1', arch: 'arm64', reachable: true, allowed: false, reason: 'remote fleet updates are disabled <img src=x onerror=window.__fuXss=1>' },
+     { name: 'kh-down', role: 'kharej', method: 'wss', transport: 'unavailable', version: '2.2.0', arch: 'amd64', reachable: false, allowed: false, reason: 'peer unreachable' }
+    ],
+    status: { id: '', running: false, state: 'idle', include_self: false, peers: [] }
+   };
+   const f = state.fleet;
+   if (route === '/api/fleet-update/peers' && req.method === 'GET') {
+    send(200, { self: f.self, peers: f.peers }); return;
+   }
+   if (route === '/api/fleet-update/policy' && req.method === 'POST') {
+    f.policyCalls.push(body);
+    f.self.fleet_update_disabled = !!body.disabled;
+    send(200, { ok: true, fleet_update_disabled: f.self.fleet_update_disabled }); return;
+   }
+   if (route === '/api/fleet-update/status' && req.method === 'GET') {
+    f.statusCalls++;
+    if (f.statusQueue.length) f.status = f.statusQueue.shift();
+    send(200, f.status); return;
+   }
+   if (route === '/api/fleet-update/cancel' && req.method === 'POST') {
+    f.cancelCalls++;
+    f.status = { ...f.status, running: false, state: 'cancelled' };
+    send(200, { ok: true, cancelled: true }); return;
+   }
+   if (route === '/api/fleet-update/start' && req.method === 'POST') {
+    if (f.conflictOnce) {
+     f.conflictOnce = false;
+     f.status = { id: 'job-existing', running: true, state: 'running', mode: 'github', version: fixtureNextVersion, delivery: 'relay', include_self: false, peers: [{ name: 'kh-ready', role: 'kharej', method: 'gre', arch: 'amd64', old_version: '2.2.1', new_version: fixtureNextVersion, stage: 'streaming', percent: 55 }] };
+     send(409, { error: 'fleet update job already running' }); return;
+    }
+    if (isMultipart) {
+     f.startCalls.push({ kind: 'multipart', contentType: reqContentType, csrf: req.headers['x-csrf-token'], bodyText: rawBuf.toString('latin1') });
+     f.status = { id: 'job-up', running: false, state: 'completed', mode: 'upload', delivery: 'relay', include_self: true, peers: [{ name: 'kh-ready', role: 'kharej', method: 'gre', arch: 'amd64', old_version: '2.2.1', new_version: fixtureNextVersion, stage: 'updated', percent: 100 }], self: { name: 'hub-iran-01', arch: 'amd64', old_version: displayVersion, new_version: fixtureNextVersion, stage: 'updated', percent: 100 } };
+     send(202, f.status); return;
+    }
+    f.startCalls.push({ kind: 'json', contentType: reqContentType, csrf: req.headers['x-csrf-token'], body });
+    if (body.confirm !== true) { send(400, { error: 'explicit confirm=true is required' }); return; }
+    f.status = { id: 'job-gh', running: true, state: 'running', mode: body.mode, version: body.version, delivery: body.delivery, include_self: !!body.include_self, peers: [{ name: 'kh-ready', role: 'kharej', method: 'gre', arch: 'amd64', old_version: '2.2.1', new_version: fixtureNextVersion, stage: 'queued', percent: 0 }], self: body.include_self ? { name: 'hub-iran-01', arch: 'amd64', old_version: displayVersion, new_version: fixtureNextVersion, stage: 'queued', percent: 0 } : undefined };
+    f.statusQueue = [
+     { ...f.status, running: true, state: 'running', peers: [{ name: 'kh-ready', role: 'kharej', method: 'gre', arch: 'amd64', old_version: '2.2.1', new_version: fixtureNextVersion, stage: 'streaming', percent: 60 }], self: { name: 'hub-iran-01', arch: 'amd64', old_version: displayVersion, new_version: fixtureNextVersion, stage: 'queued', percent: 0 } },
+     { ...f.status, running: false, state: 'completed', peers: [{ name: 'kh-ready', role: 'kharej', method: 'gre', arch: 'amd64', old_version: '2.2.1', new_version: fixtureNextVersion, stage: 'updated', percent: 100 }], self: { name: 'hub-iran-01', arch: 'amd64', old_version: displayVersion, new_version: fixtureNextVersion, stage: 'updated', percent: 100 } }
+    ];
+    send(202, f.status); return;
+   }
   }
   if (route === '/api/bench') { send(200, { finished: req.method === 'POST', rows: [] }); return; }
   if (route.startsWith('/api/mtu?')) { send(200, { mtu: 1440 }); return; }
@@ -442,8 +502,9 @@ function watchPage(page) {
   const status = response.status();
   const expectedAuth = status === 401 && ((method === 'POST' && path === '/api/login') || (method === 'GET' && ['/api/overview', '/api/hostips', '/api/sponsor'].includes(path)));
   const injectedProxyError = status === 503 && method === 'POST' && path === '/api/proxy';
+  const expectedFleetConflict = status === 409 && method === 'POST' && path === '/api/fleet-update/start';
   const description = `${status} ${method} ${path}`;
-  if (expectedAuth || injectedProxyError) {
+  if (expectedAuth || injectedProxyError || expectedFleetConflict) {
    expectedResourceErrors.add(response.url());
    expectedHTTP.set(description, (expectedHTTP.get(description) || 0) + 1);
   } else errors.push(description);
@@ -2254,7 +2315,133 @@ try {
    } finally { await context.close(); }
   }
  }
+ async function exerciseFleetUpdate() {
+  reset();
+  const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, locale: 'en-US' });
+  const page = watchPage(await context.newPage());
+  try {
+   await login(page);
+   await page.getByRole('tab', { name: 'Manage', exact: true }).click();
+   await page.locator('#btn-fleet-update').click();
+   await page.locator('#dlg-fleet-update[open]').waitFor({ state: 'visible' });
+   assert.equal(await page.evaluate(() => location.hash), '#/fleet-update');
+   await page.locator('#fu-peers-body tr[class="fu-row-self"]').waitFor({ state: 'visible' });
+
+   // Verify peer eligibility, auto-selection, and strict XSS escaping
+   const readyBox = page.locator('#fu-peers-body input[data-fu-peer="kh-ready"]');
+   const blockedBox = page.locator('#fu-peers-body input[data-fu-peer="kh-blocked"]');
+   const downBox = page.locator('#fu-peers-body input[data-fu-peer="kh-down"]');
+   assert.equal(await readyBox.isChecked(), true);
+   assert.equal(await readyBox.isDisabled(), false);
+   assert.equal(await blockedBox.isChecked(), false);
+   assert.equal(await blockedBox.isDisabled(), true);
+   assert.equal(await downBox.isChecked(), false);
+   assert.equal(await downBox.isDisabled(), true);
+   assert.equal(await page.evaluate(() => window.__fuXss), undefined, 'peer reason must not execute HTML');
+   assert.ok((await page.locator('#fu-peers-body').textContent()).includes('<img src=x onerror=window.__fuXss=1>'));
+
+   // Verify kill-switch policy toggle calls POST /api/fleet-update/policy with CSRF
+   await page.locator('#fu-policy-disabled').check();
+   await page.waitForFunction(() => document.getElementById('fu-policy-disabled')?.disabled === false);
+   await page.locator('#fu-policy-disabled').uncheck();
+   await page.waitForFunction(() => document.getElementById('fu-policy-disabled')?.disabled === false);
+   assert.deepEqual(state.fleet.policyCalls, [{ disabled: true }, { disabled: false }]);
+
+   // Confirmation guard blocks starting without #fu-confirm checked
+   assert.equal(await page.locator('#fu-confirm').isChecked(), false);
+   await page.locator('#fu-start').click();
+   assert.equal(await page.locator('#fu-error').isVisible(), true);
+   assert.equal(state.fleet.startCalls.length, 0);
+
+   // Verify 0px horizontal overflow at 320/360/390/1440 in EN (LTR) and FA (RTL)
+   const overflow = {};
+   for (const dir of ['ltr', 'rtl']) {
+    await page.evaluate(d => {
+     if (typeof applyLanguage === 'function') applyLanguage(d === 'rtl' ? 'fa' : 'en', false);
+    }, dir);
+    for (const vw of [320, 360, 390, 1440]) {
+     await page.setViewportSize({ width: vw, height: 900 });
+     const m = await page.evaluate(() => ({
+      scrollWidth: document.documentElement.scrollWidth,
+      innerWidth: window.innerWidth,
+      delta: document.documentElement.scrollWidth - window.innerWidth,
+     }));
+     overflow[`${dir}-${vw}`] = m;
+     assert.ok(m.scrollWidth <= m.innerWidth, `fleet modal overflow in ${dir} at ${vw}px: scrollWidth=${m.scrollWidth} innerWidth=${m.innerWidth}`);
+    }
+   }
+   await page.evaluate(() => { if (typeof applyLanguage === 'function') applyLanguage('en', false); });
+   await page.setViewportSize({ width: 1440, height: 900 });
+
+   // GitHub mode start -> live polling -> 100% completion -> stops polling cleanly
+   await page.locator('#fu-version').fill(fixtureNextVersion);
+   await page.locator('#fu-confirm').check();
+   await page.locator('#fu-start').click();
+   await page.locator('#fu-peers-body progress.fu-bar[value="100"]').first().waitFor({ state: 'visible', timeout: 8000 });
+   assert.equal(state.fleet.startCalls.length, 1);
+   assert.equal(state.fleet.startCalls[0].kind, 'json');
+   assert.equal(state.fleet.startCalls[0].csrf, 'fixture-csrf');
+   assert.deepEqual(state.fleet.startCalls[0].body, {
+    mode: 'github',
+    version: fixtureNextVersion,
+    delivery: 'relay',
+    peers: ['kh-ready'],
+    include_self: true,
+    confirm: true
+   });
+   assert.equal(await page.locator('#fu-cancel').isHidden(), true);
+   assert.equal(await page.locator('#fu-confirm').isChecked(), false);
+   const callsAtDone = state.fleet.statusCalls;
+   await page.waitForTimeout(1600);
+   assert.equal(state.fleet.statusCalls, callsAtDone, 'fleet status polling must stop once job finishes');
+
+   // Offline bundle upload sends multipart/form-data with X-CSRF-Token
+   await page.locator('#fu-tab-upload').click();
+   await page.locator('#fu-files').setInputFiles([{
+    name: 'ctunnel-linux-amd64.tar.gz',
+    mimeType: 'application/gzip',
+    buffer: Buffer.from([0x1f, 0x8b, 0x08, 0x00, 0x00, 0x00, 0x00, 0x00])
+   }]);
+   assert.equal(await page.locator('#fu-files-list li').count(), 1);
+   assert.ok((await page.locator('#fu-files-list').textContent()).includes('ctunnel-linux-amd64.tar.gz'));
+   await page.locator('#fu-confirm').check();
+   await page.locator('#fu-start').click();
+   await page.waitForFunction(() => !document.getElementById('fu-files-list').children.length);
+   assert.equal(state.fleet.startCalls.length, 2);
+   const upCall = state.fleet.startCalls[1];
+   assert.equal(upCall.kind, 'multipart');
+   assert.ok(upCall.contentType.startsWith('multipart/form-data; boundary='));
+   assert.equal(upCall.csrf, 'fixture-csrf');
+   assert.ok(upCall.bodyText.includes('filename="ctunnel-linux-amd64.tar.gz"'));
+   assert.ok(upCall.bodyText.includes('name="mode"'));
+   assert.ok(upCall.bodyText.includes('upload'));
+   assert.ok(upCall.bodyText.includes('["kh-ready"]'));
+   assert.ok(upCall.bodyText.includes('name="confirm"'));
+
+   // 409 Conflict shows error cleanly and resumes polling active job
+   await page.locator('#fu-tab-github').click();
+   state.fleet.conflictOnce = true;
+   await page.locator('#fu-confirm').check();
+   await page.locator('#fu-start').click();
+   await page.locator('#fu-error:not([hidden])').waitFor({ state: 'visible' });
+   await page.locator('#fu-cancel:not([hidden])').waitFor({ state: 'visible' });
+   assert.equal(await page.locator('#fu-peers-body progress.fu-bar').first().getAttribute('value'), '55');
+   await page.locator('#fu-cancel').click();
+   await page.locator('#fu-cancel').waitFor({ state: 'hidden' });
+   assert.equal(state.fleet.cancelCalls, 1);
+
+   // Closing modal & reopening via command palette works cleanly
+   await page.keyboard.press('Escape');
+   await page.locator('#dlg-fleet-update[open]').waitFor({ state: 'hidden' });
+   await page.locator('#cmd-open').click();
+   await page.locator('#cmd-search').fill('Update All Servers');
+   await page.locator('#cmd-results li').first().click();
+   await page.locator('#dlg-fleet-update[open]').waitFor({ state: 'visible' });
+   console.log('Fleet update overflow:', JSON.stringify(overflow));
+  } finally { await context.close(); }
+ }
  await exerciseRedesignAndSnow();
+ await exerciseFleetUpdate();
  for (const locale of ['en-US', 'fa-IR']) {
   for (const viewport of [{width:1440,height:900}, {width:390,height:844}]) {
    await exerciseTunnelControls(locale, viewport);
