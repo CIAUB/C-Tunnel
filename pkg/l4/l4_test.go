@@ -10,6 +10,7 @@ import (
 	"runtime"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -298,23 +299,61 @@ func TestDirectModeL4CarriesTCPAndUDP(t *testing.T) {
 	for _, tr := range []string{"tcp", "tcpmux", "ws", "udpmux"} {
 		t.Run("direct-"+tr, func(t *testing.T) {
 			ctx, cancel := context.WithCancel(context.Background())
-			defer cancel()
+			var wg sync.WaitGroup
+			defer func() {
+				cancel()
+				wg.Wait()
+			}()
 			target := services(t)
 			tunPort, fwd := freePort(t), freePort(t)
 			st := &Stats{}
+			khReady := make(chan struct{}, 1)
+			irReady := make(chan struct{}, 1)
 			kharej := Config{
 				Role: "kharej", Transport: tr, Direct: true, Port: tunPort,
 				Token: testToken, Logf: t.Logf,
+				OnReady: func() {
+					select {
+					case khReady <- struct{}{}:
+					default:
+					}
+				},
 			}
 			iran := Config{
 				Role: "iran", Transport: tr, Direct: true, Port: tunPort, RemoteIP: "127.0.0.1",
 				Token: testToken, Pool: 4, Conns: 2,
 				Forwards: []Forward{{Listen: fwd, Target: target}}, Logf: t.Logf,
+				OnReady: func() {
+					select {
+					case irReady <- struct{}{}:
+					default:
+					}
+				},
 			}
-			go func() { _ = Run(ctx, kharej, nil) }()
-			time.Sleep(150 * time.Millisecond)
-			go func() { _ = Run(ctx, iran, st) }()
-			time.Sleep(250 * time.Millisecond)
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				_ = Run(ctx, kharej, nil)
+			}()
+			select {
+			case <-khReady:
+			case <-time.After(5 * time.Second):
+				t.Fatal("kharej direct listener did not become ready")
+			}
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				_ = Run(ctx, iran, st)
+			}()
+			select {
+			case <-irReady:
+			case <-time.After(5 * time.Second):
+				t.Fatal("iran direct forwarder did not become ready")
+			}
+			deadline := time.Now().Add(5 * time.Second)
+			for st.Links.Load() == 0 && time.Now().Before(deadline) {
+				time.Sleep(25 * time.Millisecond)
+			}
 			roundTrip(t, fwd, 1<<20, !Mux(tr))
 			udpTrip(t, fwd)
 		})
