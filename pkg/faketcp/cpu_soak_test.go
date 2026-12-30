@@ -129,7 +129,13 @@ func TestFakeTCPStreamConnThrottlesAndRestores(t *testing.T) {
 	if !fc.slow.Load() {
 		t.Fatal("streamConn did not enter slow mode after idle threshold")
 	}
-	if _, err := fc.Write([]byte("wake")); err != nil {
+	if _, err := fc.Write([]byte("12345678")); err != nil {
+		t.Fatal(err)
+	}
+	if !fc.slow.Load() {
+		t.Fatal("streamConn woke from slow mode on 8-byte keepalive header")
+	}
+	if _, err := fc.Write([]byte("wake-data-frame")); err != nil {
 		t.Fatal(err)
 	}
 	if fc.slow.Load() {

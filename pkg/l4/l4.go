@@ -161,7 +161,7 @@ func profileTuning(profile string) profileSpec {
 	switch p {
 	case catalog.ProfileHyper:
 		return profileSpec{
-			pool: 32, maxBurst: 128, conns: 8, pckConns: 4,
+			pool: 32, maxBurst: 384, conns: 8, pckConns: 4,
 			smuxRecvBuf: 48 << 20, smuxStreamBuf: 12 << 20,
 			kcpWindow: 8192, kcpPCKWindow: 16384, kcpGameWindow: 2048,
 			kcpInterval: 5, kcpGameTick: 3, kcpSockBuf: 16 << 20,
@@ -169,7 +169,7 @@ func profileTuning(profile string) profileSpec {
 		}
 	case catalog.ProfileTurbo:
 		return profileSpec{
-			pool: 16, maxBurst: 64, conns: 4, pckConns: 2,
+			pool: 16, maxBurst: 192, conns: 4, pckConns: 2,
 			smuxRecvBuf: 24 << 20, smuxStreamBuf: 6 << 20,
 			kcpWindow: 4096, kcpPCKWindow: 8192, kcpGameWindow: 1024,
 			kcpInterval: 10, kcpGameTick: 5, kcpSockBuf: 8 << 20,
@@ -177,7 +177,7 @@ func profileTuning(profile string) profileSpec {
 		}
 	default: // ProfileEco
 		return profileSpec{
-			pool: 8, maxBurst: 32, conns: 2, pckConns: 1,
+			pool: 8, maxBurst: 64, conns: 2, pckConns: 1,
 			smuxRecvBuf: 8 << 20, smuxStreamBuf: 2 << 20,
 			kcpWindow: 2048, kcpPCKWindow: 4096, kcpGameWindow: 512,
 			kcpInterval: 12, kcpGameTick: 5, kcpSockBuf: 4 << 20,

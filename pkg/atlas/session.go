@@ -272,6 +272,9 @@ drainedProbes:
 }
 
 func (s *Session) OpenStream() (net.Conn, error) {
+	// Preallocate stream state outside the session mutex so concurrent opens do
+	// not serialize map and channel allocations behind reads and writes.
+	st := newStream(s, 0)
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.err != nil {
@@ -284,8 +287,9 @@ func (s *Session) OpenStream() (net.Conn, error) {
 	if len(s.streams) >= maxStreams || s.next >= ^uint32(0)-1 {
 		return nil, errors.New("atlas: stream limit")
 	}
-	st := s.addStream(s.next)
+	st.id = s.next
 	s.next += 2
+	s.streams[st.id] = st
 	s.enqueue(frame{op: openStream, id: st.id, off: cumulativeCredit})
 	if s.err != nil {
 		return nil, s.err
@@ -307,11 +311,15 @@ func (s *Session) AcceptStream() (net.Conn, error) {
 	}
 }
 
-func (s *Session) addStream(id uint32) *Stream {
-	st := &Stream{
+func newStream(s *Session, id uint32) *Stream {
+	return &Stream{
 		s: s, id: id, readWake: make(chan struct{}, 1), writeWake: make(chan struct{}, 1),
 		in: make(map[uint64]*reservation), pending: make(map[uint64]piece), out: make(map[*outgoing]struct{}),
 	}
+}
+
+func (s *Session) addStream(id uint32) *Stream {
+	st := newStream(s, id)
 	s.streams[id] = st
 	return st
 }

@@ -35,7 +35,7 @@ const (
 	maxUDPFlows          = 4096
 	maxPool              = 1024
 	maxInFlightDials     = 64
-	maxPendingPerIP      = 64
+	maxPendingPerIP      = 256
 	maxPending           = 1024
 	maxActiveTCPForwards = 8192
 	minMaxMuxSessions    = 64
@@ -766,6 +766,11 @@ func (s *server) pingPoolOnce() {
 }
 
 func (s *server) stream(ctx context.Context, target streamTarget) (net.Conn, error) {
+	c, _, err := s.streamWithPeer(ctx, target)
+	return c, err
+}
+
+func (s *server) streamWithPeer(ctx context.Context, target streamTarget) (net.Conn, context.Context, error) {
 	deadline := time.NewTimer(streamWait)
 	defer deadline.Stop()
 	var retry <-chan time.Time
@@ -789,23 +794,24 @@ func (s *server) stream(ctx context.Context, target streamTarget) (net.Conn, err
 			_ = c.SetDeadline(time.Time{})
 			if err == nil {
 				if target.kind == kindUDP {
-					return datagramFlow(c, true)
+					dc, derr := datagramFlow(c, true)
+					return dc, peerRun, derr
 				}
-				return s.cfg.frameMuxTCP(c, target.kind), nil
+				return s.cfg.frameMuxTCP(c, target.kind), peerRun, nil
 			}
 			c.Close()
 			// Opening another stream on the same legacy mux cannot change
 			// its authenticated policy. Fail this stream without spinning.
 			if errors.Is(err, ErrUnsealedTarget) {
-				return nil, err
+				return nil, nil, err
 			}
 			if failAttempt == 0 {
 				failAttempt++
 				select {
 				case <-ctx.Done():
-					return nil, ctx.Err()
+					return nil, nil, ctx.Err()
 				case <-deadline.C:
-					return nil, err
+					return nil, nil, err
 				default:
 				}
 				continue
@@ -816,10 +822,10 @@ func (s *server) stream(ctx context.Context, target streamTarget) (net.Conn, err
 			select {
 			case <-ctx.Done():
 				bt.Stop()
-				return nil, ctx.Err()
+				return nil, nil, ctx.Err()
 			case <-deadline.C:
 				bt.Stop()
-				return nil, err
+				return nil, nil, err
 			case <-bt.C:
 			}
 			continue
@@ -834,9 +840,9 @@ func (s *server) stream(ctx context.Context, target streamTarget) (net.Conn, err
 		case <-wait:
 		case <-retry:
 		case <-deadline.C:
-			return nil, errors.New("no connection from the Kharej server")
+			return nil, nil, errors.New("no connection from the Kharej server")
 		case <-ctx.Done():
-			return nil, ctx.Err()
+			return nil, nil, ctx.Err()
 		}
 	}
 }
@@ -868,11 +874,28 @@ func (s *server) take() (net.Conn, *sessionAuth, context.Context) {
 			_ = pc.c.Close()
 		}
 	}
+	var stack [8]muxSession
 	s.mu.Lock()
-	defer s.mu.Unlock()
-	for range s.sessions {
-		m := s.sessions[s.next%len(s.sessions)]
-		s.next++
+	n := len(s.sessions)
+	if n == 0 {
+		s.mu.Unlock()
+		return nil, nil, nil
+	}
+	var snap []muxSession
+	if n <= len(stack) {
+		snap = stack[:n]
+	} else {
+		snap = make([]muxSession, n)
+	}
+	copy(snap, s.sessions)
+	start := s.next % n
+	if start < 0 {
+		start += n
+	}
+	s.next = (start + 1) % n
+	s.mu.Unlock()
+	for i := range snap {
+		m := snap[(start+i)%n]
 		if st, err := m.sess.OpenStream(); err == nil {
 			return st, m.auth, nil
 		}
@@ -924,13 +947,20 @@ func (s *server) serveTCP(ctx context.Context, ln net.Listener, target int) {
 				u.Close()
 				return
 			}
-			st, err := s.stream(ctx, route)
+			st, peerRun, err := s.streamWithPeer(ctx, route)
 			if err != nil {
 				if ctx.Err() == nil {
 					s.logErr("forward tcp port -> %d: %v", target, err)
 				}
 				u.Close()
 				return
+			}
+			if peerRun != nil {
+				stopPeer := context.AfterFunc(peerRun, func() {
+					abortCarrier(st)
+					_ = u.Close()
+				})
+				defer stopPeer()
 			}
 			s.carry(func() { pipe(ctx, u, st, &s.st.Down, &s.st.Up, s.limDown, s.limUp, s.cfg.StreamTLS) })
 		}()
@@ -1114,7 +1144,7 @@ func (s *server) serveUDP(ctx context.Context, pc *net.UDPConn, target int) {
 			pending[addr] = true
 			first := append([]byte(nil), buf[:n]...)
 			go func() {
-				st, err := s.stream(ctx, streamTarget{kind: kindUDP, port: target})
+				st, peerRun, err := s.streamWithPeer(ctx, streamTarget{kind: kindUDP, port: target})
 				mu.Lock()
 				delete(pending, addr)
 				if err != nil {
@@ -1130,6 +1160,10 @@ func (s *server) serveUDP(ctx context.Context, pc *net.UDPConn, target int) {
 				f.send(first, s.st)
 				register(addr, f)
 				mu.Unlock()
+				if peerRun != nil {
+					stopPeer := context.AfterFunc(peerRun, f.abort)
+					defer stopPeer()
+				}
 				go f.runWriter(s.st)
 				receive(f, addr)
 			}()

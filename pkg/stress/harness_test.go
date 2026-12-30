@@ -52,8 +52,32 @@ func TestMain(m *testing.M) {
 		}
 		runtime.SetMutexProfileFraction(10)
 		runtime.SetBlockProfileRate(10000)
+		// Warm up Go's mutex/block profiler hash tables once before the first
+		// test baseline snapshot so the one-time allocation is not blamed on it.
+		warmProfilerTables()
 	}
 	os.Exit(m.Run())
+}
+
+func warmProfilerTables() {
+	var mu sync.Mutex
+	var wg sync.WaitGroup
+	for range 64 {
+		ready := make(chan struct{})
+		mu.Lock()
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			close(ready)
+			mu.Lock()
+			mu.Unlock()
+		}()
+		<-ready
+		runtime.Gosched()
+		time.Sleep(50 * time.Microsecond)
+		mu.Unlock()
+		wg.Wait()
+	}
 }
 
 func scaledCount(base, minVal int) int {

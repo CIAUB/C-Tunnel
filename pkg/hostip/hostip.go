@@ -7,7 +7,9 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"net/netip"
 	"os/exec"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -31,6 +33,7 @@ const (
 	attemptTimeout = 3 * time.Second
 	totalTimeout   = 6 * time.Second
 	cacheTTL       = 10 * time.Minute
+	ifaceCacheTTL  = 10 * time.Second
 	retryAfter     = time.Minute
 )
 
@@ -41,9 +44,18 @@ type cache struct {
 	retry   time.Time
 }
 
+type ifaceSnapshot struct {
+	mu      sync.RWMutex
+	expires time.Time
+	local4  []string
+	local6  []string
+	addrSet map[netip.Addr]struct{}
+}
+
 var (
-	cache4 cache
-	cache6 cache
+	cache4    cache
+	cache6    cache
+	ifaceSnap ifaceSnapshot
 )
 
 var client4 = &http.Client{
@@ -81,7 +93,7 @@ func Public4() string {
 	return ""
 }
 
-// ResetCache clears cached public IP lookup results (used in tests).
+// ResetCache clears cached public IP and local interface lookup results (used in tests).
 func ResetCache() {
 	cache4.Lock()
 	cache4.ip, cache4.expires, cache4.retry = "", time.Time{}, time.Time{}
@@ -89,6 +101,12 @@ func ResetCache() {
 	cache6.Lock()
 	cache6.ip, cache6.expires, cache6.retry = "", time.Time{}, time.Time{}
 	cache6.Unlock()
+	ifaceSnap.mu.Lock()
+	ifaceSnap.expires = time.Time{}
+	ifaceSnap.local4 = nil
+	ifaceSnap.local6 = nil
+	ifaceSnap.addrSet = nil
+	ifaceSnap.mu.Unlock()
 }
 
 func fetchIP(parent context.Context, hc *http.Client, url string, v6 bool) string {
@@ -157,24 +175,47 @@ func UsableForTunnels(ifc net.Interface) bool {
 	return true
 }
 
-// Local4List lists the IPv4 addresses a tunnel can be bound to: the one on
-// the route to the internet first, then those of the other usable interfaces.
-func Local4List() []string {
-	out := []string{}
-	seen := map[string]bool{}
-	add := func(ip string) {
-		if ip != "" && !seen[ip] {
-			seen[ip] = true
-			out = append(out, ip)
+func refreshIfaceSnapshot() {
+	ifaceSnap.mu.Lock()
+	defer ifaceSnap.mu.Unlock()
+	now := time.Now()
+	if now.Before(ifaceSnap.expires) {
+		return
+	}
+	local4 := []string{}
+	local6 := []string{}
+	addrSet := make(map[netip.Addr]struct{})
+
+	seen4 := map[string]bool{}
+	seen6 := map[string]bool{}
+	add4 := func(ip string) {
+		if ip != "" && !seen4[ip] {
+			seen4[ip] = true
+			local4 = append(local4, ip)
 		}
 	}
+
+	if allAddrs, err := net.InterfaceAddrs(); err == nil {
+		for _, a := range allAddrs {
+			if ipnet, ok := a.(*net.IPNet); ok {
+				if addr, ok := netip.AddrFromSlice(ipnet.IP); ok {
+					addrSet[addr.Unmap()] = struct{}{}
+				}
+			}
+		}
+	}
+
 	ifaces, err := net.Interfaces()
 	if err != nil {
-		add(route4())
-		return out
+		add4(route4())
+		ifaceSnap.local4 = local4
+		ifaceSnap.local6 = local6
+		ifaceSnap.addrSet = addrSet
+		ifaceSnap.expires = now.Add(time.Second)
+		return
 	}
-	usable := map[string]bool{}
-	var rest []string
+	usable4 := map[string]bool{}
+	var rest4 []string
 	for _, ifc := range ifaces {
 		if !UsableForTunnels(ifc) {
 			continue
@@ -184,58 +225,113 @@ func Local4List() []string {
 			continue
 		}
 		for _, a := range addrs {
-			if ipnet, ok := a.(*net.IPNet); ok {
-				ip4 := ipnet.IP.To4()
-				if ip4 != nil && !ip4.IsLoopback() && !ip4.IsLinkLocalUnicast() {
-					usable[ip4.String()] = true
-					rest = append(rest, ip4.String())
+			ipnet, ok := a.(*net.IPNet)
+			if !ok {
+				continue
+			}
+			if ip4 := ipnet.IP.To4(); ip4 != nil {
+				if !ip4.IsLoopback() && !ip4.IsLinkLocalUnicast() {
+					s := ip4.String()
+					usable4[s] = true
+					rest4 = append(rest4, s)
+				}
+			} else if ipnet.IP.IsGlobalUnicast() {
+				s := ipnet.IP.String()
+				if !seen6[s] {
+					seen6[s] = true
+					local6 = append(local6, s)
 				}
 			}
 		}
 	}
-	if r := route4(); usable[r] {
-		add(r)
+	if r := route4(); usable4[r] {
+		add4(r)
 	}
-	for _, ip := range rest {
-		add(ip)
+	for _, ip := range rest4 {
+		add4(ip)
+	}
+	ifaceSnap.local4 = local4
+	ifaceSnap.local6 = local6
+	ifaceSnap.addrSet = addrSet
+	ifaceSnap.expires = now.Add(ifaceCacheTTL)
+}
+
+func withIfaceSnapshot() {
+	ifaceSnap.mu.RLock()
+	valid := time.Now().Before(ifaceSnap.expires)
+	ifaceSnap.mu.RUnlock()
+	if !valid {
+		refreshIfaceSnapshot()
+	}
+}
+
+// Local4List lists the IPv4 addresses a tunnel can be bound to: the one on
+// the route to the internet first, then those of the other usable interfaces.
+func Local4List() []string {
+	withIfaceSnapshot()
+	ifaceSnap.mu.RLock()
+	out := slices.Clone(ifaceSnap.local4)
+	ifaceSnap.mu.RUnlock()
+	if out == nil {
+		return []string{}
 	}
 	return out
 }
 
 // Local4 returns the primary local IPv4 address for binding tunnels.
 func Local4() string {
-	if list := Local4List(); len(list) > 0 {
-		return list[0]
+	ifaceSnap.mu.RLock()
+	if time.Now().Before(ifaceSnap.expires) {
+		var ip string
+		if len(ifaceSnap.local4) > 0 {
+			ip = ifaceSnap.local4[0]
+		}
+		ifaceSnap.mu.RUnlock()
+		return ip
 	}
-	return ""
+	ifaceSnap.mu.RUnlock()
+	refreshIfaceSnapshot()
+	ifaceSnap.mu.RLock()
+	var ip string
+	if len(ifaceSnap.local4) > 0 {
+		ip = ifaceSnap.local4[0]
+	}
+	ifaceSnap.mu.RUnlock()
+	return ip
 }
 
 // Local6List lists usable interface IPv6 addresses for binding tunnels.
 func Local6List() []string {
-	out := []string{}
-	ifaces, _ := net.Interfaces()
-	seen := map[string]bool{}
-	for _, ifc := range ifaces {
-		if !UsableForTunnels(ifc) {
-			continue
-		}
-		addrs, _ := ifc.Addrs()
-		for _, addr := range addrs {
-			if ipnet, ok := addr.(*net.IPNet); ok && ipnet.IP.To4() == nil && ipnet.IP.IsGlobalUnicast() && !seen[ipnet.IP.String()] {
-				seen[ipnet.IP.String()] = true
-				out = append(out, ipnet.IP.String())
-			}
-		}
+	withIfaceSnapshot()
+	ifaceSnap.mu.RLock()
+	out := slices.Clone(ifaceSnap.local6)
+	ifaceSnap.mu.RUnlock()
+	if out == nil {
+		return []string{}
 	}
 	return out
 }
 
 // Local6 returns a usable address for binding an IPv6 tunnel.
 func Local6() string {
-	if list := Local6List(); len(list) > 0 {
-		return list[0]
+	ifaceSnap.mu.RLock()
+	if time.Now().Before(ifaceSnap.expires) {
+		var ip string
+		if len(ifaceSnap.local6) > 0 {
+			ip = ifaceSnap.local6[0]
+		}
+		ifaceSnap.mu.RUnlock()
+		return ip
 	}
-	return ""
+	ifaceSnap.mu.RUnlock()
+	refreshIfaceSnapshot()
+	ifaceSnap.mu.RLock()
+	var ip string
+	if len(ifaceSnap.local6) > 0 {
+		ip = ifaceSnap.local6[0]
+	}
+	ifaceSnap.mu.RUnlock()
+	return ip
 }
 
 var client6 = &http.Client{
@@ -275,20 +371,23 @@ func Public6() string {
 
 // OnInterface reports whether addr is configured on any local network interface.
 func OnInterface(addr string) bool {
-	ip := net.ParseIP(strings.TrimSpace(addr))
-	if ip == nil {
-		return false
-	}
-	addrs, err := net.InterfaceAddrs()
+	ip, err := netip.ParseAddr(strings.TrimSpace(addr))
 	if err != nil {
 		return false
 	}
-	for _, a := range addrs {
-		if ipnet, ok := a.(*net.IPNet); ok && ipnet.IP.Equal(ip) {
-			return true
-		}
+	key := ip.Unmap()
+	ifaceSnap.mu.RLock()
+	if time.Now().Before(ifaceSnap.expires) {
+		_, ok := ifaceSnap.addrSet[key]
+		ifaceSnap.mu.RUnlock()
+		return ok
 	}
-	return false
+	ifaceSnap.mu.RUnlock()
+	refreshIfaceSnapshot()
+	ifaceSnap.mu.RLock()
+	_, ok := ifaceSnap.addrSet[key]
+	ifaceSnap.mu.RUnlock()
+	return ok
 }
 
 var runCurl = func(ctx context.Context, flag, url string) ([]byte, error) {

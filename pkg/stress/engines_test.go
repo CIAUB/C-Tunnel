@@ -23,6 +23,7 @@ import (
 
 	"ctunnel/pkg/catalog"
 	"ctunnel/pkg/fleetupdate"
+	"ctunnel/pkg/hostip"
 	"ctunnel/pkg/l4"
 	"ctunnel/pkg/notify"
 	"ctunnel/pkg/pathctl"
@@ -443,6 +444,7 @@ type tunnelPair struct {
 	fwdPort    int
 	udpFwdPort int
 	iranStats  *l4.Stats
+	stopProxy  func()
 	stopAll    func()
 	killPeer   func()
 	startPeer  func() error
@@ -459,9 +461,10 @@ func startTunnelPair(t *testing.T, ctx context.Context, spec l4EngineSpec, tcpTa
 	fwdPort = freeBothPort(t, tunPort)
 
 	dialPort := tunPort
+	var lossProxy *udpLossProxy
 	if spec.lossyUDPProxy && !spec.direct {
-		proxy := startUDPLossProxy(t, tunPort, 5, 12*time.Millisecond)
-		dialPort = proxy.port
+		lossProxy = startUDPLossProxy(t, tunPort, 5, 12*time.Millisecond)
+		dialPort = lossProxy.port
 	}
 
 	forwards := []l4.Forward{{Listen: fwdPort, Target: tcpTarget}}
@@ -509,6 +512,19 @@ func startTunnelPair(t *testing.T, ctx context.Context, spec l4EngineSpec, tcpTa
 		iranCfg.RemoteIP = "127.0.0.1"
 		kharejCfg.Port = tunPort
 		kharejCfg.RemoteIP = ""
+	}
+	if spec.transport == "pck" {
+		// Give the two raw packet sockets distinct loopback source addresses so
+		// StrictPath resolves lo via policy routing on both ends.
+		if spec.direct {
+			kharejCfg.LocalIP, kharejCfg.RemoteIP = "127.0.0.1", "127.0.0.2"
+			iranCfg.LocalIP, iranCfg.RemoteIP = "127.0.0.2", "127.0.0.1"
+		} else {
+			iranCfg.LocalIP, iranCfg.RemoteIP = "127.0.0.1", "127.0.0.2"
+			kharejCfg.LocalIP, kharejCfg.RemoteIP = "127.0.0.2", "127.0.0.1"
+		}
+		iranCfg.Path, _ = hostip.ParsePath(iranCfg.LocalIP, iranCfg.RemoteIP)
+		kharejCfg.Path, _ = hostip.ParsePath(kharejCfg.LocalIP, kharejCfg.RemoteIP)
 	}
 	if spec.streamTLS {
 		if spec.direct {
@@ -634,11 +650,16 @@ func startTunnelPair(t *testing.T, ctx context.Context, spec l4EngineSpec, tcpTa
 		return nil, fmt.Errorf("links never established (%v)", err)
 	}
 
+	var stopProxy func()
+	if lossProxy != nil {
+		stopProxy = lossProxy.close
+	}
 	var stopOnce sync.Once
 	tp := &tunnelPair{
 		fwdPort:    fwdPort,
 		udpFwdPort: udpFwdPort,
 		iranStats:  iranStats,
+		stopProxy:  stopProxy,
 		killPeer: func() {
 			peerMu.Lock()
 			c := peerCancel
@@ -660,6 +681,9 @@ func startTunnelPair(t *testing.T, ctx context.Context, spec l4EngineSpec, tcpTa
 		},
 		stopAll: func() {
 			stopOnce.Do(func() {
+				if stopProxy != nil {
+					stopProxy()
+				}
 				rootCancel()
 				peerMu.Lock()
 				if peerCancel != nil {
@@ -1114,6 +1138,12 @@ func runL4Stress(t *testing.T, spec l4EngineSpec) {
 	activeEnd := snapshotRuntime()
 	prof.stopCPU()
 	peakHeap, peakRSS := pt.finish()
+
+	// Close any auxiliary loss proxy before Phase 4 drain so its sockets and
+	// goroutines are not attributed to the engine under test.
+	if pair.stopProxy != nil {
+		pair.stopProxy()
+	}
 
 	// Phase 4: Dual measurement — idle CPU while engine is still running, then full drain + teardown.
 	idleWin := min(5*time.Second, *flagDrain)

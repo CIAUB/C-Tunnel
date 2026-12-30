@@ -23,7 +23,15 @@ const (
 	handshakeTimeout = 10 * time.Second
 	headerSize       = 4
 	maxPayload       = 16*1024 - headerSize - MaxPadding
+	maxFrameBufSize  = 16 * 1024
 )
+
+var frameBufPool = sync.Pool{
+	New: func() any {
+		b := make([]byte, maxFrameBufSize)
+		return &b
+	},
+}
 
 // Options controls WebSocket padding or TCP shaping intensity and optional jitter.
 type Options struct {
@@ -135,6 +143,7 @@ type stream struct {
 	readErr error
 	header  [headerSize]byte
 	headerN int
+	bodyPtr *[]byte
 	body    []byte
 	bodyN   int
 	pending []byte
@@ -142,7 +151,15 @@ type stream struct {
 	writeMu     sync.Mutex
 	writeErr    error
 	writeClosed bool
-	out         []byte
+}
+
+func (c *stream) releaseBody() {
+	if c.bodyPtr != nil {
+		frameBufPool.Put(c.bodyPtr)
+		c.bodyPtr = nil
+	}
+	c.body = nil
+	c.pending = nil
 }
 
 // makeFrameBuffer reserves a power-of-two capacity to
@@ -167,6 +184,9 @@ func (c *stream) Read(p []byte) (int, error) {
 	}
 	n := copy(p, c.pending)
 	c.pending = c.pending[n:]
+	if len(c.pending) == 0 && c.bodyN == 0 {
+		c.releaseBody()
+	}
 	return n, nil
 }
 
@@ -188,9 +208,17 @@ func (c *stream) readRecord() error {
 
 	size := payload + padding
 	// A timed-out frame keeps its header, so resuming it reuses the same buffer.
-	if size > len(c.body) {
+	if c.body == nil || size > len(c.body) {
 		c.pending = nil
-		c.body = makeFrameBuffer(size)
+		if c.bodyPtr == nil {
+			bp := frameBufPool.Get().(*[]byte)
+			c.bodyPtr = bp
+			c.body = *bp
+		}
+		if size > len(c.body) {
+			c.releaseBody()
+			c.body = makeFrameBuffer(size)
+		}
 	}
 	n, err = io.ReadFull(c.Conn, c.body[c.bodyN:size])
 	c.bodyN += n
@@ -216,8 +244,7 @@ func (c *stream) recordReadError(err error) error {
 
 func (c *stream) finishRead(err error) error {
 	c.readErr = err
-	c.body = nil
-	c.pending = nil
+	c.releaseBody()
 	return err
 }
 
@@ -253,10 +280,14 @@ func (c *stream) Write(p []byte) (int, error) {
 func (c *stream) writeRecord(payload []byte, padding int) error {
 	payloadEnd := headerSize + len(payload)
 	end := payloadEnd + padding
-	if end > len(c.out) {
-		c.out = makeFrameBuffer(end)
+	var frame []byte
+	if end <= maxFrameBufSize {
+		bp := frameBufPool.Get().(*[]byte)
+		defer frameBufPool.Put(bp)
+		frame = (*bp)[:end]
+	} else {
+		frame = makeFrameBuffer(end)[:end]
 	}
-	frame := c.out[:end]
 	binary.BigEndian.PutUint16(frame[:2], uint16(len(payload)))
 	binary.BigEndian.PutUint16(frame[2:headerSize], uint16(padding))
 	copy(frame[headerSize:payloadEnd], payload)
@@ -267,7 +298,6 @@ func (c *stream) writeRecord(payload []byte, padding int) error {
 	}
 	if err != nil {
 		c.writeErr = err
-		c.out = nil
 	}
 	return err
 }
@@ -283,13 +313,19 @@ func (c *stream) CloseWrite() error {
 		return err
 	}
 	c.writeClosed = true
-	c.out = nil
 	return nil
 }
 
 // Close terminates the underlying connection and unblocks both directions.
 func (c *stream) Close() error {
-	return c.UnderlyingConn().Close()
+	err := c.UnderlyingConn().Close()
+	if c.readMu.TryLock() {
+		if len(c.pending) == 0 && c.bodyN == 0 {
+			c.releaseBody()
+		}
+		c.readMu.Unlock()
+	}
+	return err
 }
 
 // UnderlyingConn returns the transport connection for caller-side tuning.

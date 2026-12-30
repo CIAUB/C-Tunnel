@@ -119,15 +119,15 @@ func (st *Stream) receive(f frame) {
 }
 
 func (st *Stream) Read(b []byte) (int, error) {
+	if len(b) == 0 {
+		return 0, nil
+	}
 	st.readMu.Lock()
 	defer st.readMu.Unlock()
 	s := st.s
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	total := 0
-	if len(b) == 0 {
-		return 0, nil
-	}
 	for {
 		if st.closed {
 			return 0, net.ErrClosed
@@ -219,6 +219,9 @@ func (st *Stream) WriteSetup(p []byte) (int, error) {
 }
 
 func (st *Stream) write(p []byte, setup bool) (int, error) {
+	if len(p) == 0 {
+		return 0, nil
+	}
 	st.writeMu.Lock()
 	defer st.writeMu.Unlock()
 	s := st.s

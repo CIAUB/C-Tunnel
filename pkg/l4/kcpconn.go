@@ -18,10 +18,13 @@ const (
 	kcpMaxFrame        = 65534
 	kcpWriteChunk      = 16 << 10
 	kcpPing            = 0xffff
-	kcpLinger          = 10 * time.Second
+	kcpLinger          = 1500 * time.Millisecond
+	kcpLingerMin       = 200 * time.Millisecond
+	kcpLingerInterval  = 40
 	kcpFastInterval    = 10
 	kcpIdleInterval    = 500
-	kcpIdleSwitchAfter = 5 * time.Second
+	kcpIdleSwitchAfter = 1 * time.Second
+	smuxHeaderSize     = 8
 )
 
 var (
@@ -53,7 +56,9 @@ type kcpConn struct {
 
 	closeOnce sync.Once
 	done      chan struct{}
+	wakeIdle  chan struct{}
 	lmu       sync.Mutex
+	aborted   bool
 	linger    *time.Timer
 
 	tmu        sync.Mutex
@@ -69,6 +74,7 @@ func newKCPConn(s *kcp.UDPSession) *kcpConn {
 		lastRx:     now,
 		lastTx:     now,
 		done:       make(chan struct{}),
+		wakeIdle:   make(chan struct{}, 1),
 	}
 	c.lastData.Store(now.UnixNano())
 	go c.keepalive()
@@ -76,11 +82,20 @@ func newKCPConn(s *kcp.UDPSession) *kcpConn {
 }
 
 func (c *kcpConn) active() {
+	select {
+	case <-c.done:
+		return
+	default:
+	}
 	c.lastData.Store(time.Now().UnixNano())
 	c.tmu.Lock()
 	if c.slow {
 		c.slow = false
 		c.UDPSession.SetNoDelay(1, kcpFastInterval, 2, 1)
+		select {
+		case c.wakeIdle <- struct{}{}:
+		default:
+		}
 	}
 	c.tmu.Unlock()
 }
@@ -98,14 +113,14 @@ func (c *kcpConn) idleTick() {
 }
 
 func (c *kcpConn) keepalive() {
-	iv := max(kcpKeepalive/3, 5*time.Second)
-	tk := time.NewTicker(iv)
-	defer tk.Stop()
+	timer := time.NewTimer(kcpIdleSwitchAfter)
+	defer timer.Stop()
 	for {
 		select {
 		case <-c.done:
 			return
-		case <-tk.C:
+		case <-c.wakeIdle:
+		case <-timer.C:
 		}
 		c.idleTick()
 		c.wmu.Lock()
@@ -113,17 +128,36 @@ func (c *kcpConn) keepalive() {
 			c.wmu.Unlock()
 			return
 		}
-		if time.Since(c.lastTx) < kcpKeepalive {
+		sinceTx := time.Since(c.lastTx)
+		if sinceTx >= kcpKeepalive {
+			binary.BigEndian.PutUint16(c.whdr[:], kcpPing)
+			_, err := c.UDPSession.WriteBuffers([][]byte{c.whdr[:]})
+			c.lastTx = time.Now()
+			sinceTx = 0
 			c.wmu.Unlock()
-			continue
+			if err != nil {
+				return
+			}
+		} else {
+			c.wmu.Unlock()
 		}
-		binary.BigEndian.PutUint16(c.whdr[:], kcpPing)
-		_, err := c.UDPSession.WriteBuffers([][]byte{c.whdr[:]})
-		c.lastTx = time.Now()
-		c.wmu.Unlock()
-		if err != nil {
-			return
+		wait := max(50*time.Millisecond, kcpKeepalive-sinceTx)
+		c.tmu.Lock()
+		isSlow := c.slow
+		c.tmu.Unlock()
+		if !isSlow {
+			idleWait := max(50*time.Millisecond, kcpIdleSwitchAfter-time.Since(time.Unix(0, c.lastData.Load())))
+			if idleWait < wait {
+				wait = idleWait
+			}
 		}
+		if !timer.Stop() {
+			select {
+			case <-timer.C:
+			default:
+			}
+		}
+		timer.Reset(wait)
 	}
 }
 
@@ -278,17 +312,58 @@ func (c *kcpConn) CloseWrite() error {
 	return err
 }
 
+func (c *kcpConn) stopLingerAndClose() {
+	c.lmu.Lock()
+	c.aborted = true
+	if c.linger != nil {
+		c.linger.Stop()
+		c.linger = nil
+	}
+	c.lmu.Unlock()
+	_ = c.UDPSession.Close()
+}
+
 func (c *kcpConn) Close() error {
 	c.closeOnce.Do(func() {
 		close(c.done)
-		// Bound graceful shutdown even if a stalled writer still holds wmu.
 		s := c.UDPSession
-		t := time.AfterFunc(kcpLinger, func() { _ = s.Close() })
+		// Bound graceful shutdown even if a stalled writer still holds wmu.
 		c.lmu.Lock()
-		c.linger = t
+		if !c.aborted {
+			c.linger = time.AfterFunc(kcpLinger, func() {
+				c.lmu.Lock()
+				if c.aborted {
+					c.lmu.Unlock()
+					return
+				}
+				c.aborted = true
+				c.linger = nil
+				c.lmu.Unlock()
+				_ = s.Close()
+			})
+		}
 		c.lmu.Unlock()
-		_ = c.CloseWrite()
+		cwErr := c.CloseWrite()
 		_ = c.SetReadDeadline(time.Now())
+		if cwErr != nil {
+			c.stopLingerAndClose()
+			return
+		}
+		// Slow the KCP update tick while waiting for FIN delivery, and scale
+		// linger to the session RTO (200ms..1500ms) instead of a fixed 10s.
+		c.tmu.Lock()
+		c.slow = true
+		s.SetNoDelay(1, kcpLingerInterval, 2, 1)
+		c.tmu.Unlock()
+		linger := kcpLinger
+		if rto := s.GetRTO(); rto > 0 {
+			linger = min(kcpLinger, max(kcpLingerMin, 2*time.Duration(rto)*time.Millisecond))
+		}
+		c.lmu.Lock()
+		if !c.aborted && c.linger != nil {
+			c.linger.Reset(linger)
+		}
+		c.lmu.Unlock()
 	})
 	return nil
 }
@@ -296,13 +371,7 @@ func (c *kcpConn) Close() error {
 // abort wakes a blocked writer before touching the framing lock. Closing the
 // session directly also bypasses the application-level FIN and linger.
 func (c *kcpConn) abort() {
-	c.lmu.Lock()
-	if c.linger != nil {
-		c.linger.Stop()
-		c.linger = nil
-	}
-	c.lmu.Unlock()
-	_ = c.UDPSession.Close()
+	c.stopLingerAndClose()
 	c.closeOnce.Do(func() { close(c.done) })
 }
 
@@ -380,14 +449,17 @@ func (c *idleKCPConn) pathActive() bool {
 
 func (c *idleKCPConn) Read(p []byte) (int, error) {
 	n, err := c.UDPSession.Read(p)
-	if n > 0 {
+	// Ignore 8-byte smux NOP keepalive headers so idle sessions remain at 2 Hz.
+	if n > smuxHeaderSize {
 		c.touch()
 	}
 	return n, err
 }
 
 func (c *idleKCPConn) Write(p []byte) (int, error) {
-	c.touch()
+	if len(p) > smuxHeaderSize {
+		c.touch()
+	}
 	return c.UDPSession.Write(p)
 }
 

@@ -401,7 +401,15 @@ func (w *replayWindow) peekMax() uint64 {
 	return w.maxSeq
 }
 
+var rxBufPool = sync.Pool{
+	New: func() any {
+		b := make([]byte, maxPacketBytes)
+		return &b
+	},
+}
+
 type rxPacket struct {
+	buf  *[]byte
 	data []byte
 	addr net.Addr
 }
@@ -439,12 +447,12 @@ func udpPortOf(addr net.Addr) uint16 {
 	return 0
 }
 
-func makeAAD(pkt []byte, hlen int, sessionID, seq64 uint64) []byte {
+func makeAAD(dst, pkt []byte, hlen int, sessionID, seq64 uint64) []byte {
 	// Exclude checksum bytes [16..17] (filled after sealing) and Src/Dst ports
 	// can stay bound via header bytes 4..15 + 18..hlen + sessionID + seq64.
 	// Excluding Src/Dst ports also lets NAT port rebinding survive seamlessly
 	// while still authenticating Flags, DataOff, Window, Seq, Ack, Options, ID, and Seq64.
-	aad := make([]byte, 0, (hlen-4)+16)
+	aad := dst[:0]
 	aad = append(aad, pkt[4:16]...)
 	aad = append(aad, pkt[18:hlen]...)
 	aad = binary.BigEndian.AppendUint64(aad, sessionID)
@@ -486,11 +494,11 @@ type Session struct {
 	lastTX  atomic.Int64
 	remote  atomic.Value // stores *net.UDPAddr
 
-	txMu sync.Mutex
-	wbuf []byte
+	txMu  sync.Mutex
+	wbuf  []byte
+	ptBuf []byte
 
 	rxMu   sync.Mutex
-	rxBuf  []byte
 	rxCh   chan rxPacket
 	drops  atomic.Uint64
 	sent   atomic.Uint64
@@ -523,7 +531,7 @@ func newSession(id uint64, isClient bool, parent *Listener, raw *net.UDPConn, re
 		localPort:  lp,
 		remotePort: rp,
 		wbuf:       make([]byte, 0, maxPacketBytes),
-		rxBuf:      make([]byte, maxPacketBytes),
+		ptBuf:      make([]byte, maxPacketBytes),
 		rxCh:       make(chan rxPacket, rxQueueCap),
 		deadCh:     make(chan struct{}),
 		done:       make(chan struct{}),
@@ -691,7 +699,10 @@ func (s *Session) sendFrame(flags byte, frameType byte, payload []byte, addPad b
 	binary.BigEndian.PutUint64(pkt[hlen+8:hlen+16], seq64)
 
 	ptLen := frameHdrLen + len(payload) + padLen
-	pt := make([]byte, ptLen)
+	if cap(s.ptBuf) < ptLen {
+		s.ptBuf = make([]byte, ptLen)
+	}
+	pt := s.ptBuf[:ptLen]
 	pt[0] = frameType
 	pt[1] = byte(padLen)
 	copy(pt[frameHdrLen:], payload)
@@ -700,8 +711,9 @@ func (s *Session) sendFrame(flags byte, frameType byte, payload []byte, addPad b
 	}
 
 	nonce := buildNonce(seq64, s.isClient)
-	aad := makeAAD(pkt, hlen, s.id, seq64)
-	pkt = s.tx.Seal(pkt, nonce[:], pt, aad)
+	var aadBuf [96]byte
+	aad := makeAAD(aadBuf[:0], pkt, hlen, s.id, seq64)
+	pkt = s.tx.Seal(pkt[:hlen+envelopeLen], nonce[:], pt, aad)
 	finalizePacket(pkt)
 
 	var n int
@@ -733,6 +745,9 @@ func (s *Session) ReadFrom(p []byte) (int, net.Addr, error) {
 		select {
 		case pkt := <-s.rxCh:
 			n := copy(p, pkt.data)
+			if pkt.buf != nil {
+				rxBufPool.Put(pkt.buf)
+			}
 			return n, pkt.addr, nil
 		default:
 		}
@@ -762,6 +777,9 @@ func (s *Session) ReadFrom(p []byte) (int, net.Addr, error) {
 				timer.Stop()
 			}
 			n := copy(p, pkt.data)
+			if pkt.buf != nil {
+				rxBufPool.Put(pkt.buf)
+			}
 			return n, pkt.addr, nil
 		case <-s.done:
 			if timer != nil {
@@ -794,7 +812,7 @@ func (s *Session) Read(p []byte) (int, error) {
 }
 
 func (s *Session) handlePacket(hdr Header, body []byte, from *net.UDPAddr, rw *replayWindow) (frameType byte, ok bool) {
-	if len(body) < envelopeLen+gcmTagLen+frameHdrLen {
+	if len(body) < envelopeLen+gcmTagLen+frameHdrLen || len(body) > maxPacketBytes {
 		return 0, false
 	}
 	sessID := binary.BigEndian.Uint64(body[:8])
@@ -803,24 +821,33 @@ func (s *Session) handlePacket(hdr Header, body []byte, from *net.UDPAddr, rw *r
 	}
 	seq64 := binary.BigEndian.Uint64(body[8:16])
 	hlen := int(hdr.DataOff) * 4
-	rawHdr := make([]byte, hlen)
+	if hlen < baseHeaderLen || hlen > maxHeaderLen {
+		return 0, false
+	}
+	var rawHdrArr [maxHeaderLen]byte
+	rawHdr := rawHdrArr[:hlen]
 	_, err := EncodeHeader(rawHdr, hdr)
 	if err != nil {
 		return 0, false
 	}
-	// Pre-check replay before AEAD only? No: authenticate first so forged seq numbers cannot poison the replay window!
+	// Authenticate before updating replay window so forged sequence numbers cannot poison it.
 	nonce := buildNonce(seq64, !s.isClient)
-	aad := makeAAD(rawHdr, hlen, sessID, seq64)
-	pt, err := s.rx.Open(nil, nonce[:], body[envelopeLen:], aad)
+	var aadBuf [96]byte
+	aad := makeAAD(aadBuf[:0], rawHdr, hlen, sessID, seq64)
+	bp := rxBufPool.Get().(*[]byte)
+	pt, err := s.rx.Open((*bp)[:0], nonce[:], body[envelopeLen:], aad)
 	if err != nil || len(pt) < frameHdrLen {
+		rxBufPool.Put(bp)
 		return 0, false
 	}
 	if !rw.accept(seq64) {
+		rxBufPool.Put(bp)
 		return 0, false
 	}
 	ft := pt[0]
 	padLen := int(pt[1])
 	if frameHdrLen+padLen > len(pt) {
+		rxBufPool.Put(bp)
 		return 0, false
 	}
 	payload := pt[frameHdrLen : len(pt)-padLen]
@@ -837,29 +864,45 @@ func (s *Session) handlePacket(hdr Header, body []byte, from *net.UDPAddr, rw *r
 	}
 	switch ft {
 	case frameFIN, frameRST:
+		rxBufPool.Put(bp)
 		go s.closeWithoutSend()
 		return ft, true
 	case frameHandshakeACK:
+		rxBufPool.Put(bp)
 		if !s.isClient {
 			_ = s.sendControl(FlagACK, frameEstablished)
 		}
 		return ft, true
 	case frameKeepAlive, frameEstablished:
+		rxBufPool.Put(bp)
 		return ft, true
 	case frameData:
 		if len(payload) == 0 {
+			rxBufPool.Put(bp)
 			return ft, true
 		}
-		cp := make([]byte, len(payload))
-		copy(cp, payload)
-		addr := s.RemoteAddr()
 		select {
-		case s.rxCh <- rxPacket{data: cp, addr: addr}:
+		case <-s.done:
+			rxBufPool.Put(bp)
+			return ft, true
 		default:
+		}
+		// s.remote stores an immutable *net.UDPAddr snapshot copied on update.
+		var addr net.Addr
+		if a, _ := s.remote.Load().(*net.UDPAddr); a != nil {
+			addr = a
+		} else {
+			addr = &net.UDPAddr{}
+		}
+		select {
+		case s.rxCh <- rxPacket{buf: bp, data: payload, addr: addr}:
+		default:
+			rxBufPool.Put(bp)
 			s.drops.Add(1)
 		}
 		return ft, true
 	default:
+		rxBufPool.Put(bp)
 		return 0, false
 	}
 }
@@ -929,9 +972,24 @@ func (s *Session) keepAliveLoop() {
 	}
 }
 
+func (s *Session) drainRX() {
+	for {
+		select {
+		case pkt := <-s.rxCh:
+			if pkt.buf != nil {
+				rxBufPool.Put(pkt.buf)
+			}
+		default:
+			return
+		}
+	}
+}
+
 func (s *Session) closeWithoutSend() {
 	s.closeOnce.Do(func() {
 		close(s.done)
+		// Leave already-queued RX packets intact so ReadFrom can drain data
+		// that arrived ahead of a peer FIN.
 		if s.isClient {
 			_ = s.raw.Close()
 		} else if s.parent != nil {
@@ -946,6 +1004,7 @@ func (s *Session) Close() error {
 	s.closeOnce.Do(func() {
 		sendErr = s.sendControlUnchecked(FlagFIN|FlagACK, frameFIN)
 		close(s.done)
+		s.drainRX()
 		if s.isClient {
 			_ = s.raw.Close()
 		} else if s.parent != nil {
@@ -962,6 +1021,7 @@ func (s *Session) Reset() error {
 	s.closeOnce.Do(func() {
 		_ = s.sendControlUnchecked(FlagRST|FlagACK, frameRST)
 		close(s.done)
+		s.drainRX()
 		if s.isClient {
 			_ = s.raw.Close()
 		} else if s.parent != nil {
@@ -996,7 +1056,8 @@ func (s *Session) sendControlUnchecked(flags byte, frameType byte) error {
 		Window:  64240,
 		Options: opt[:],
 	}
-	pkt := make([]byte, baseHeaderLen+dataOptLen+envelopeLen, baseHeaderLen+dataOptLen+envelopeLen+frameHdrLen+gcmTagLen)
+	var pktArr [128]byte
+	pkt := pktArr[:baseHeaderLen+dataOptLen+envelopeLen]
 	hlen, err := EncodeHeader(pkt, hdr)
 	if err != nil {
 		return err
@@ -1005,7 +1066,8 @@ func (s *Session) sendControlUnchecked(flags byte, frameType byte) error {
 	binary.BigEndian.PutUint64(pkt[hlen+8:hlen+16], seq64)
 	pt := [frameHdrLen]byte{frameType, 0}
 	nonce := buildNonce(seq64, s.isClient)
-	aad := makeAAD(pkt, hlen, s.id, seq64)
+	var aadBuf [96]byte
+	aad := makeAAD(aadBuf[:0], pkt, hlen, s.id, seq64)
 	pkt = s.tx.Seal(pkt, nonce[:], pt[:], aad)
 	finalizePacket(pkt)
 	if s.isClient {
@@ -1338,7 +1400,8 @@ func (l *Listener) sendSynAck(ho *halfOpenState, to *net.UDPAddr, peerTS uint32)
 		Window:  64240,
 		Options: opt[:],
 	}
-	pkt := make([]byte, baseHeaderLen+synOptLen+synAckPayloadLen)
+	var pktArr [128]byte
+	pkt := pktArr[:baseHeaderLen+synOptLen+synAckPayloadLen]
 	hlen, err := EncodeHeader(pkt, hdr)
 	if err != nil {
 		return
@@ -1361,13 +1424,28 @@ func (l *Listener) handleHalfOpenACK(ho *halfOpenState, hdr Header, body []byte,
 	}
 	seq64 := binary.BigEndian.Uint64(body[8:16])
 	hlen := int(hdr.DataOff) * 4
-	rawHdr := make([]byte, hlen)
+	if hlen < baseHeaderLen || hlen > maxHeaderLen || len(body) > maxPacketBytes {
+		return
+	}
+	var rawHdrArr [maxHeaderLen]byte
+	rawHdr := rawHdrArr[:hlen]
 	if _, err := EncodeHeader(rawHdr, hdr); err != nil {
 		return
 	}
 	nonce := buildNonce(seq64, true)
-	aad := makeAAD(rawHdr, hlen, ho.id, seq64)
-	pt, err := ho.rx.Open(nil, nonce[:], body[envelopeLen:], aad)
+	var aadBuf [96]byte
+	aad := makeAAD(aadBuf[:0], rawHdr, hlen, ho.id, seq64)
+	ct := body[envelopeLen:]
+	var ptArr [128]byte
+	var pt []byte
+	var err error
+	if len(ct) <= len(ptArr) {
+		pt, err = ho.rx.Open(ptArr[:0], nonce[:], ct, aad)
+	} else {
+		bp := rxBufPool.Get().(*[]byte)
+		defer rxBufPool.Put(bp)
+		pt, err = ho.rx.Open((*bp)[:0], nonce[:], ct, aad)
+	}
 	if err != nil || len(pt) < frameHdrLen || pt[0] != frameHandshakeACK {
 		return
 	}
@@ -1451,6 +1529,7 @@ func DialContext(ctx context.Context, addr, token string, opts *Options) (*Sessi
 		rp = 443
 	}
 
+	var synBuf [128]byte
 	buildSYN := func() []byte {
 		opt := buildSynOptions(tsMillis(o.Now()), 0)
 		hdr := Header{
@@ -1462,7 +1541,7 @@ func DialContext(ctx context.Context, addr, token string, opts *Options) (*Sessi
 			Window:  64240,
 			Options: opt[:],
 		}
-		pkt := make([]byte, baseHeaderLen+synOptLen+synPayloadLen)
+		pkt := synBuf[:baseHeaderLen+synOptLen+synPayloadLen]
 		hlen, _ := EncodeHeader(pkt, hdr)
 		p := pkt[hlen:]
 		copy(p[0:4], wireMagic)
@@ -1637,7 +1716,8 @@ func WrapStream(sess *Session, sc StreamConfig) (*kcp.UDPSession, error) {
 
 const (
 	kcpIdleInterval    = 500
-	kcpIdleSwitchAfter = 5 * time.Second
+	kcpIdleSwitchAfter = 1 * time.Second
+	smuxHeaderSize     = 8
 )
 
 // DialStream dials a Fake TCP session and returns a reliable ordered stream net.Conn.
@@ -1718,14 +1798,17 @@ func (c *streamConn) touch() {
 
 func (c *streamConn) Read(p []byte) (int, error) {
 	n, err := c.UDPSession.Read(p)
-	if n > 0 {
+	// Ignore 8-byte smux NOP keepalive headers so idle sessions remain at 2 Hz.
+	if n > smuxHeaderSize {
 		c.touch()
 	}
 	return n, err
 }
 
 func (c *streamConn) Write(p []byte) (int, error) {
-	c.touch()
+	if len(p) > smuxHeaderSize {
+		c.touch()
+	}
 	return c.UDPSession.Write(p)
 }
 

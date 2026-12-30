@@ -32,6 +32,7 @@ type client struct {
 	pending    admission
 	idle       atomic.Int64
 	busy       atomic.Int64
+	dialing    atomic.Int64
 	workers    atomic.Int32
 	shortDrops atomic.Int64
 	demand     chan struct{}
@@ -401,10 +402,16 @@ func (c *client) poolWorker(ctx context.Context, burst bool) {
 	defer c.workers.Add(-1)
 	attempt := 0
 	for ctx.Err() == nil {
-		if burst && c.idle.Load() >= int64(c.cfg.Pool) {
+		if burst && (c.idle.Load() >= int64(c.cfg.Pool) || (c.busy.Load() == 0 && c.idle.Load()+c.dialing.Load() >= int64(c.cfg.Pool))) {
+			return
+		}
+		c.dialing.Add(1)
+		if burst && c.busy.Load() == 0 && c.idle.Load()+c.dialing.Load() > int64(c.cfg.Pool) {
+			c.dialing.Add(-1)
 			return
 		}
 		conn, auth, ok := c.connect(ctx, attempt)
+		c.dialing.Add(-1)
 		if !ok {
 			if burst {
 				return
@@ -475,7 +482,7 @@ func (c *client) poolWorker(ctx context.Context, burst bool) {
 			}
 			attempt++
 		}
-		if burst && c.idle.Load() >= int64(c.cfg.Pool) {
+		if burst && (c.idle.Load() >= int64(c.cfg.Pool) || (c.busy.Load() == 0 && c.idle.Load()+c.dialing.Load() >= int64(c.cfg.Pool))) {
 			return
 		}
 	}

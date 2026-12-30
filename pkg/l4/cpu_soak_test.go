@@ -486,8 +486,13 @@ func TestIdleKCPConnThrottlesAndRestores(t *testing.T) {
 	if ic.pathActive() {
 		t.Fatal("idleKCPConn reported pathActive while idle")
 	}
-	// Writing immediately restores fast interval and marks path active.
-	_, _ = ic.Write([]byte("wake"))
+	// An 8-byte smux NOP keepalive header must not wake slow mode.
+	_, _ = ic.Write([]byte("12345678"))
+	if !ic.slow.Load() {
+		t.Fatal("idleKCPConn woke from slow mode on 8-byte keepalive header")
+	}
+	// Writing payload > 8 bytes immediately restores fast interval and marks path active.
+	_, _ = ic.Write([]byte("wake-data-frame"))
 	if ic.slow.Load() {
 		t.Fatal("idleKCPConn stayed in slow mode after Write")
 	}
