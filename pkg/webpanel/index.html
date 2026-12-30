@@ -25,6 +25,7 @@
   --tx:#ededed;--tx2:#d4d4d6;--mu:#a1a1a6;--dim:#85858b;
   --focus:#5fd0b9;--scrim:rgba(0,0,0,.64);
   --ok:#4cc38a;--wr:#e5a33d;--er:#e5484d;
+  --upload-mirror:#cbd5e1;
   --sunk:rgba(237,237,237,.05);
   --surface-shadow:0 1px 0 rgba(255,255,255,.03) inset;
   --lift:0 18px 44px -20px rgba(0,0,0,.78);
@@ -37,6 +38,7 @@
   --tx:#171717;--tx2:#333333;--mu:#525252;--dim:#6b6b70;
   --focus:#0e7464;--scrim:rgba(23,23,23,.28);
   --ok:#15803d;--wr:#b45309;--er:#c81e1e;
+  --upload-mirror:#64748b;
   --sunk:rgba(23,23,23,.045);
   --surface-shadow:0 1px 2px rgba(0,0,0,.04);
   --lift:0 14px 36px -14px rgba(0,0,0,.14);
@@ -49,6 +51,7 @@
   --tx:#171717;--tx2:#333333;--mu:#525252;--dim:#6b6b70;
   --focus:#0e7464;--scrim:rgba(23,23,23,.28);
   --ok:#15803d;--wr:#b45309;--er:#c81e1e;
+  --upload-mirror:#64748b;
   --sunk:rgba(23,23,23,.045);
   --surface-shadow:0 1px 2px rgba(0,0,0,.04);
   --lift:0 14px 36px -14px rgba(0,0,0,.14);
@@ -182,6 +185,8 @@ button.chip{cursor:pointer}
 .top .cmd-trigger:not(.primary){background:var(--s1);border-color:var(--ln);padding-inline:12px}
 .cmd-trigger kbd{font:11px/1.3 var(--mono);color:var(--mu);background:var(--s2);border:1px solid var(--ln);border-radius:5px;padding:1px 5px}
 .update-pill{white-space:nowrap;min-height:34px;padding:0 10px;border:1px solid color-mix(in srgb,var(--wr) 45%,transparent);background:color-mix(in srgb,var(--wr) 8%,transparent);color:var(--wr);border-radius:var(--r);font-size:12px;font-weight:500;cursor:pointer}
+#snow-btn[aria-pressed=true]{color:var(--focus);background:color-mix(in srgb,var(--focus) 10%,transparent);border-color:color-mix(in srgb,var(--focus) 28%,transparent)}
+#ct-snow{position:fixed;inset:0;width:100%;height:100%;pointer-events:none;z-index:70;display:block}
 #theme-btn .lbl{font-size:12px}
 
 /* Command palette */
@@ -260,92 +265,72 @@ button.chip{cursor:pointer}
   .net-meter .bars{grid-column:2;grid-row:1/3;height:34px;align-self:center}
 }
 
-/* Total Traffic card & responsive mobile fix */
+/* Traffic now — mirrored bidirectional split-axis card */
 .hero,.tun,.net-meter{--download:var(--focus);--upload:var(--wr)}
-#overview-traffic{position:relative;padding:clamp(14px,2vw,22px);display:grid;grid-template-columns:minmax(0,1fr);gap:16px;min-width:0;contain:layout;overflow:hidden}
-.traffic-heading{font-size:13px;font-weight:500;color:var(--mu)}
-.traffic-top-row{position:relative;display:grid;grid-template-columns:minmax(0,1fr);gap:14px;align-items:end;min-width:0;overflow:hidden;border-radius:10px}
-.traffic-top-row>:not(.traffic-wave-fx){position:relative;z-index:1}
+#overview-traffic{position:relative;padding:clamp(14px,2vw,22px);display:grid;grid-template-columns:minmax(0,1fr);gap:14px;min-width:0;contain:layout;overflow:hidden;--rx-s1:.30;--rx-s2:.11;--tx-s1:.26;--tx-s2:.09}
+:root[data-theme=light] #overview-traffic{--rx-s1:.34;--rx-s2:.13;--tx-s1:.24;--tx-s2:.09}
+@media(prefers-color-scheme:light){:root[data-theme=auto] #overview-traffic{--rx-s1:.34;--rx-s2:.13;--tx-s1:.24;--tx-s2:.09}}
+.traffic-heading{font-size:14px;font-weight:600;color:var(--tx);letter-spacing:-.01em}
+.tf-head{position:relative;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px 20px;min-width:0;overflow:hidden;border-radius:8px;padding:2px 0}
+.tf-head>:not(.traffic-wave-fx){position:relative;z-index:1}
 .traffic-wave-fx{position:absolute;inset:0;overflow:hidden;pointer-events:none;border-radius:inherit;z-index:0}
 .traffic-wave-band{position:absolute;inset:0;width:100%;height:100%;opacity:0;transform:translate3d(-105%,0,0);will-change:transform,opacity;pointer-events:none;display:block}
-.traffic-header{display:grid;gap:6px;text-align:start;min-width:0}
-.traffic-consumption{display:grid;gap:4px;color:var(--mu);font-size:12.5px;min-width:0}
-.traffic-consumption strong{color:var(--tx);font-size:clamp(28px,3.2vw,40px);font-weight:500;line-height:1.05;font-variant-numeric:tabular-nums;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}
-.traffic-consumption .exact-detail{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
-
-/* Fixed small-screen Download/Upload grid: equal minmax(0,1fr) columns, zero stretching/overflow */
-.traffic-pills{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;min-width:0;width:100%}
-.traffic-pill{
-  display:grid;grid-template-columns:minmax(0,1fr);gap:3px;min-width:0;
-  padding:10px 12px;border-radius:10px;border:1px solid var(--ln);background:var(--s2);
-  color:var(--mu);font-size:11.5px;line-height:1.35;box-sizing:border-box;
+.tf-title-group{display:inline-flex;align-items:center;gap:10px;min-width:0;flex-wrap:wrap}
+.tf-status-pill{
+  display:inline-flex;align-items:center;gap:6px;min-height:22px;padding:1px 9px;
+  border-radius:999px;border:1px solid var(--ln);background:var(--s2);
+  font-size:11px;font-weight:600;color:var(--mu);white-space:nowrap;
 }
-.traffic-pill bdi{
-  grid-row:2;font:500 clamp(14px,1.5vw,19px)/1.25 var(--mono);
-  color:var(--trace,var(--tx));font-variant-numeric:tabular-nums;
-  white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0;max-width:100%;
-}
-.traffic-pill-label{display:flex;align-items:center;gap:6px;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.traffic-pill-dot{width:7px;height:7px;border-radius:2px;flex:none;background:var(--ln3)}
-.traffic-rx .traffic-pill-dot{background:var(--download)}
-.traffic-tx .traffic-pill-dot{background:var(--upload)}
-.traffic-pill-total{font:400 11px/1.3 var(--mono);color:var(--dim);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.traffic-pill-total:empty{display:none}
-.traffic-pill-count{grid-column:1/-1;display:flex;align-items:center;justify-content:space-between;gap:8px;padding:7px 12px}
-.traffic-pill-count bdi{grid-row:auto;font-size:14px;color:var(--tx)}
+.tf-status-pill::before{content:"";width:6px;height:6px;border-radius:50%;background:var(--mu);flex:none}
+.tf-status-pill[data-state=live]{color:var(--ok);border-color:color-mix(in srgb,var(--ok) 28%,var(--ln));background:color-mix(in srgb,var(--ok) 9%,var(--s2))}
+.tf-status-pill[data-state=live]::before{background:var(--ok)}
+.tf-status-pill[data-state=stale]{color:var(--wr);border-color:color-mix(in srgb,var(--wr) 32%,var(--ln));background:color-mix(in srgb,var(--wr) 9%,var(--s2))}
+.tf-status-pill[data-state=stale]::before{background:var(--wr)}
+.tf-live-rates{display:flex;flex-wrap:wrap;align-items:center;gap:10px 22px;min-width:0}
+.tf-rate{display:inline-flex;align-items:baseline;gap:8px;min-width:0;white-space:nowrap}
+.tf-rate-lbl{display:inline-flex;align-items:center;gap:6px;font-size:12px;font-weight:500;color:var(--mu)}
+.tf-sq{width:8px;height:8px;border-radius:2px;flex:none;background:var(--trace,var(--ln3))}
+.tf-rate-val{display:inline-flex;align-items:baseline;gap:4px;font-variant-numeric:tabular-nums;min-width:0}
+.tf-rate-val strong{font:600 clamp(19px,2.2vw,26px)/1.05 var(--mono);color:var(--tx);letter-spacing:-.02em}
+.tf-rate-val small{font:500 11.5px/1 var(--mono);color:var(--mu)}
+.tf-rate-val small:empty{display:none}
+#overview-traffic .traffic-rx{--trace:var(--download)}
+#overview-traffic .traffic-tx{--trace:var(--upload-mirror)}
 
-@media(min-width:980px){
-  .traffic-top-row{grid-template-columns:minmax(0,1fr) auto;gap:20px}
-  .traffic-pills{grid-template-columns:repeat(3,minmax(140px,1fr));width:auto}
-  .traffic-pill-count{grid-column:auto;display:grid;padding:10px 14px;justify-content:stretch}
-  .traffic-pill-count bdi{grid-row:2;font-size:clamp(14px,1.5vw,19px)}
-}
-
-/* Cumulative Download/Upload proportion split bar */
-.traffic-split-wrap{display:grid;gap:6px;min-width:0}
-.traffic-split{display:flex;gap:4px;height:6px;width:100%;border-radius:4px;overflow:hidden;background:var(--sunk)}
-.traffic-split i{display:block;height:100%;border-radius:3px;min-width:0;transition:width 320ms var(--ease-out)}
-.traffic-split i.rx{background:var(--download)}
-.traffic-split i.tx{background:var(--upload)}
-.traffic-split-meta{display:flex;justify-content:space-between;gap:12px;font:11.5px/1.3 var(--mono);color:var(--dim);font-variant-numeric:tabular-nums;min-width:0}
-.traffic-split-meta span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-
-/* Traffic chart with dedicated Y-axis header row (no label collisions!) */
+/* Mirrored bidirectional chart with crisp zero baseline */
 .chart{width:100%;height:100%;display:block;stroke:none}
-.chart-line{fill:none;stroke-width:1.85;vector-effect:non-scaling-stroke;stroke-linejoin:round;stroke-linecap:round}
-.chart-line.rx{stroke:var(--download)}.chart-line.tx{stroke:var(--upload);stroke-dasharray:5 3}
-#overview-traffic{--rx-s1:.34;--rx-s2:.14;--rx-s3:.03;--tx-s1:.24;--tx-s2:.09;--tx-s3:.02}
-:root[data-theme=light] #overview-traffic{--rx-s1:.38;--rx-s2:.16;--rx-s3:.04;--tx-s1:.28;--tx-s2:.11;--tx-s3:.02}
-@media(prefers-color-scheme:light){:root[data-theme=auto] #overview-traffic{--rx-s1:.38;--rx-s2:.16;--rx-s3:.04;--tx-s1:.28;--tx-s2:.11;--tx-s3:.02}}
+.chart-line{fill:none;stroke-width:2;vector-effect:non-scaling-stroke;stroke-linejoin:round;stroke-linecap:round}
+.chart-line.rx{stroke:var(--download)}
+.chart-line.tx{stroke:var(--upload-mirror)}
 #master-rx-gradient stop{stop-color:var(--download)}
 #master-rx-gradient .s1{stop-opacity:var(--rx-s1)}
 #master-rx-gradient .s2{stop-opacity:var(--rx-s2)}
-#master-rx-gradient .s3{stop-opacity:var(--rx-s3)}
-#master-tx-gradient stop{stop-color:var(--upload)}
+#master-tx-gradient stop{stop-color:var(--upload-mirror)}
 #master-tx-gradient .s1{stop-opacity:var(--tx-s1)}
 #master-tx-gradient .s2{stop-opacity:var(--tx-s2)}
-#master-tx-gradient .s3{stop-opacity:var(--tx-s3)}
-#master-chart .tx{stroke-width:1.7;stroke-dasharray:6 3}
+#master-chart .rx{stroke:var(--download);stroke-width:2;stroke-dasharray:none}
+#master-chart .tx{stroke:var(--upload-mirror);stroke-width:2;stroke-dasharray:none}
 .traffic-plot{position:relative;min-width:0;display:grid;grid-template-columns:auto minmax(0,1fr);grid-template-rows:auto auto auto;gap:6px 8px;border-radius:var(--r);touch-action:pan-y pinch-zoom;direction:ltr}
-.traffic-axis-head{grid-column:1/-1;display:flex;align-items:center;justify-content:flex-start;color:var(--mu);font:500 11px/1.2 var(--mono);padding-inline-start:2px}
+.traffic-axis-head{grid-column:1/-1;display:flex;align-items:center;justify-content:flex-start;color:var(--dim);font:500 10.5px/1.2 var(--mono);padding-inline-start:2px}
 .traffic-axis{position:relative;grid-column:1;grid-row:2;display:grid;min-width:4.5ch;padding:0 4px 0 0;color:var(--dim);font:11px/1 var(--mono)}
-#traffic-ticks{position:relative;display:flex;flex-direction:column;justify-content:space-between;height:100%;padding:2px 0;align-items:flex-end}
+#traffic-ticks{position:relative;display:flex;flex-direction:column;justify-content:space-between;height:100%;padding:2px 0;align-items:flex-end;font-variant-numeric:tabular-nums}
 #traffic-ticks span{white-space:nowrap}
+#traffic-ticks span:nth-child(3){color:var(--tx2);font-weight:600}
 #traffic-frame{
-  grid-column:2;grid-row:2;position:relative;contain:layout paint;min-width:0;height:clamp(144px,16vw,224px);overflow:hidden;isolation:isolate;
+  grid-column:2;grid-row:2;position:relative;contain:layout paint;min-width:0;height:clamp(180px,20vw,248px);overflow:hidden;isolation:isolate;
   border-radius:6px;
 }
 #traffic-grid,#traffic-layer{position:absolute;inset:0;width:100%;height:100%}
-#traffic-grid{stroke:color-mix(in srgb,var(--ln2) 65%,transparent);stroke-width:1;stroke-dasharray:4 4;fill:none}
+#traffic-grid{stroke:color-mix(in srgb,var(--ln2) 55%,transparent);stroke-width:1;stroke-dasharray:3 4;fill:none}
 #traffic-grid path{vector-effect:non-scaling-stroke}
+#traffic-grid path.zero{stroke:var(--ln3);stroke-dasharray:none;stroke-width:1.1}
 #traffic-layer{will-change:transform;pointer-events:none}
 #traffic-markers{position:absolute;inset:0;pointer-events:none;will-change:transform}
 #traffic-markers:not([data-snap=true]){transition:transform 85ms cubic-bezier(0.22,1,0.36,1)}
 #traffic-markers:not([data-snap=true]) .traffic-ring{transition:top 85ms cubic-bezier(0.22,1,0.36,1)}
-.traffic-cursor{position:absolute;left:0;inset-block:4%;width:1px;border:0;background:linear-gradient(to bottom,transparent,color-mix(in srgb,var(--tx) 48%,transparent) 18%,color-mix(in srgb,var(--tx) 48%,transparent) 82%,transparent)}
+.traffic-cursor{position:absolute;left:0;inset-block:3%;width:1px;border:0;background:linear-gradient(to bottom,transparent,color-mix(in srgb,var(--tx) 46%,transparent) 16%,color-mix(in srgb,var(--tx) 46%,transparent) 84%,transparent)}
 .traffic-ring{position:absolute;left:0;width:12px;height:12px;transform:translate(-50%,-50%);border:2px solid var(--s1);border-radius:50%;background:var(--trace);box-shadow:0 0 0 1px color-mix(in srgb,var(--trace) 50%,transparent),0 2px 6px color-mix(in srgb,var(--trace) 28%,transparent)}
 .traffic-ring::before{content:"";position:absolute;left:50%;top:50%;width:22px;height:22px;border-radius:50%;background:color-mix(in srgb,var(--trace) 24%,transparent);transform:translate(-50%,-50%)}
-.traffic-ring.traffic-tx{width:12px;height:12px;background:var(--trace)}
 .traffic-x-axis{
   grid-column:2;grid-row:3;display:flex;align-items:center;justify-content:space-between;gap:6px;
   min-width:0;overflow:hidden;direction:ltr;padding:0 4% 0 2%;
@@ -369,29 +354,46 @@ button.chip{cursor:pointer}
 }
 .traffic-tip time{color:var(--mu);font-size:11.5px}
 .traffic-tip .traffic-reading{display:grid;grid-template-columns:7px auto 1fr;align-items:center;gap:6px}
-.traffic-reading::before{content:"";width:6px;height:6px;border-radius:2px;background:var(--trace)}
+.traffic-reading::before{content:"";width:7px;height:7px;border-radius:2px;background:var(--trace)}
 .traffic-reading strong{font-weight:600;text-align:right}
 
-.legend{display:flex;gap:8px 16px;flex-wrap:wrap;align-items:center;font-size:12px;color:var(--mu)}
-.legend>span::before{content:"";display:inline-block;width:12px;border-top:2px solid var(--download);margin-inline-end:6px;vertical-align:middle}
-.legend>span+span::before{border-color:var(--upload);border-top-style:dashed}
+.legend{display:flex;gap:8px 16px;flex-wrap:wrap;align-items:center;font-size:12px;color:var(--mu);padding-top:4px;border-top:1px solid var(--ln)}
+#traffic-peak-caption{font:400 12px/1.35 var(--mono);color:var(--dim);font-variant-numeric:tabular-nums}
 .traffic-tools,.traffic-stamp{display:flex;flex-wrap:wrap;align-items:center;gap:4px 10px}
 .traffic-tools{margin-inline-start:auto}
 .traffic-stamp{gap:4px 8px;font-variant-numeric:tabular-nums}
 .traffic-stamp bdi{white-space:nowrap}
 .traffic-stamp bdi:last-child{color:var(--tx);font-family:var(--mono)}
 #traffic-range{width:auto;min-height:34px;padding:4px 8px;color:var(--tx);font-size:12.5px}
-#traffic-window{font-size:12px;color:var(--dim)}
 
-/* Alerts, Quick Actions & Host Facts */
-#ov-alerts:empty{display:none}
-#ov-alerts{display:flex;gap:8px;flex-wrap:wrap;align-items:center;min-block-size:28px}
-.ov-message{display:inline-flex;align-items:center;gap:7px;background:var(--s2);border:1px solid var(--ln);border-radius:var(--r);color:var(--tx2);text-align:start;padding:6px 12px;font-size:12.5px;font-weight:500}
+/* Operational notice pills & bottom totals pill strip */
+.ov-pills,#ov-alerts{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.ov-pills:empty,#ov-alerts:empty{display:none}
+.ov-message{display:inline-flex;align-items:center;gap:7px;background:var(--s2);border:1px solid var(--ln);border-radius:999px;color:var(--tx2);text-align:start;padding:5px 12px;font-size:12px;font-weight:500;line-height:1.35}
 .ov-message::before{content:"";width:6px;height:6px;border-radius:50%;background:var(--mu);flex:none}
+.ov-message.ok::before{background:var(--ok)}
 .ov-message.warn{color:var(--wr);border-color:color-mix(in srgb,var(--wr) 32%,transparent)}.ov-message.warn::before{background:var(--wr)}
 .ov-message.bad{color:var(--er);border-color:color-mix(in srgb,var(--er) 32%,transparent)}.ov-message.bad::before{background:var(--er)}
 button.ov-message{cursor:pointer}
 @media(hover:hover){button.ov-message:hover{background:var(--s3);border-color:var(--ln2)}}
+
+#traffic-summary-bar{
+  display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px 16px;
+  padding:12px 16px;min-width:0;
+}
+.tsb-main{display:inline-flex;align-items:baseline;flex-wrap:wrap;gap:4px 10px;min-width:0}
+.tsb-main strong{font:600 clamp(18px,2vw,22px)/1.1 var(--mono);color:var(--tx);font-variant-numeric:tabular-nums;white-space:nowrap}
+.tsb-main>span{font-size:12px;color:var(--mu)}
+.exact-detail{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+.tsb-pills{display:flex;flex-wrap:wrap;align-items:center;gap:8px;min-width:0}
+.tsb-pill{
+  display:inline-flex;align-items:center;gap:6px;min-height:28px;padding:3px 11px;
+  border-radius:999px;border:1px solid var(--ln);background:var(--s2);
+  font:500 12px/1.3 var(--mono);color:var(--tx2);font-variant-numeric:tabular-nums;white-space:nowrap;
+}
+.tsb-dot{width:7px;height:7px;border-radius:50%;flex:none;background:var(--ln3)}
+.tsb-pill.sent .tsb-dot{background:var(--focus)}
+.tsb-pill.recv .tsb-dot{background:var(--upload-mirror)}
 
 .ov-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));grid-template-areas:"tiles facts";gap:14px;align-items:stretch}
 .ov-grid>.tiles{grid-area:tiles}
@@ -422,92 +424,90 @@ button.ov-message{cursor:pointer}
 #t-segments button[aria-pressed=true]{background:var(--s1);color:var(--tx);border-color:var(--ln2)}
 #t-extra-filter,#t-sort{width:auto;max-width:100%;min-height:38px;border-radius:var(--r);background-color:var(--s2);font-size:12px}
 #t-search{max-width:280px;min-height:38px;margin-inline-start:auto;border-radius:var(--r)}
-.tunnels{display:grid;grid-template-columns:minmax(0,1fr);gap:14px;align-items:start}
+.tunnels{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;align-items:start}
+@media(max-width:760px){.tunnels{grid-template-columns:minmax(0,1fr)}}
 .empty{grid-column:1/-1;padding:56px 24px;text-align:center;color:var(--mu);border:1px dashed var(--ln2);border-radius:var(--r-lg);background:var(--s1)}
 .empty b{display:block;color:var(--tx);font-size:15px;margin-bottom:6px}
 
-/* 3-column desktop / 1-column stacked mobile tunnel card */
+/* Minimalist 2-up tunnel card + on-demand expandable drawer */
 .tun{
-  --mc:var(--tx2);
-  position:relative;display:grid;
-  grid-template-columns:minmax(0,1fr) minmax(0,1.15fr) minmax(0,1.22fr);
-  gap:18px;padding:18px 20px 14px;min-width:0;
+  --mc:var(--mu);
+  position:relative;display:grid;grid-template-columns:minmax(0,1fr);gap:10px;
+  padding:14px 16px;min-width:0;
   border:1px solid var(--ln);border-radius:var(--r-card);box-shadow:var(--surface-shadow);
   background:var(--s1);transition:border-color 160ms ease;
 }
 @media(hover:hover) and (pointer:fine){.tun:hover{border-color:var(--ln2)}}
 .tun[data-menu-open=true]{z-index:30;content-visibility:visible}
+.tun[data-expanded=true]{content-visibility:visible;border-color:var(--ln2)}
 .tun:focus-within{border-color:var(--ln3)}
 .tun:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
 .tun.st-up{--mc:var(--ok)}
 .tun.st-warn{--mc:var(--wr)}
 .tun.st-bad,.tun.st-quota{--mc:var(--er)}
-.tun.st-off:not(.st-quota){--mc:var(--tx2)}
+.tun.st-off:not(.st-quota){--mc:var(--mu)}
 
-.tun-col-id,.tun-col-live,.tun-col-meta{display:flex;flex-direction:column;min-width:0;gap:10px}
-.tun-col-live,.tun-col-meta{border-inline-start:1px solid var(--ln);padding-inline-start:20px}
-
-/* Column 1: Identity, capability chips & endpoints */
-.tun-id-head{display:flex;align-items:center;gap:10px;min-width:0}
-.tun-role{
-  width:32px;height:32px;flex:none;border-radius:8px;
-  display:grid;place-items:center;font:700 11px/1 var(--mono);letter-spacing:.03em;
-  border:1px solid color-mix(in srgb,var(--mc) 32%,var(--ln2));
-  background:color-mix(in srgb,var(--mc) 11%,var(--s2));color:var(--mc);
+/* Collapsed face: 3 high-signal rows */
+.tun-face{display:grid;grid-template-columns:minmax(0,1fr);gap:10px;min-width:0}
+.tun-hd{display:flex;align-items:center;gap:8px;min-width:0}
+.tun-dot{width:8px;height:8px;border-radius:50%;flex:none;background:var(--mc)}
+.tun-title-group{display:flex;align-items:center;gap:8px;min-width:0;flex:1 1 auto;overflow:hidden}
+.tun .name{font-size:14.5px;font-weight:600;line-height:1.25;letter-spacing:-.015em;color:var(--tx);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0;flex:0 1 auto}
+.tun-meta-tag{
+  display:block;min-height:20px;padding:2px 7px;
+  border-radius:6px;border:1px solid var(--ln);background:var(--s2);color:var(--mu);
+  font-size:11px;font-weight:500;line-height:1.3;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0;max-width:100%;flex:0 10 auto;
 }
-.tun.st-off:not(.st-quota) .tun-role{border-color:var(--ln2);background:var(--s2);color:var(--mu)}
-.tun-id-title{min-width:0;flex:1 1 auto;display:grid;gap:1px}
-.tun .name{font-size:15px;font-weight:600;line-height:1.25;letter-spacing:-.015em;color:var(--tx);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.tun-sub{font-size:11.5px;line-height:1.35;color:var(--mu);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.tun-status{display:inline-flex;align-items:center;gap:6px;flex:none;max-width:44%}
-.tun-dot{width:7px;height:7px;border-radius:50%;flex:none;background:var(--mc)}
-.tun .state{font-size:11.5px;font-weight:600;color:var(--mc);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;line-height:1.3}
+.tun-meta-tag .tun-protocol{color:var(--tx2);font-family:var(--mono);font-weight:600}
+.tun-acts{display:inline-flex;align-items:center;gap:4px;flex:none;margin-inline-start:auto}
+.tun-ic{
+  width:28px;height:28px;padding:0;border-radius:7px;border:1px solid var(--ln);
+  background:var(--s2);color:var(--tx2);display:inline-flex;align-items:center;justify-content:center;cursor:pointer;
+}
+.tun-ic svg{width:14px;height:14px;transition:transform 160ms var(--ease-out)}
+@media(hover:hover) and (pointer:fine){.tun-ic:not(:disabled):hover{background:var(--s3);border-color:var(--ln3);color:var(--tx)}}
+.tun-ic.tun-toggle.is-on{color:var(--ok)}
+.tun-ic[aria-expanded=true]{background:var(--s3);border-color:var(--ln3);color:var(--tx)}
+.tun-details-btn[aria-expanded=true] svg{transform:rotate(180deg)}
+
+.tun-ep-row{display:flex;align-items:center;justify-content:space-between;gap:8px;min-width:0}
+.tun-ep-line{
+  min-width:0;flex:1 1 auto;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
+  font:500 11.5px/1.35 var(--mono);color:var(--tx2);font-variant-numeric:tabular-nums;
+}
+.tun-ports{display:inline-flex;align-items:center;gap:4px;flex:none;max-width:52%;min-width:0;overflow:hidden}
+.tun .port-pill{font-size:11px;border-radius:6px;border-color:var(--ln);min-height:22px;padding:1px 7px;white-space:nowrap;flex:0 1 auto;overflow:hidden;text-overflow:ellipsis;min-width:0}
+.tun .port-pill.port-more{min-width:26px;min-height:22px;padding:1px 7px;flex:none}
+
+.tun-metrics-row{display:flex;align-items:center;justify-content:space-between;gap:8px 12px;flex-wrap:wrap;min-width:0}
+.tun-metrics-strip{display:inline-flex;align-items:center;gap:8px 12px;flex-wrap:wrap;min-width:0;font-variant-numeric:tabular-nums}
+.rate-pill{display:inline-flex;align-items:center;gap:4px;min-width:0;white-space:nowrap;font:500 12px/1.3 var(--mono);color:var(--tx2)}
+.rate-dot{width:6px;height:6px;border-radius:50%;flex:none;background:var(--download)}
+.rate-pill.upr .rate-dot{background:var(--upload-mirror)}
+.tun.st-off:not(.st-quota) .rate-pill.dn .rate-dot{background:var(--mu)}
+.rate-pill b{font-weight:600;color:var(--tx)}
+.rate-pill small{font-size:11px;font-weight:400;color:var(--mu)}
+.rate-pill small:empty{display:none}
+.rate-arrow{font-weight:600;font-size:11px;color:var(--dim)}
+.tun-lat{font:500 11.5px/1.3 var(--mono);color:var(--mu);white-space:nowrap}
+.tun-state-pill{
+  margin-inline-start:auto;display:inline-flex;align-items:center;gap:5px;min-height:22px;padding:1px 9px;
+  border-radius:999px;border:1px solid color-mix(in srgb,var(--mc) 26%,var(--ln));
+  background:color-mix(in srgb,var(--mc) 9%,var(--s2));max-width:100%;min-width:0;
+}
+.tun .state{font-size:11px;font-weight:600;color:var(--mc);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;line-height:1.3}
+.tun.st-off:not(.st-quota) .tun-state-pill{border-color:var(--ln);background:var(--s2)}
 .tun.st-off:not(.st-quota) .state{color:var(--mu)}
 
-.tun-chips{display:flex;flex-wrap:wrap;gap:5px;align-items:center;min-width:0}
-.tun-chip{
-  display:inline-flex;align-items:center;gap:4px;min-height:22px;padding:1px 7px;
-  border-radius:6px;border:1px solid var(--ln);background:var(--s2);color:var(--tx2);
-  font-size:11px;font-weight:500;line-height:1.35;white-space:nowrap;max-width:100%;overflow:hidden;text-overflow:ellipsis;
-}
-.tun-chip.tun-protocol{font-family:var(--mono);font-weight:600;color:var(--tx)}
-.tun-chip.tun-chip-prof{font-family:var(--mono);font-size:10.5px;letter-spacing:.03em;color:var(--focus);border-color:color-mix(in srgb,var(--focus) 28%,var(--ln))}
-.tun-chip.warn{color:var(--wr);border-color:color-mix(in srgb,var(--wr) 34%,var(--ln))}
-.tun-chip.bad{color:var(--er);border-color:color-mix(in srgb,var(--er) 34%,var(--ln))}
-.tun-ports{display:flex;flex-wrap:wrap;gap:4px;align-items:center;min-width:0;max-width:100%}
-.tun .port-pill{font-size:11px;border-radius:6px;border-color:var(--ln);min-height:22px;padding:1px 7px;max-width:100%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.tun .port-pill.port-more{min-width:26px;min-height:22px;padding:1px 7px}
+/* On-demand expandable details drawer */
+.tun-drawer{display:grid;grid-template-columns:minmax(0,1fr);gap:12px;padding-top:12px;border-top:1px solid var(--ln);min-width:0}
+.tun-dstats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;min-width:0}
+.tun-dstat{display:grid;gap:2px;padding:6px 8px;border-radius:7px;border:1px solid var(--ln);background:var(--s2);min-width:0}
+.tun-dstat-k{font-size:10.5px;font-weight:500;color:var(--dim);line-height:1.2;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tun-dstat-v{font:600 12px/1.25 var(--mono);color:var(--tx);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-variant-numeric:tabular-nums}
 
-.tun-ends{margin-top:auto;display:flex;flex-direction:column;gap:0;min-width:0}
-.tun-end{
-  display:flex;align-items:center;justify-content:space-between;gap:8px;min-width:0;
-  padding:6px 10px;border-radius:8px;border:1px solid var(--ln);background:var(--s2);
-}
-.tun-end-lbl{font-size:10.5px;font-weight:600;color:var(--dim);white-space:nowrap;flex:none}
-.tun-end-val{min-width:0;font:500 11.5px/1.3 var(--mono);color:var(--tx2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-variant-numeric:tabular-nums}
-.tun-end-val .copy-value{max-width:100%;overflow:hidden;text-overflow:ellipsis;min-height:18px;font-size:11.5px}
-.tun-wire{width:0;height:10px;margin-inline-start:20px;border-inline-start:1.5px dashed var(--ln3);flex:none}
-.tun.st-up .tun-wire{border-inline-start-style:solid;border-color:var(--ok)}
-.tun.st-warn .tun-wire{border-color:var(--wr)}
-.tun.st-bad .tun-wire,.tun.st-quota .tun-wire{border-color:var(--er)}
-
-/* Column 2: Metric tiles, live rate + view switch, inline SVG chart */
-.tun-tiles{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;min-width:0}
-.tun-tile{display:grid;gap:2px;padding:7px 9px;border-radius:8px;border:1px solid var(--ln);background:var(--s2);min-width:0}
-.tun-tile-k{font-size:10.5px;font-weight:500;color:var(--dim);line-height:1.2;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.tun-tile-v{font:600 12.5px/1.25 var(--mono);color:var(--tx);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-variant-numeric:tabular-nums}
-
-.tun-rate{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;min-width:0}
-.rates{display:flex;align-items:center;gap:12px;flex-wrap:wrap;min-width:0}
-.rate-pill{display:inline-flex;align-items:baseline;gap:4px;min-width:0;white-space:nowrap;font-variant-numeric:tabular-nums}
-.rate-dot{width:6px;height:6px;border-radius:50%;flex:none;align-self:center;background:var(--mc)}
-.rate-pill.upr .rate-dot{background:var(--dim)}
-.rates b{font:600 13px/1.2 var(--mono);color:var(--tx)}
-.rates .dn b{color:var(--mc)}
-.tun.st-off:not(.st-quota) .rates .dn b{color:var(--tx2)}
-.rates small{font:400 11px/1.2 var(--mono);color:var(--mu)}
-.rate-arrow{font:600 11px/1 var(--mono);color:var(--dim)}
-
+.tun-chart-bar{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;min-width:0}
+.tun-totals{font:500 11px/1.3 var(--mono);color:var(--mu);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-variant-numeric:tabular-nums;min-width:0}
 .tun-vw{display:inline-flex;padding:2px;gap:2px;border-radius:7px;border:1px solid var(--ln);background:var(--sunk);flex:none}
 .tun-vw button{
   min-height:22px;padding:0 8px;border:0;border-radius:5px;background:transparent;
@@ -517,19 +517,19 @@ button.ov-message{cursor:pointer}
 
 .tunnel-traffic{display:grid;gap:5px;min-width:0;margin:0}
 .tun-chart{
-  position:relative;min-height:76px;height:76px;border-radius:8px;
+  position:relative;min-height:68px;height:68px;border-radius:8px;
   border:1px solid var(--ln);background:var(--s2);overflow:hidden;min-width:0;
 }
 .tun-chart.is-waiting{border-style:dashed}
 .tunnel-traffic-chart{display:block;width:100%;height:100%;direction:ltr}
 .tunnel-traffic-chart .chart-line{stroke-width:1.6;vector-effect:non-scaling-stroke}
-.tunnel-traffic-chart .chart-line.rx{stroke:var(--mc);opacity:.95}
-.tunnel-traffic-chart .chart-line.tx{stroke:var(--dim);stroke-dasharray:4 3;opacity:.85}
+.tunnel-traffic-chart .chart-line.rx{stroke:var(--download);opacity:.95}
+.tunnel-traffic-chart .chart-line.tx{stroke:var(--upload-mirror);opacity:.85}
 .tun.st-off:not(.st-quota) .tunnel-traffic-chart .chart-line.rx{stroke:var(--mu)}
-.tunnel-traffic-chart .tun-area-rx{fill:var(--mc);opacity:.12;stroke:none}
+.tunnel-traffic-chart .tun-area-rx{fill:var(--download);opacity:.12;stroke:none}
 .tunnel-traffic-chart .tun-guide{stroke:var(--ln2);stroke-width:1;stroke-dasharray:3 3;vector-effect:non-scaling-stroke}
-.tunnel-traffic-chart .tun-bar-rx{fill:var(--mc);opacity:.82;stroke:none}
-.tunnel-traffic-chart .tun-bar-tx{fill:var(--dim);opacity:.62;stroke:none}
+.tunnel-traffic-chart .tun-bar-rx{fill:var(--download);opacity:.84;stroke:none}
+.tunnel-traffic-chart .tun-bar-tx{fill:var(--upload-mirror);opacity:.68;stroke:none}
 .tun-chart-wait{
   position:absolute;inset:0;display:grid;place-items:center;pointer-events:none;
   font-size:11px;font-weight:500;color:var(--dim);text-align:center;padding:6px;
@@ -537,7 +537,6 @@ button.ov-message{cursor:pointer}
 .tun-under{display:flex;align-items:center;justify-content:space-between;gap:8px;min-width:0;font:400 11px/1.25 var(--mono);color:var(--dim);font-variant-numeric:tabular-nums}
 .tunnel-traffic-peak,.tun-avg{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;unicode-bidi:plaintext}
 
-/* Column 3: Facts, quota bar & action bar */
 .tun .kv{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px 12px;min-width:0}
 .tun .kv>div{min-width:0;padding:0;border:0}
 .tun .kv .k{font-size:10.5px;font-weight:500;color:var(--dim);margin-bottom:1px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -551,7 +550,7 @@ button.ov-message{cursor:pointer}
 .atlas-resources progress::-webkit-progress-value{background:var(--focus)}
 .atlas-resources progress::-moz-progress-bar{background:var(--focus)}
 
-.tun-qm{margin-top:auto;display:grid;gap:6px;padding:8px 10px;border-radius:8px;border:1px solid var(--ln);background:var(--s2);min-width:0}
+.tun-qm{display:grid;gap:6px;padding:8px 10px;border-radius:8px;border:1px solid var(--ln);background:var(--s2);min-width:0}
 .tun-qm-head{display:flex;align-items:center;justify-content:space-between;gap:8px;min-width:0}
 .tun-qm-copy{display:grid;gap:1px;min-width:0;flex:1 1 auto}
 .tun-qm-lbl{font-size:10.5px;font-weight:500;color:var(--dim);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -567,38 +566,30 @@ button.ov-message{cursor:pointer}
 .tun-qbar.unlim>i{background:var(--ln3);transform:scaleX(.18)}
 .tun-qacts{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
 
-.tun-foot{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:6px 8px;padding-top:10px;border-top:1px solid var(--ln);min-width:0}
-.tun-totals{font:500 11px/1.3 var(--mono);color:var(--mu);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-variant-numeric:tabular-nums;min-width:0}
-.tun-acts{display:flex;align-items:center;gap:4px;flex:none;margin-inline-start:auto}
-.tun-ic{
-  width:29px;height:29px;padding:0;border-radius:8px;border:1px solid var(--ln);
-  background:var(--s2);color:var(--tx2);display:inline-flex;align-items:center;justify-content:center;cursor:pointer;
-}
-.tun-ic svg{width:14px;height:14px}
-@media(hover:hover) and (pointer:fine){.tun-ic:not(:disabled):hover{background:var(--s3);border-color:var(--ln3);color:var(--tx)}}
-.tun-ic.tun-toggle.is-on{color:var(--ok)}
-.tun-ic[aria-expanded=true]{background:var(--s3);border-color:var(--ln3);color:var(--tx)}
-
 /* Origin-aware overflow popover menu */
 .tun-menu-wrap{position:relative;display:inline-flex}
 .tun-menu{
   position:absolute;z-index:40;top:calc(100% + 6px);inset-inline-end:0;
-  min-width:184px;max-width:calc(100vw - 28px);padding:5px;border:1px solid var(--ln2);border-radius:10px;
+  min-width:192px;max-width:calc(100vw - 28px);padding:5px;border:1px solid var(--ln2);border-radius:10px;
   background:var(--s2);box-shadow:var(--lift);display:grid;gap:2px;
   opacity:0;visibility:hidden;pointer-events:none;
   transform:translateY(-4px) scale(.96);transform-origin:top right;
   transition:opacity 140ms var(--ease-out),transform 160ms var(--ease-out),visibility 0s linear 160ms;
 }
 [dir=rtl] .tun-menu{transform-origin:top left}
+.tun-menu.flip-start{inset-inline-end:auto;inset-inline-start:0;transform-origin:top left}
+[dir=rtl] .tun-menu.flip-start{transform-origin:top right}
 .tun-menu.up{top:auto;bottom:calc(100% + 6px);transform:translateY(4px) scale(.96);transform-origin:bottom right}
 [dir=rtl] .tun-menu.up{transform-origin:bottom left}
+.tun-menu.up.flip-start{transform-origin:bottom left}
+[dir=rtl] .tun-menu.up.flip-start{transform-origin:bottom right}
 .tun-menu-wrap[data-open=true] .tun-menu{
   opacity:1;visibility:visible;pointer-events:auto;
   transform:translateY(0) scale(1);
   transition:opacity 160ms var(--ease-out),transform 180ms var(--ease-out),visibility 0s;
 }
 .tun-menu-item{
-  display:flex;align-items:center;gap:9px;width:100%;min-height:34px;padding:0 10px;
+  display:flex;align-items:center;gap:9px;width:100%;min-height:33px;padding:0 10px;
   border:0;border-radius:6px;background:transparent;color:var(--tx2);
   font-size:12.5px;font-weight:500;text-align:start;cursor:pointer;white-space:nowrap;
 }
@@ -612,24 +603,16 @@ button.ov-message{cursor:pointer}
 
 [data-traffic]{white-space:nowrap;unicode-bidi:isolate}
 
-/* Responsive stacking <= 980px: endpoints side-by-side with live horizontal wire */
-@media(max-width:980px){
-  .tun{grid-template-columns:minmax(0,1fr);gap:14px}
-  .tun-col-live,.tun-col-meta{border-inline-start:0;padding-inline-start:0;border-top:1px solid var(--ln);padding-top:12px}
-  .tun-ends{flex-direction:row;align-items:center;gap:0}
-  .tun-end{flex:1 1 0;min-width:0;flex-direction:column;align-items:flex-start;gap:2px}
-  .tun-wire{width:20px;height:0;margin-inline-start:0;border-inline-start:0;border-top:1.5px dashed var(--ln3)}
-  .tun.st-up .tun-wire{border-top-style:solid}
-}
-@media(max-width:520px){
-  .tun{padding:15px 14px 12px}
-  .tun-end{padding:6px 8px}
-  .tun-end-val,.tun-end-val .copy-value{font-size:11px;max-width:100%}
-  .tun-wire{width:12px}
-}
-@media(max-width:420px){
-  .tun-tiles{grid-template-columns:repeat(2,minmax(0,1fr))}
-  .tun .kv{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+@media(max-width:480px){
+  .tun{padding:12px 13px}
+  .tun-hd{align-items:flex-start}
+  .tun-dot{margin-top:6px}
+  .tun-title-group{flex-direction:column;align-items:flex-start;gap:4px}
+  .tun .name{max-width:100%}
+  .tun-meta-tag{max-width:100%;flex:0 1 auto}
+  .tun-dstats{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .tun-ep-row{flex-wrap:wrap;gap:4px 8px}
+  .tun-ports{max-width:100%}
 }
 @media(pointer:coarse){
   .tun-ic{width:36px;height:36px}
@@ -844,8 +827,8 @@ button.copy-block{display:block;width:100%;direction:ltr;text-align:left}
 .swatches button{display:flex;align-items:center;gap:8px;min-height:40px;padding:0 10px;border:1px solid var(--ln2);border-radius:var(--r);background:var(--field);color:var(--tx2);font-size:12px;font-weight:600;cursor:pointer}
 .swatches button i{width:16px;height:16px;border-radius:50%;flex:none;box-shadow:inset 0 0 0 1px var(--ln2)}
 .swatches button[aria-pressed=true]{border-color:var(--ac);box-shadow:0 0 0 1px var(--ac);color:var(--tx)}
-.modes{display:flex;gap:6px}
-.modes button{flex:1}
+.modes{display:flex;flex-wrap:wrap;gap:6px}
+.modes button{flex:1 1 auto}
 .modes button[aria-pressed=true]{background:var(--ac);color:var(--ac-tx);border-color:var(--ac)}
 .mcard.wide{grid-column:1/-1}
 .bench-wrap table{min-width:560px}
@@ -1082,6 +1065,7 @@ tr.ct-row-fail td:first-child{box-shadow:inset 3px 0 var(--er)}
 #t-toolbar #t-search{flex:1 1 200px;min-inline-size:0;max-width:none}
 #t-toolbar #t-extra-filter,#t-toolbar #t-sort,#t-toolbar #t-search{min-block-size:40px}
 #view-tunnels .tun .kv .v[dir=ltr]{text-align:match-parent}
+[dir=rtl] #view-tunnels .tun .kv .v[dir=ltr],[dir=rtl] #view-tunnels .tun .kv .v[dir=ltr] .copy-value{text-align:right}
 #view-tunnels .empty{background:var(--s1);padding:48px 16px;text-wrap:balance}
 .empty svg{display:block;margin:0 auto 14px;color:var(--focus);width:30px;height:30px}
 #view-manage .mgrid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:var(--view-space)}
@@ -1109,23 +1093,21 @@ tr.ct-row-fail td:first-child{box-shadow:inset 3px 0 var(--er)}
 #app[aria-busy=true] #master-chart{visibility:hidden}
 #app[aria-busy=true] #traffic-frame::after{content:"";position:absolute;inset:0;border-radius:6px;background:var(--s2)}
 #app[aria-busy=true] .foot-links{visibility:hidden}
-.tunnel-skeleton .skel-row{display:flex;flex-direction:column;gap:10px}
-.tunnel-skeleton .skel-tiles{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px}
-.tunnel-skeleton .skel-metric{height:40px}
-.tunnel-skeleton .skel-spark{height:76px}
-.tunnel-skeleton .skel-end{display:flex;gap:6px;align-items:center;justify-content:flex-end;margin-top:auto}
-.tunnel-skeleton .skel-act{width:30px;height:30px;border-radius:8px}
+.tunnel-skeleton .skel-face{display:grid;gap:10px}
+.tunnel-skeleton .skel-hd{display:flex;align-items:center;gap:8px}
+.tunnel-skeleton .skel-dot{width:8px;height:8px;border-radius:50%;flex:none}
+.tunnel-skeleton .skel-acts{display:flex;gap:4px;margin-inline-start:auto;flex:none}
+.tunnel-skeleton .skel-act{width:28px;height:28px;border-radius:7px}
+.tunnel-skeleton .skel-ep{height:16px;width:78%}
+.tunnel-skeleton .skel-ft{height:22px;width:100%}
 #tunnels .empty .btn{margin-block-start:14px}
 [data-first-load] .load-value{min-inline-size:3ch}
 #t-iran-panel[data-first-load] .test-actions .btn{color:transparent;background:var(--s3);border-color:var(--s3);box-shadow:none}
-@media(max-width:420px){
-  .tunnel-skeleton .skel-tiles{grid-template-columns:repeat(2,minmax(0,1fr))}
-}
 #view-test .vhead{display:grid;grid-template-columns:minmax(0,1fr)}
 .foot-links{padding-top:18px;border-top:1px solid var(--ln)}
 button,a,input,select,summary{touch-action:manipulation}
 #u-state:empty{display:none}
-.tun:nth-child(n+7){content-visibility:auto;contain-intrinsic-block-size:auto 220px}
+.tun:nth-child(n+7){content-visibility:auto;contain-intrinsic-block-size:auto 124px}
 
 /* Dialogs, logs & forms */
 dialog{--pad:22px;overscroll-behavior:contain;scroll-padding-block:12px 80px;scrollbar-color:var(--ln2) var(--s1);background:var(--s1)}
@@ -1203,9 +1185,9 @@ dialog::backdrop{background:var(--scrim);backdrop-filter:blur(4px);-webkit-backd
   .top .cmd-trigger{width:38px;padding:0}
 }
 @media(max-width:680px){
-  #traffic-window{margin-inline-start:auto}
   .traffic-tools{width:100%;justify-content:space-between;border-top:1px solid var(--ln);padding-block-start:8px}
   #traffic-range{min-height:40px}
+  #traffic-summary-bar{padding:11px 13px}
 }
 @media(max-width:640px){
   dialog{--pad:16px}
@@ -1236,8 +1218,8 @@ dialog::backdrop{background:var(--scrim);backdrop-filter:blur(4px);-webkit-backd
   .top .logo svg{width:24px;height:24px}
   .top .brand h1{font-size:15px}
   .top .host-meta{display:none}
-  .top .btn.icon,.top .cmd-trigger,#theme-btn,.lang-btn{flex:0 0 auto}
-  .top .btn.icon,.top .cmd-trigger{width:32px;min-height:36px;padding:0}
+  .top .btn.icon,.top .cmd-trigger,#snow-btn,#theme-btn,.lang-btn{flex:0 0 auto}
+  .top .btn.icon,.top .cmd-trigger,#snow-btn{width:32px;min-height:36px;padding:0}
   #theme-btn{width:32px;min-height:36px;padding:0}
   #theme-btn .lbl,.top .tg{display:none}
   .lang-btn{min-width:32px;min-height:36px;padding:0 5px;font-size:11px}
@@ -1256,8 +1238,21 @@ dialog::backdrop{background:var(--scrim);backdrop-filter:blur(4px);-webkit-backd
   #view-tunnels .vhead .acts .btn{flex:1 1 auto;gap:6px;min-block-size:42px;padding-inline:8px;font-size:12px;text-align:center}
   #view-tunnels .vhead .acts svg{inline-size:14px;block-size:14px}
   #t-toolbar #t-extra-filter,#t-toolbar #t-sort{flex:1 1 auto}
-  .traffic-pill{padding:9px 10px}
-  .traffic-pill bdi{font-size:clamp(13px,4.2vw,16px)}
+  .tf-live-rates{gap:8px 14px}
+  .tf-rate{gap:6px}
+  .tf-rate-val strong{font-size:clamp(17px,4.8vw,22px)}
+}
+@media(max-width:400px){
+  .shell{--gutter:10px}
+  .top{gap:2px}
+  .top .brand{gap:5px}
+  .top .logo{width:22px;height:22px}
+  .top .logo svg{width:20px;height:20px}
+  .top .brand h1{font-size:13.5px}
+  .top .btn.icon,.top .cmd-trigger,#snow-btn,#theme-btn{width:28px;min-height:34px}
+  .lang-btn{min-width:28px;min-height:34px;padding:0 4px;font-size:10.5px}
+  .top .update-pill{min-height:34px;padding:0 4px;font-size:10px}
+  .top .update-pill b{display:none}
 }
 @media(pointer:coarse){
   dialog .dhead [data-close],dialog .dfoot .btn{min-height:44px}
@@ -1301,7 +1296,9 @@ dialog::backdrop{background:var(--scrim);backdrop-filter:blur(4px);-webkit-backd
   <symbol id="i-swap" viewBox="0 0 24 24"><path d="M7 10l-4-4 4-4M3 6h14M17 14l4 4-4 4M21 18H7"/></symbol>
   <symbol id="i-more" viewBox="0 0 24 24"><circle cx="12" cy="5.5" r="1.5" fill="currentColor" stroke="none"/><circle cx="12" cy="12" r="1.5" fill="currentColor" stroke="none"/><circle cx="12" cy="18.5" r="1.5" fill="currentColor" stroke="none"/></symbol>
   <symbol id="i-chevron" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
+  <symbol id="i-snow" viewBox="0 0 24 24"><path d="M12 2v20M2 12h20M4.9 4.9l14.2 14.2M19.1 4.9 4.9 19.1M12 5.5 9.5 3M12 5.5 14.5 3M12 18.5 9.5 21M12 18.5 14.5 21M5.5 12 3 9.5M5.5 12 3 14.5M18.5 12 21 9.5M18.5 12 21 14.5"/></symbol>
 </svg>
+<canvas id="ct-snow" aria-hidden="true" data-snow-running="false"></canvas>
 
 <span id="boot" class="sr" role="status"><span id="boot-sub" data-i18n="common.loading">Connecting to control plane…</span></span>
 
@@ -1381,6 +1378,7 @@ dialog::backdrop{background:var(--scrim);backdrop-filter:blur(4px);-webkit-backd
     <button id="update-pill" class="update-pill" type="button" hidden><span data-i18n="common.update_pill">Update</span> <b id="update-version" dir="ltr"></b></button>
     <button id="cmd-open" class="btn cmd-trigger" type="button" data-i18n-aria="cmd.open_aria" aria-label="Open command palette" aria-controls="cmd-palette" aria-haspopup="dialog" aria-keyshortcuts="Meta+K Control+K"><svg aria-hidden="true"><use href="#i-search"/></svg><span data-i18n="common.search">Search</span><kbd aria-hidden="true" dir="ltr">Ctrl K</kbd></button>
     <button id="lang-btn" class="lang-btn" type="button" data-i18n="lang.toggle" data-i18n-title="lang.toggle_title" aria-label="Switch language">FA</button>
+    <button id="snow-btn" class="btn icon" type="button" aria-pressed="false" data-i18n-aria="snow.toggle_aria" aria-label="Toggle snowfall overlay"><svg aria-hidden="true"><use href="#i-snow"/></svg></button>
     <button id="theme-btn" class="btn" type="button" aria-label="Appearance: follow the system"><svg aria-hidden="true"><use href="#i-contrast"/></svg><span class="lbl">Auto</span></button>
     <a class="btn icon tg" href="https://t.me/CiAUB_CH" target="_blank" rel="noopener noreferrer" data-i18n-aria="common.telegram_channel" aria-label="Telegram channel"><svg aria-hidden="true"><use href="#i-tg"/></svg></a>
     <button id="btn-logout" class="btn icon" type="button" data-i18n-aria="common.log_out" aria-label="Log out"><svg aria-hidden="true"><use href="#i-exit"/></svg></button>
@@ -1415,43 +1413,34 @@ dialog::backdrop{background:var(--scrim);backdrop-filter:blur(4px);-webkit-backd
       </div>
     </section>
       <article id="overview-traffic" class="card hero">
-        <div class="traffic-top-row">
+        <div class="tf-head">
           <div class="traffic-wave-fx" aria-hidden="true">
-            <svg class="traffic-wave-band" id="traffic-wave-band" viewBox="0 0 600 120" preserveAspectRatio="none">
+            <svg class="traffic-wave-band" id="traffic-wave-band" viewBox="0 0 600 64" preserveAspectRatio="none">
               <defs>
                 <linearGradient id="traffic-wave-grad" x1="0" y1="0" x2="1" y2="0">
                   <stop offset="0%" stop-color="var(--download)" stop-opacity="0"/>
-                  <stop offset="38%" stop-color="var(--download)" stop-opacity=".16"/>
-                  <stop offset="68%" stop-color="var(--upload)" stop-opacity=".11"/>
-                  <stop offset="100%" stop-color="var(--upload)" stop-opacity="0"/>
+                  <stop offset="40%" stop-color="var(--download)" stop-opacity=".14"/>
+                  <stop offset="72%" stop-color="var(--upload-mirror)" stop-opacity=".12"/>
+                  <stop offset="100%" stop-color="var(--upload-mirror)" stop-opacity="0"/>
                 </linearGradient>
               </defs>
-              <path d="M0 0H600V120H0Z" fill="url(#traffic-wave-grad)"/>
-              <path d="M-60 94C60 58 170 110 290 72C410 34 510 92 660 54V120H-60Z" fill="var(--download)" opacity=".08"/>
+              <path d="M0 0H600V64H0Z" fill="url(#traffic-wave-grad)"/>
+              <path d="M-60 48C60 28 170 58 290 36C410 14 510 46 660 24V64H-60Z" fill="var(--download)" opacity=".07"/>
             </svg>
           </div>
-          <header id="traffic-header" class="traffic-header">
-            <h3 class="traffic-heading" id="traffic-heading" data-i18n="traffic.heading">Tunnel traffic</h3>
-            <p class="traffic-consumption" id="traffic-consumption">
-              <strong><bdi id="traffic-consumed" dir="ltr">—</bdi></strong>
-              <span id="traffic-consumed-label" data-i18n="traffic.consumed_label">Total transferred across all tunnels</span>
-              <span class="exact-detail" id="traffic-consumed-note" data-i18n="traffic.scope">Sent and received on this server, including archived tunnels.</span>
-            </p>
-          </header>
-          <div id="traffic-pills" class="traffic-pills">
-            <div class="traffic-pill traffic-rx"><span class="traffic-pill-label"><i class="traffic-pill-dot" aria-hidden="true"></i><span data-traffic="download">↓ Download</span></span><bdi id="traffic-download-rate" dir="ltr">—</bdi><small id="traffic-rx-total" class="traffic-pill-total" dir="ltr"></small></div>
-            <div class="traffic-pill traffic-tx"><span class="traffic-pill-label"><i class="traffic-pill-dot" aria-hidden="true"></i><span data-traffic="upload">↑ Upload</span></span><bdi id="traffic-upload-rate" dir="ltr">—</bdi><small id="traffic-tx-total" class="traffic-pill-total" dir="ltr"></small></div>
-            <div class="traffic-pill traffic-pill-count"><span id="traffic-up-label" class="traffic-pill-label" data-i18n="traffic.up_label">tunnels up</span><bdi id="traffic-up-count" dir="ltr">—</bdi></div>
+          <div class="tf-title-group">
+            <h3 class="traffic-heading" id="traffic-heading" data-i18n="traffic.heading">Traffic now</h3>
+            <span id="traffic-window" class="tf-status-pill" data-state="awaiting" data-i18n="traffic.awaiting">Awaiting samples</span>
           </div>
-        </div>
-        <div id="traffic-split-wrap" class="traffic-split-wrap" hidden>
-          <div id="traffic-split" class="traffic-split" role="img" data-i18n-aria="traffic.split_aria" aria-label="Download and upload share">
-            <i id="traffic-split-rx" class="rx"></i>
-            <i id="traffic-split-tx" class="tx"></i>
-          </div>
-          <div class="traffic-split-meta">
-            <span id="traffic-split-rx-lbl"></span>
-            <span id="traffic-split-tx-lbl"></span>
+          <div class="tf-live-rates">
+            <div class="tf-rate traffic-rx">
+              <span class="tf-rate-lbl"><i class="tf-sq" aria-hidden="true"></i><span data-i18n="common.download">Download</span></span>
+              <span class="tf-rate-val" dir="ltr"><strong id="traffic-download-rate">—</strong><small id="traffic-download-unit"></small></span>
+            </div>
+            <div class="tf-rate traffic-tx">
+              <span class="tf-rate-lbl"><i class="tf-sq" aria-hidden="true"></i><span data-i18n="common.upload">Upload</span></span>
+              <span class="tf-rate-val" dir="ltr"><strong id="traffic-upload-rate">—</strong><small id="traffic-upload-unit"></small></span>
+            </div>
           </div>
         </div>
         <div id="traffic-inspector" class="traffic-plot" role="slider" tabindex="-1" data-i18n-aria="traffic.inspector_aria" aria-label="Inspect tunnel traffic history" aria-valuemin="0" aria-valuemax="0" aria-valuenow="0" aria-disabled="true">
@@ -1460,17 +1449,18 @@ dialog::backdrop{background:var(--scrim);backdrop-filter:blur(4px);-webkit-backd
             <div id="traffic-ticks"><span></span><span></span><span></span><span></span><span></span></div>
           </div>
           <div id="traffic-frame">
-            <svg id="traffic-grid" viewBox="0 0 600 120" preserveAspectRatio="none" aria-hidden="true">
-              <path d="M0 8H600 M0 34H600 M0 60H600 M0 86H600 M0 112H600"/>
+            <svg id="traffic-grid" viewBox="0 0 600 160" preserveAspectRatio="none" aria-hidden="true">
+              <path d="M0 10H600 M0 45H600 M0 115H600 M0 150H600"/>
+              <path class="zero" d="M0 80H600"/>
             </svg>
             <div id="traffic-layer">
-              <svg id="master-chart" class="chart" viewBox="0 0 600 120" preserveAspectRatio="none" role="img" data-i18n-aria="traffic.chart_aria" aria-label="Tunnel download and upload history">
+              <svg id="master-chart" class="chart" viewBox="0 0 600 160" preserveAspectRatio="none" role="img" data-i18n-aria="traffic.chart_aria" aria-label="Tunnel download and upload history">
                 <defs>
-                  <linearGradient id="master-rx-gradient" gradientUnits="userSpaceOnUse" x2="0" y1="8" y2="112">
-                    <stop class="s1"/><stop offset=".38" class="s2"/><stop offset=".76" class="s3"/><stop offset="1" stop-opacity="0"/>
+                  <linearGradient id="master-rx-gradient" gradientUnits="userSpaceOnUse" x2="0" y1="10" y2="80">
+                    <stop class="s1"/><stop offset=".46" class="s2"/><stop offset="1" stop-opacity="0"/>
                   </linearGradient>
-                  <linearGradient id="master-tx-gradient" gradientUnits="userSpaceOnUse" x2="0" y1="8" y2="112">
-                    <stop class="s1"/><stop offset=".42" class="s2"/><stop offset=".78" class="s3"/><stop offset="1" stop-opacity="0"/>
+                  <linearGradient id="master-tx-gradient" gradientUnits="userSpaceOnUse" x2="0" y1="150" y2="80">
+                    <stop class="s1"/><stop offset=".46" class="s2"/><stop offset="1" stop-opacity="0"/>
                   </linearGradient>
                 </defs>
                 <g id="traffic-waves">
@@ -1499,8 +1489,7 @@ dialog::backdrop{background:var(--scrim);backdrop-filter:blur(4px);-webkit-backd
           </div>
         </div>
         <div class="legend" id="traffic-legend">
-          <span data-traffic="download">↓ Download</span><span data-traffic="upload">↑ Upload</span>
-          <small id="traffic-window" data-i18n="traffic.awaiting">Awaiting samples</small>
+          <small id="traffic-peak-caption" hidden></small>
           <div class="traffic-tools">
             <time id="traffic-latest" class="traffic-stamp" hidden><bdi></bdi> <bdi dir="ltr"></bdi></time>
             <select id="traffic-range" data-i18n-aria="traffic.range_aria" aria-label="Traffic history window">
@@ -1515,6 +1504,19 @@ dialog::backdrop{background:var(--scrim);backdrop-filter:blur(4px);-webkit-backd
           </div>
         </div>
       </article>
+      <div id="ov-alerts" class="ov-pills alerts" aria-live="polite"></div>
+      <div id="traffic-summary-bar" class="card">
+        <div class="tsb-main">
+          <strong><bdi id="traffic-consumed" dir="ltr">—</bdi></strong>
+          <span id="traffic-consumed-label" data-i18n="traffic.consumed_label">Total transferred across all tunnels</span>
+          <span class="exact-detail" id="traffic-consumed-note" data-i18n="traffic.scope">Sent and received on this server, including archived tunnels.</span>
+        </div>
+        <div class="tsb-pills">
+          <span class="tsb-pill sent" id="traffic-tx-total-pill" hidden><i class="tsb-dot" aria-hidden="true"></i><bdi id="traffic-tx-total"></bdi></span>
+          <span class="tsb-pill recv" id="traffic-rx-total-pill" hidden><i class="tsb-dot" aria-hidden="true"></i><bdi id="traffic-rx-total"></bdi></span>
+          <span class="tsb-pill"><bdi id="traffic-up-count">—</bdi></span>
+        </div>
+      </div>
     <div id="ov-grid" class="ov-grid">
       <div class="card tiles">
         <button class="tile" type="button" data-go="#/health"><svg aria-hidden="true"><use href="#i-pulse"/></svg><div><b data-i18n="overview.tile_health">Health check</b><span data-i18n="overview.tile_health_sub">Diagnose host and tunnels</span></div></button>
@@ -1531,7 +1533,6 @@ dialog::backdrop{background:var(--scrim);backdrop-filter:blur(4px);-webkit-backd
         <div class="fact"><div class="k" data-i18n="overview.fact_ipv6">IPv6</div><div id="h-v6" class="v num" dir="ltr">—</div></div>
       </div>
     </div>
-    <div id="ov-alerts" class="alerts" aria-live="polite"></div>
   </section>
 
   <section id="view-test" class="view" role="tabpanel" aria-labelledby="nav-test" hidden>
@@ -2189,6 +2190,7 @@ dialog::backdrop{background:var(--scrim);backdrop-filter:blur(4px);-webkit-backd
     <div class="dhead"><div><h3 id="th-title" data-i18n="theme.appearance">Appearance</h3><p data-i18n="theme.subtitle">Kept in this browser.</p></div><button class="btn icon sm" type="button" data-close data-i18n-aria="common.close" aria-label="Close"><svg aria-hidden="true"><use href="#i-x"/></svg></button></div>
     <div><label id="th-mode-l" data-i18n="theme.mode">Mode</label><div class="modes" role="group" aria-labelledby="th-mode-l"><button class="btn sm" type="button" data-mode="auto" data-i18n="theme.auto">Auto</button><button class="btn sm" type="button" data-mode="dark" data-i18n="theme.dark">Dark</button><button class="btn sm" type="button" data-mode="light" data-i18n="theme.light">Light</button></div></div>
     <div><label id="th-acc-l" data-i18n="theme.colour">Colour</label><div id="th-swatches" class="swatches" role="group" aria-labelledby="th-acc-l"></div></div>
+    <div><label id="th-snow-l" data-i18n="snow.label">Snowfall</label><div class="modes" role="group" aria-labelledby="th-snow-l"><button class="btn sm" type="button" data-snow-mode="auto" data-i18n="snow.auto">Auto (Dec 15–Jan 7)</button><button class="btn sm" type="button" data-snow-mode="on" data-i18n="snow.on">On</button><button class="btn sm" type="button" data-snow-mode="off" data-i18n="snow.off">Off</button></div></div>
     <div class="dfoot"><button type="button" class="btn primary" data-close data-i18n="common.done">Done</button></div>
   </div>
 </dialog>
@@ -2286,6 +2288,7 @@ function applyLanguage(lang, persist = false) {
   if ($("theme-btn") && document.documentElement.dataset.theme) {
     applyTheme(document.documentElement.dataset.theme);
   }
+  if (typeof syncSnowControls === "function") syncSnowControls();
   if ($("login-connection")) updateLoginConnection();
   if (typeof renderSyncStatus === "function" && $("sync-status")) renderSyncStatus();
   if (typeof renderSystem === "function" && latestSystem && Object.keys(latestSystem).length) renderSystem(latestSystem);
@@ -2434,25 +2437,17 @@ function renderConsumedTraffic(total) {
   setAttr(value, "title", detail);
   setText($("traffic-consumed-note"), detail);
 
-  // Proportional Download / Upload split bar & cumulative sub-labels.
+  // Bottom totals pill strip: sent (TX) and received (RX) rounded pills.
   const hasSplit = total && [total.rx_bytes, total.tx_bytes].every(n => Number.isSafeInteger(n) && n >= 0) && (total.rx_bytes + total.tx_bytes) > 0;
-  const splitWrap = $("traffic-split-wrap");
-  if (splitWrap) {
-    setHidden(splitWrap, !hasSplit);
-    if (hasSplit) {
-      const sum = total.rx_bytes + total.tx_bytes;
-      const rxPct = Math.round((total.rx_bytes / sum) * 100);
-      const txPct = 100 - rxPct;
-      const rxW = rxPct + "%", txW = txPct + "%";
-      const rxBar = $("traffic-split-rx"), txBar = $("traffic-split-tx");
-      if (rxBar.style.width !== rxW) rxBar.style.width = rxW;
-      if (txBar.style.width !== txW) txBar.style.width = txW;
-      setText($("traffic-split-rx-lbl"), t("traffic.split_rx", { pct: metricCount.format(rxPct) }));
-      setText($("traffic-split-tx-lbl"), t("traffic.split_tx", { pct: metricCount.format(txPct) }));
-    }
+  const txPill = $("traffic-tx-total-pill"), rxPill = $("traffic-rx-total-pill");
+  if (txPill) {
+    setHidden(txPill, !hasSplit);
+    if (hasSplit) setText($("traffic-tx-total"), t("traffic.sent_total", { val: bytes(total.tx_bytes) }));
   }
-  if ($("traffic-rx-total")) setText($("traffic-rx-total"), hasSplit ? bytes(total.rx_bytes) : "");
-  if ($("traffic-tx-total")) setText($("traffic-tx-total"), hasSplit ? bytes(total.tx_bytes) : "");
+  if (rxPill) {
+    setHidden(rxPill, !hasSplit);
+    if (hasSplit) setText($("traffic-rx-total"), t("traffic.received_total", { val: bytes(total.rx_bytes) }));
+  }
 }
 function formatMillis(value) {
   if (!hasMeasurement(value)) return "—";
@@ -2611,6 +2606,184 @@ applyAccent(ACCENTS.some(a => a[0] === stored("ct-accent")) ? stored("ct-accent"
 applyTheme(THEMES.includes(stored("ct-theme")) ? stored("ct-theme") : "auto");
 $("theme-btn").onclick = () => $("dlg-theme").showModal();
 
+/* ---------- seasonal wind-driven snowfall ---------- */
+const SNOW_KEY = "ct-snow";
+const SNOW_MODES = ["auto", "on", "off"];
+function isChristmasSeason(d = new Date()) {
+  const m = d.getMonth(), day = d.getDate();
+  return (m === 11 && day >= 15) || (m === 0 && day <= 7);
+}
+const snowCanvas = $("ct-snow");
+const snowCtx = snowCanvas?.getContext("2d") || null;
+const snowReducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
+const snowLightMedia = matchMedia("(prefers-color-scheme: light)");
+const snowParam = new URLSearchParams(location.search).get("snow");
+let snowQueryOverride = snowParam === "1" ? "on" : snowParam === "0" ? "off" : null;
+let snowPref = SNOW_MODES.includes(stored(SNOW_KEY)) ? stored(SNOW_KEY) : "auto";
+let snowRaf = 0, snowLastTs = 0, snowWidth = 0, snowHeight = 0, snowDpr = 1;
+let snowWind = 12, snowWindTarget = 16, snowGustTimer = 3.2, snowWindPhase = Math.random() * Math.PI * 2;
+const snowFlakes = [];
+
+function snowEffectiveMode() {
+  return snowQueryOverride || snowPref;
+}
+function snowWanted() {
+  const mode = snowEffectiveMode();
+  return mode === "on" || (mode === "auto" && isChristmasSeason());
+}
+function snowIsLightTheme() {
+  const mode = document.documentElement.dataset.theme;
+  return mode === "light" || (mode === "auto" && snowLightMedia.matches);
+}
+function snowRand(min, max) {
+  return min + Math.random() * (max - min);
+}
+function snowMakeFlake(idx, total, randomY) {
+  const ratio = total > 0 ? idx / total : 0;
+  let layer = 0, r = 0, alpha = 0, vy = 0, breeze = 0, halo = false;
+  if (ratio < 0.45) {
+    layer = 0; r = snowRand(0.9, 1.6); alpha = snowRand(0.26, 0.44); vy = snowRand(16, 28); breeze = 0.45;
+  } else if (ratio < 0.85) {
+    layer = 1; r = snowRand(1.7, 2.6); alpha = snowRand(0.50, 0.74); vy = snowRand(28, 46); breeze = 0.85;
+  } else {
+    layer = 2; r = snowRand(2.4, 3.2); alpha = snowRand(0.50, 0.72); vy = snowRand(44, 66); breeze = 1.30; halo = true;
+  }
+  return {
+    layer, r, alpha, vy, breeze, halo,
+    x: snowRand(-16, Math.max(snowWidth, 320) + 16),
+    y: randomY ? snowRand(-16, Math.max(snowHeight, 320) + 16) : -snowRand(8, 28),
+    vx: snowWind * breeze,
+    phase: snowRand(0, Math.PI * 2),
+    freq: snowRand(0.65, 1.45),
+    sway: snowRand(6, 16) * (0.55 + layer * 0.35),
+    seed: snowRand(0, Math.PI * 2)
+  };
+}
+function snowResize() {
+  if (!snowCanvas || !snowCtx) return;
+  const w = Math.max(1, window.innerWidth || document.documentElement.clientWidth || 320);
+  const h = Math.max(1, window.innerHeight || document.documentElement.clientHeight || 320);
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  if (w === snowWidth && h === snowHeight && dpr === snowDpr && snowFlakes.length) return;
+  snowWidth = w; snowHeight = h; snowDpr = dpr;
+  snowCanvas.width = Math.round(w * dpr);
+  snowCanvas.height = Math.round(h * dpr);
+  snowCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  const cap = w >= 900 ? 60 : 32;
+  if (snowFlakes.length !== cap) {
+    snowFlakes.length = 0;
+    for (let i = 0; i < cap; i++) snowFlakes.push(snowMakeFlake(i, cap, true));
+  }
+}
+function snowStop(clear = false) {
+  if (snowRaf) { cancelAnimationFrame(snowRaf); snowRaf = 0; }
+  snowLastTs = 0;
+  if (snowCanvas) {
+    snowCanvas.dataset.snowRunning = "false";
+    if (clear) {
+      if (snowCtx) snowCtx.clearRect(0, 0, snowWidth, snowHeight);
+      snowCanvas.hidden = true;
+    }
+  }
+}
+function snowFrame(ts) {
+  if (!snowCanvas || !snowCtx || !snowWanted() || document.hidden || snowReducedMotion.matches) {
+    snowStop(!snowWanted() || snowReducedMotion.matches);
+    return;
+  }
+  const dt = snowLastTs ? Math.min(0.05, Math.max(0.001, (ts - snowLastTs) / 1000)) : 0.016;
+  snowLastTs = ts;
+  snowWindPhase += dt * 0.22;
+  snowGustTimer -= dt;
+  if (snowGustTimer <= 0) {
+    const harmonic = Math.sin(snowWindPhase) * 28 + Math.sin(snowWindPhase * 2.3) * 12;
+    snowWindTarget = harmonic + snowRand(-18, 42);
+    snowGustTimer = snowRand(3.0, 6.5);
+  }
+  snowWind += (snowWindTarget - snowWind) * Math.min(1, dt * 0.7);
+  const light = snowIsLightTheme();
+  const rgb = light ? "100,116,139" : "255,255,255";
+  const aScale = light ? 0.72 : 1;
+  const ctx = snowCtx, w = snowWidth, h = snowHeight, pad = 16;
+  ctx.clearRect(0, 0, w, h);
+  ctx.fillStyle = "rgb(" + rgb + ")";
+  for (let i = 0; i < snowFlakes.length; i++) {
+    const p = snowFlakes[i];
+    p.phase += dt * p.freq;
+    const targetVx = snowWind * p.breeze + Math.sin(p.phase) * p.sway + Math.cos(p.phase * 0.53 + p.seed) * p.sway * 0.45;
+    p.vx += (targetVx - p.vx) * Math.min(1, dt * (2.6 - p.layer * 0.6));
+    p.x += p.vx * dt;
+    p.y += p.vy * dt * (1 + Math.sin(p.phase * 0.8) * 0.08);
+    if (p.y > h + pad) { p.y = -pad; p.x = snowRand(-pad, w + pad); }
+    else if (p.x > w + pad) p.x = -pad;
+    else if (p.x < -pad) p.x = w + pad;
+    const a = p.alpha * aScale;
+    if (p.halo) {
+      ctx.globalAlpha = a * 0.14;
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, p.r * 2.4, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.globalAlpha = a * 0.28;
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, p.r * 1.45, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.globalAlpha = a;
+    ctx.beginPath();
+    ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.globalAlpha = 1;
+  snowRaf = requestAnimationFrame(snowFrame);
+}
+function syncSnowControls() {
+  const mode = snowEffectiveMode();
+  const on = snowWanted();
+  const btn = $("snow-btn");
+  if (btn) {
+    setAttr(btn, "aria-pressed", String(on));
+    const lbl = t(on ? "snow.toggle_off" : "snow.toggle_on");
+    setAttr(btn, "title", lbl);
+    setAttr(btn, "aria-label", lbl);
+  }
+  document.querySelectorAll("[data-snow-mode]").forEach(b => {
+    setAttr(b, "aria-pressed", String(b.dataset.snowMode === mode));
+  });
+}
+function syncSnow() {
+  syncSnowControls();
+  if (!snowCanvas || !snowCtx) return;
+  const want = snowWanted();
+  if (!want || document.hidden || snowReducedMotion.matches) {
+    snowStop(!want || snowReducedMotion.matches);
+    return;
+  }
+  snowCanvas.hidden = false;
+  snowResize();
+  if (!snowRaf) {
+    snowLastTs = 0;
+    snowCanvas.dataset.snowRunning = "true";
+    snowRaf = requestAnimationFrame(snowFrame);
+  }
+}
+function setSnowMode(mode) {
+  snowQueryOverride = null;
+  snowPref = SNOW_MODES.includes(mode) ? mode : "auto";
+  store(SNOW_KEY, snowPref);
+  syncSnow();
+}
+document.querySelectorAll("[data-snow-mode]").forEach(b => {
+  b.onclick = () => setSnowMode(b.dataset.snowMode);
+});
+if ($("snow-btn")) {
+  $("snow-btn").onclick = () => setSnowMode(snowWanted() ? "off" : "on");
+}
+window.addEventListener("resize", () => { if (snowRaf) snowResize(); }, { passive: true });
+document.addEventListener("visibilitychange", syncSnow);
+snowReducedMotion.addEventListener("change", syncSnow);
+snowLightMedia.addEventListener("change", syncSnow);
+syncSnow();
+
 /* ---------- server meters ---------- */
 const meterNodes = new Map();
 function keepReading(name, value) {
@@ -2706,7 +2879,7 @@ trafficRange.addEventListener("change", () => {
   renderTrafficHistory(null);
   refresh({force: true});
 });
-const trafficLeft = 12, trafficRight = 576, trafficBottom = 112, trafficTop = 8;
+const trafficLeft = 12, trafficRight = 576, trafficTop = 10, trafficMid = 80, trafficBottom = 150, trafficHalf = 70, trafficViewH = 160;
 const trafficDirections = [["rx", "download"], ["tx", "upload"]];
 let trafficSamples = [], trafficScale = 1, trafficIndex = 0, trafficAnimation = null, trafficInView = false;
 let trafficWaveAnim = null, lastWaveStamp = null, lastWaveRate = "";
@@ -2763,11 +2936,14 @@ function sampleTrafficXAt(time, domain, count) {
 function sampleTrafficX(time, samples = trafficSamples) {
   return sampleTrafficXAt(time, trafficDomain(samples), samples.length);
 }
-function sampleTrafficY(value, scale = trafficScale) {
-  return trafficBottom - (trafficBottom - trafficTop) * value / (scale || 1);
+function sampleTrafficY(value, scale = trafficScale, dir = "rx") {
+  const ratio = (value || 0) / (scale || 1);
+  return dir === "tx" ? trafficMid + trafficHalf * ratio : trafficMid - trafficHalf * ratio;
 }
-function clampTrafficY(y) {
-  return Math.max(trafficTop, Math.min(trafficBottom, y));
+function clampTrafficY(y, dir = "rx") {
+  return dir === "tx"
+    ? Math.max(trafficMid, Math.min(trafficBottom, y))
+    : Math.max(trafficTop, Math.min(trafficMid, y));
 }
 function readTrafficSamples(aggregate, interval) {
   const times = aggregate?.sample_times_ms, rx = aggregate?.rx_history, tx = aggregate?.tx_history;
@@ -2789,19 +2965,20 @@ function readTrafficSamples(aggregate, interval) {
 }
 function trafficAxis(samples) {
   const peak = Math.max(0, ...samples.flatMap(sample => [sample.rx ?? 0, sample.tx ?? 0]));
-  const step = Math.max((peak || 1) / 4, 1e-7);
+  const step = Math.max((peak || 1) / 2, 1e-7);
   const power = 10 ** Math.floor(Math.log10(step));
   const steps = power < 1e-6 ? [1, 2, 5, 10] : [1, 2, 2.5, 5, 10];
   const tick = (steps.find(value => value * power >= step) || 10) * power;
-  return tick * 4 || 1;
+  return tick * 2 || 1;
 }
 function renderTrafficAxis(max) {
-  // Keep quarter ticks exact: a 1 Mb/s ceiling needs 250 kb/s steps.
+  // Mirrored symmetric scale: max, max/2, 0, max/2, max.
   const [unit, divisor] = max >= 2000 ? ["Gb/s", 1000] : max >= 2 ? ["Mb/s", 1] :
     max >= 0.002 ? ["kb/s", 0.001] : ["b/s", 0.000001];
   $("traffic-unit").textContent = unit;
+  const values = [max, max / 2, 0, max / 2, max];
   for (const [index, label] of [...$("traffic-ticks").children].entries()) {
-    label.textContent = trafficNumber.format((4 - index) * max / (4 * divisor));
+    label.textContent = trafficNumber.format(values[index] / divisor);
   }
 }
 function renderTrafficXAxis(domain = trafficDomain(trafficSamples)) {
@@ -2853,11 +3030,11 @@ function trafficSlope(points, i) {
 function trafficPoint(x, y) {
   return Math.round(x * 100000) / 100000 + "," + Math.round(y * 1000) / 1000;
 }
-function trafficCurve(points, i) {
+function trafficCurve(points, i, dir = "rx") {
   const a = points[i - 1], b = points[i], step = (b.x - a.x) / 3;
   if (step <= 0) return " L" + trafficPoint(b.x, b.y);
-  const y1 = clampTrafficY(a.y + step * trafficSlope(points, i - 1));
-  const y2 = clampTrafficY(b.y - step * trafficSlope(points, i));
+  const y1 = clampTrafficY(a.y + step * trafficSlope(points, i - 1), dir);
+  const y2 = clampTrafficY(b.y - step * trafficSlope(points, i), dir);
   return " C" + trafficPoint(a.x + step, y1) +
     " " + trafficPoint(b.x - step, y2) + " " + trafficPoint(b.x, b.y);
 }
@@ -2898,10 +3075,10 @@ function trafficTrace(samples, direction, previous) {
       setAttr(area, "d", "");
       return null;
     }
-    const y = clampTrafficY(sampleTrafficY(value));
+    const y = clampTrafficY(sampleTrafficY(value, trafficScale, direction), direction);
     const path = "M" + trafficPoint(trafficLeft, y) + " L" + trafficPoint(trafficRight, y);
     setAttr(line, "d", path);
-    setAttr(area, "d", path + " V" + trafficBottom + " H" + trafficLeft + " Z");
+    setAttr(area, "d", path + " V" + trafficMid + " H" + trafficLeft + " Z");
     return null;
   }
   const domain = trafficDomain(samples);
@@ -2909,9 +3086,9 @@ function trafficTrace(samples, direction, previous) {
   function append(count) {
     if (!count) return;
     let path = "M" + trafficPoint(points[0].x, points[0].y);
-    for (let i = 1; i < count; i++) path += trafficCurve(points, i);
+    for (let i = 1; i < count; i++) path += trafficCurve(points, i, direction);
     strokes += path + (count === 1 ? " l0,0 " : " ");
-    if (count > 1) fills += path + " V" + trafficBottom + " H" + points[0].x + " Z ";
+    if (count > 1) fills += path + " V" + trafficMid + " H" + points[0].x + " Z ";
   }
   for (const sample of samples) {
     const value = sample[direction];
@@ -2920,7 +3097,10 @@ function trafficTrace(samples, direction, previous) {
       points = [];
     }
     if (value !== null) {
-      points.push({x: sampleTrafficXAt(sample.time, domain, samples.length), y: clampTrafficY(sampleTrafficY(value))});
+      points.push({
+        x: sampleTrafficXAt(sample.time, domain, samples.length),
+        y: clampTrafficY(sampleTrafficY(value, trafficScale, direction), direction)
+      });
     }
   }
   const live = !domain.partial && points.length > 1 &&
@@ -2937,7 +3117,7 @@ function trafficTrace(samples, direction, previous) {
 
   const start = points[first - 1], tip = points.at(-1);
   const fromX = Math.max(points.at(-2).x, sampleTrafficXAt(previous.time, domain, samples.length));
-  const fromY = clampTrafficY(sampleTrafficY(previous[direction])), targetY = tip.y;
+  const fromY = clampTrafficY(sampleTrafficY(previous[direction], trafficScale, direction), direction), targetY = tip.y;
   return eased => {
     tip.x = fromX + (trafficRight - fromX) * eased;
     tip.y = fromY + (targetY - fromY) * eased;
@@ -2945,10 +3125,10 @@ function trafficTrace(samples, direction, previous) {
     const coincident = tip.x <= points.at(-2).x;
     if (coincident) points.pop();
     let path = "M" + trafficPoint(start.x, start.y);
-    for (let i = first; i < points.length; i++) path += trafficCurve(points, i);
+    for (let i = first; i < points.length; i++) path += trafficCurve(points, i, direction);
     if (coincident) points.push(tip);
     setAttr(tipLine, "d", path);
-    setAttr(tipArea, "d", path + " V" + trafficBottom + " H" + start.x + " Z");
+    setAttr(tipArea, "d", path + " V" + trafficMid + " H" + start.x + " Z");
   };
 }
 
@@ -2974,19 +3154,19 @@ function prepareTrafficMorph(prevSamples, prevDomain, prevScale, samples, domain
     }
     if (value !== null) {
       const toX = sampleTrafficXAt(sample.time, domain, samples.length);
-      const toY = clampTrafficY(sampleTrafficY(value, trafficScale));
+      const toY = clampTrafficY(sampleTrafficY(value, trafficScale, direction), direction);
       let fromX = toX, fromY = toY;
       if (singlePrev) {
         const baseVal = prevValues.has(prevEnd.time) ? prevValues.get(prevEnd.time) : value;
-        fromY = clampTrafficY(sampleTrafficY(baseVal, prevScale));
+        fromY = clampTrafficY(sampleTrafficY(baseVal, prevScale, direction), direction);
         fromX = sample.time === prevEnd.time ? trafficLeft : trafficRight;
       } else if (prevValues.has(sample.time)) {
         fromX = sampleTrafficXAt(sample.time, prevDomain, prevSamples.length);
-        fromY = clampTrafficY(sampleTrafficY(prevValues.get(sample.time), prevScale));
+        fromY = clampTrafficY(sampleTrafficY(prevValues.get(sample.time), prevScale, direction), direction);
       } else if (prevEnd && sample.time > prevEnd.time) {
         const tipVal = prevValues.has(prevEnd.time) ? prevValues.get(prevEnd.time) : value;
         fromX = trafficRight;
-        fromY = clampTrafficY(sampleTrafficY(tipVal, prevScale));
+        fromY = clampTrafficY(sampleTrafficY(tipVal, prevScale, direction), direction);
       }
       current.push({ fromX, fromY, toX, toY });
     }
@@ -3006,7 +3186,7 @@ function prepareTrafficMorph(prevSamples, prevDomain, prevScale, samples, domain
       for (let i = 0; i < seg.length; i++) {
         const p = seg[i];
         const x = p.fromX + (p.toX - p.fromX) * eased;
-        const y = clampTrafficY(p.fromY + (p.toY - p.fromY) * eased);
+        const y = clampTrafficY(p.fromY + (p.toY - p.fromY) * eased, direction);
         if (n > 0 && x <= draw[n - 1].x) {
           draw[n - 1].y = y;
           continue;
@@ -3018,9 +3198,9 @@ function prepareTrafficMorph(prevSamples, prevDomain, prevScale, samples, domain
       if (!n) continue;
       let path = "M" + trafficPoint(draw[0].x, draw[0].y);
       const pts = n === draw.length ? draw : draw.slice(0, n);
-      for (let i = 1; i < pts.length; i++) path += trafficCurve(pts, i);
+      for (let i = 1; i < pts.length; i++) path += trafficCurve(pts, i, direction);
       strokes += path + (pts.length === 1 ? " l0,0 " : " ");
-      if (pts.length > 1) fills += path + " V" + trafficBottom + " H" + pts[0].x + " Z ";
+      if (pts.length > 1) fills += path + " V" + trafficMid + " H" + pts[0].x + " Z ";
     }
     setAttr(line, "d", strokes);
     setAttr(area, "d", fills);
@@ -3093,7 +3273,7 @@ function drawTraffic(samples, previous, previousScale, prevSamples, prevDomain) 
     for (const trace of traces) trace(eased);
     if (previousScale !== trafficScale) {
       const scale = trafficScale / (previousScale + (trafficScale - previousScale) * eased);
-      waves.setAttribute("transform", "translate(0 " + trafficBottom * (1 - scale) + ") scale(1 " + scale + ")");
+      waves.setAttribute("transform", "translate(0 " + trafficMid * (1 - scale) + ") scale(1 " + scale + ")");
     }
   }
   let frame = 0, lastPaint = -Infinity;
@@ -3146,7 +3326,7 @@ function inspectTraffic(index, visible, pointerX = null) {
     setText($("traffic-" + dir + "-label"), trafficLabel(label));
     setText($("traffic-" + dir + "-value"), sampleRate(value));
     marker.hidden = value === null;
-    if (value !== null) marker.style.top = (clampTrafficY(sampleTrafficY(value)) / 120 * 100) + "%";
+    if (value !== null) marker.style.top = (clampTrafficY(sampleTrafficY(value, trafficScale, dir), dir) / trafficViewH * 100) + "%";
   }
   const markers = $("traffic-markers");
   const wasHidden = markers.hidden;
@@ -3219,22 +3399,43 @@ trafficPlot.addEventListener("keydown", e => {
 });
 let trafficCadenceMs = 4000, overviewTunnelsKnown = false;
 function renderTrafficPills(aggregate, tunnels) {
-  setText($("traffic-download-rate"), measuredRate(aggregate, "rx").join(" ").trim());
-  setText($("traffic-upload-rate"), measuredRate(aggregate, "tx").join(" ").trim());
+  const [rxVal, rxUnit] = measuredRate(aggregate, "rx");
+  const [txVal, txUnit] = measuredRate(aggregate, "tx");
+  setText($("traffic-download-rate"), rxVal);
+  setText($("traffic-download-unit"), rxUnit);
+  setText($("traffic-upload-rate"), txVal);
+  setText($("traffic-upload-unit"), txUnit);
   let count = "—";
   if (tunnels) {
     const complete = tunnels.every(t => t.pending_peer_identity || (t.state && t.state !== "unknown"));
     const up = tunnels.filter(t => t.state === "up" && !t.pending_peer_identity).length;
-    count = (complete ? metricCount.format(up) : "—") + "/" + metricCount.format(tunnels.length);
+    const ratio = (complete ? metricCount.format(up) : "—") + "/" + metricCount.format(tunnels.length);
+    count = t("traffic.tunnels_ratio", { ratio });
   }
   setText($("traffic-up-count"), count);
 }
 function renderTrafficStatus() {
   const end = trafficSamples.at(-1);
+  const states = ["awaiting", "paused", "stale", "live"];
   const labels = [t("traffic.awaiting"), t("traffic.paused"), t("traffic.stale"), t("traffic.live")];
   const stale = end && (syncFailed || Math.abs(Date.now() - end.time) > Math.max(12000, trafficCadenceMs * 3));
-  const label = labels[!end ? 0 : livePauseReason ? 1 : stale ? 2 : 3];
-  setText($("traffic-window"), label);
+  const stateIdx = !end ? 0 : livePauseReason ? 1 : stale ? 2 : 3;
+  const label = labels[stateIdx];
+  const win = $("traffic-window");
+  setAttr(win, "data-state", states[stateIdx]);
+  setText(win, label);
+  const peakCaption = $("traffic-peak-caption");
+  if (peakCaption) {
+    setHidden(peakCaption, !trafficSamples.length);
+    if (trafficSamples.length) {
+      let peak = 0;
+      for (const s of trafficSamples) {
+        if (s.rx != null && s.rx > peak) peak = s.rx;
+        if (s.tx != null && s.tx > peak) peak = s.tx;
+      }
+      setText(peakCaption, t("traffic.peak_caption", { peak: sampleRate(peak), n: metricCount.format(trafficSamples.length) }));
+    }
+  }
   setAttr($("master-chart"), "aria-label", [trafficWords.download, trafficWords.upload, label, trafficRange.selectedOptions[0].textContent].join(" · "));
   if (!end) setAttr(trafficPlot, "aria-valuetext", label);
   if (stale) stopTrafficMotion();
@@ -3316,6 +3517,8 @@ function renderAlerts(tunnels) {
   if (noLink) add("warn", t(noLink === 1 ? "overview.alert_nolink_one" : "overview.alert_nolink_many", { n: metricCount.format(noLink) }), "#/tunnels");
   if (stopped) add("", t("overview.alert_stopped", { n: metricCount.format(stopped) }), "#/tunnels");
   if (!tunnels.length) add("", t("overview.alert_empty"), "#/add");
+  if (autoRefresh && !autoRefresh.hours) add("warn", t("overview.alert_ar_off"), "#/manage");
+  if (proxyInfo && proxyInfo.enabled && !proxyInfo.running) add("warn", t("overview.alert_proxy_stopped"), "#/proxy");
   if (versionInfo && versionInfo.update_available) add("warn", t("overview.alert_update", { ver: versionInfo.latest }), "#/update");
   if (previousAlerts && alerts.length === previousAlerts.length && alerts.every((row, i) => sameValues(row, previousAlerts[i]))) return;
   previousAlerts = alerts;
@@ -3390,7 +3593,7 @@ $("ports-copy-all").textContent = t("common.copy_all");
 $("ports-copy-all").onclick = () => {
   if (activePortsTunnel) copyValue((activePortsTunnel.ports || []).join(", "));
 };
-const compactPortLimit = 3;
+const compactPortLimit = 2;
 function renderForwardsCompact(box, tun) {
   box.replaceChildren();
   const ports = tun.ports || [];
@@ -3444,6 +3647,7 @@ function cardProtocolName(method) {
 }
 let tunnelCardSeq = 0;
 let activeTunnelMenu = null;
+const expandedTunnels = new Set();
 function closeTunnelMenu(restoreFocus = false) {
   const c = activeTunnelMenu;
   if (!c) return;
@@ -3452,6 +3656,7 @@ function closeTunnelMenu(restoreFocus = false) {
   c.menu.inert = true;
   c.moreBtn.setAttribute("aria-expanded", "false");
   c.card.removeAttribute("data-menu-open");
+  c.menu.classList.remove("flip-start");
   if (restoreFocus && c.moreBtn.isConnected && !$("app").hidden) c.moreBtn.focus();
 }
 function tunnelMenuItems(c) {
@@ -3461,12 +3666,18 @@ function openTunnelMenu(c) {
   if (activeTunnelMenu === c) { closeTunnelMenu(false); return; }
   closeTunnelMenu(false);
   const triggerRect = c.moreBtn.getBoundingClientRect();
-  const flipUp = (window.innerHeight - triggerRect.bottom) < 252 && triggerRect.top > 252;
+  const estHeight = 320;
+  const flipUp = (window.innerHeight - triggerRect.bottom) < estHeight && triggerRect.top > estHeight;
   c.menu.classList.toggle("up", flipUp);
+  c.menu.classList.remove("flip-start");
   c.menu.inert = false;
   c.menuWrap.dataset.open = "true";
   c.moreBtn.setAttribute("aria-expanded", "true");
   c.card.setAttribute("data-menu-open", "true");
+  const menuRect = c.menu.getBoundingClientRect();
+  if (menuRect.left < 8 || menuRect.right > window.innerWidth - 8) {
+    c.menu.classList.add("flip-start");
+  }
   activeTunnelMenu = c;
   const items = tunnelMenuItems(c);
   if (items.length) items[0].focus({ preventScroll: true });
@@ -3677,67 +3888,127 @@ function iconBtn(cls, label, iconID, onClick) {
   b.onclick = onClick;
   return b;
 }
-function makeMetricTile(label) {
-  const tile = el("div", "tun-tile");
-  const k = el("span", "tun-tile-k", label);
-  const v = el("bdi", "tun-tile-v", "—");
+function makeDrawerStat(label) {
+  const tile = el("div", "tun-dstat");
+  const k = el("span", "tun-dstat-k", label);
+  const v = el("bdi", "tun-dstat-v", "—");
   v.dir = "ltr";
   tile.append(k, v);
   return { tile, v };
 }
+function setTunnelDrawerOpen(c, open, animate = false) {
+  if (open) expandedTunnels.add(c.t.name);
+  else expandedTunnels.delete(c.t.name);
+  setHidden(c.drawer, !open);
+  setAttr(c.detailsBtn, "aria-expanded", String(open));
+  setAttr(c.card, "data-expanded", String(open));
+  const lbl = t(open ? "tunnels.hide_details" : "tunnels.details");
+  setAttr(c.detailsBtn, "aria-label", lbl);
+  setAttr(c.detailsBtn, "title", lbl);
+  if (open && animate && !trafficMotion.matches && typeof c.drawer.animate === "function") {
+    c.drawer.animate([
+      { opacity: 0, transform: "translateY(-4px)" },
+      { opacity: 1, transform: "translateY(0)" }
+    ], { duration: 160, easing: "cubic-bezier(0.22, 1, 0.36, 1)" });
+  }
+}
 function tunnelCard(tun) {
   const seq = ++tunnelCardSeq;
   const menuID = "tun-menu-" + seq;
+  const drawerID = "tun-drawer-" + seq;
   const card = el("article", "tun");
   card.tabIndex = -1;
   card.setAttribute("aria-label", tun.name);
+  card.setAttribute("data-expanded", "false");
 
-  /* Column 1: Identity & Endpoints */
-  const colId = el("div", "tun-col-id");
-  const idHead = el("div", "tun-id-head");
-  const roleBadge = el("span", "tun-role"); roleBadge.dir = "ltr";
-  const idTitle = el("div", "tun-id-title");
-  const heading = el("h3", "name", tun.name);
-  const sub = el("div", "tun-sub");
-  idTitle.append(heading, sub);
-  const statusWrap = el("div", "tun-status");
+  /* Collapsed card face: 3 minimalist rows */
+  const face = el("div", "tun-face");
+
+  // Row 1: status dot, bold name, compact Role · Protocol · Mode tag, primary icons
+  const hd = el("div", "tun-hd");
   const dot = el("span", "tun-dot"); dot.setAttribute("aria-hidden", "true");
-  const state = el("span", "state");
-  statusWrap.append(dot, state);
-  idHead.append(roleBadge, idTitle, statusWrap);
+  const titleGroup = el("div", "tun-title-group");
+  const heading = el("h3", "name", tun.name);
+  const metaTag = el("span", "tun-meta-tag");
+  const roleShortEl = el("span", "tun-role-short");
+  const protocol = el("span", "tun-protocol"); protocol.dir = "ltr";
+  const modeShortEl = el("span", "tun-mode-short");
+  metaTag.append(roleShortEl, " · ", protocol, " · ", modeShortEl);
+  titleGroup.append(heading, metaTag);
 
-  const chips = el("div", "tun-chips");
-  const modeChip = el("span", "tun-chip");
-  const protocol = el("span", "tun-chip tun-protocol"); protocol.dir = "ltr";
-  const profChip = el("span", "tun-chip tun-chip-prof"); profChip.dir = "ltr";
-  const flagChip = el("span", "tun-chip warn"); flagChip.hidden = true;
-  const forwards = el("div", "tun-ports");
-  chips.append(modeChip, protocol, profChip, flagChip, forwards);
+  const acts = el("div", "tun-acts");
+  const toggleBtn = iconBtn("tun-toggle", t("common.stop"), "i-stop", e => toggleTunnel(e.currentTarget, c.t));
+  const detailsBtn = iconBtn("tun-details-btn", t("tunnels.details"), "i-chevron", () => {
+    setTunnelDrawerOpen(c, c.drawer.hidden, true);
+  });
+  detailsBtn.setAttribute("aria-expanded", "false");
+  detailsBtn.setAttribute("aria-controls", drawerID);
 
-  const ends = el("div", "tun-ends");
-  const localEnd = el("div", "tun-end");
-  const localLbl = el("span", "tun-end-lbl");
-  const localVal = el("span", "tun-end-val"); localVal.dir = "ltr";
-  localEnd.append(localLbl, localVal);
-  const wire = el("span", "tun-wire"); wire.setAttribute("aria-hidden", "true");
-  const remoteEnd = el("div", "tun-end");
-  const remoteLbl = el("span", "tun-end-lbl");
-  const remoteVal = el("span", "tun-end-val"); remoteVal.dir = "ltr";
-  remoteEnd.append(remoteLbl, remoteVal);
-  ends.append(localEnd, wire, remoteEnd);
-  colId.append(idHead, chips, ends);
+  const menuWrap = el("div", "tun-menu-wrap"); menuWrap.dataset.open = "false";
+  const moreBtn = el("button", "tun-ic tun-more-btn");
+  moreBtn.type = "button";
+  moreBtn.setAttribute("aria-haspopup", "menu");
+  moreBtn.setAttribute("aria-expanded", "false");
+  moreBtn.setAttribute("aria-controls", menuID);
+  moreBtn.setAttribute("aria-label", t("tunnels.more_actions", { name: tun.name }));
+  moreBtn.title = t("tunnels.more_title");
+  moreBtn.appendChild(icon("i-more"));
+  moreBtn.onclick = e => { e.stopPropagation(); openTunnelMenu(c); };
+  moreBtn.onkeydown = e => {
+    if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+      e.preventDefault();
+      if (activeTunnelMenu !== c) openTunnelMenu(c);
+      if (e.key === "ArrowUp") {
+        const items = tunnelMenuItems(c);
+        if (items.length) items[items.length - 1].focus({ preventScroll: true });
+      }
+    }
+  };
 
-  /* Column 2: Live Metrics & Inline Chart */
-  const colLive = el("div", "tun-col-live");
-  const tiles = el("div", "tun-tiles");
-  const tPing = makeMetricTile(t("common.ping"));
-  const tJitter = makeMetricTile(t("tunnels.jitter"));
-  const tLoss = makeMetricTile(t("tunnels.loss_col"));
-  const tUptime = makeMetricTile(t("tunnels.uptime_short"));
-  tiles.append(tPing.tile, tJitter.tile, tLoss.tile, tUptime.tile);
+  const menu = el("div", "tun-menu");
+  menu.id = menuID;
+  menu.setAttribute("role", "menu");
+  menu.setAttribute("aria-label", t("tunnels.more_actions", { name: tun.name }));
+  menu.inert = true;
+  const copyLinkItem = menuItem(t("tunnels.copy_link"), "i-link", () => { if (c.t.setup_link) copyValue(c.t.setup_link); });
+  const testItem = menuItem(t("tunnels.conn_test"), "i-gauge", () => navigate("#/test"));
+  const editItem = menuItem(t("common.edit"), "i-edit", () => navigate("#/t/" + encodeURIComponent(c.t.name) + "/edit"));
+  const logsItem = menuItem(t("common.logs"), "i-log", () => navigate("#/t/" + encodeURIComponent(c.t.name) + "/logs"));
+  const restartItem = menuItem(t("common.restart"), "i-refresh", () => run(c.moreBtn, () => api(tunnelURL(c.t.name, "restart"), { method: "POST", timeout: 120000 }), t("toast.restarted", { name: c.t.name })));
+  const peerBtn = menuItem(t("peer.label"), "i-swap", () => navigate("#/t/" + encodeURIComponent(c.t.name) + "/peer"));
+  const quotaItem = menuItem(t("tunnels.quota_menu"), "i-sliders", () => openQuotaAdd(c.t));
+  const linkItem = menuItem(t("common.link"), "i-copy", () => navigate("#/t/" + encodeURIComponent(c.t.name) + "/link"));
+  const sepItem = el("div", "tun-menu-sep"); sepItem.setAttribute("role", "separator");
+  const del = menuItem(t("common.delete"), "i-trash", async () => {
+    if (await confirmAction(t("tunnels.delete_title", { name: c.t.name }), t("tunnels.delete_body"), t("tunnels.delete_ok"))) {
+      run(c.moreBtn, () => api(tunnelURL(c.t.name), { method: "DELETE", timeout: 120000 }), t("toast.deleted", { name: c.t.name }));
+    }
+  }, true);
+  del.setAttribute("aria-label", t("tunnels.delete_aria", { name: tun.name }));
+  menu.append(copyLinkItem, testItem, editItem, logsItem, restartItem, peerBtn, quotaItem, linkItem, sepItem, del);
+  menu.onkeydown = e => {
+    const items = tunnelMenuItems(c);
+    const idx = items.indexOf(document.activeElement);
+    if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); closeTunnelMenu(true); }
+    else if (e.key === "Tab") { closeTunnelMenu(false); }
+    else if (e.key === "ArrowDown" && items.length) { e.preventDefault(); items[(idx + 1) % items.length].focus(); }
+    else if (e.key === "ArrowUp" && items.length) { e.preventDefault(); items[(idx - 1 + items.length) % items.length].focus(); }
+    else if (e.key === "Home" && items.length) { e.preventDefault(); items[0].focus(); }
+    else if (e.key === "End" && items.length) { e.preventDefault(); items[items.length - 1].focus(); }
+  };
+  menuWrap.append(moreBtn, menu);
+  acts.append(toggleBtn, detailsBtn, menuWrap);
+  hd.append(dot, titleGroup, acts);
 
-  const rateRow = el("div", "tun-rate");
-  const rates = el("div", "rates");
+  // Row 2: single clean endpoint & ports line
+  const epRow = el("div", "tun-ep-row");
+  const epLine = el("bdi", "tun-ep-line", "—"); epLine.dir = "ltr";
+  const forwards = el("div", "tun-ports"); forwards.hidden = true;
+  epRow.append(epLine, forwards);
+
+  // Row 3: concise live metrics strip + subtle status pill
+  const metricsRow = el("div", "tun-metrics-row");
+  const strip = el("div", "tun-metrics-strip");
   const rxPill = el("span", "rate-pill dn"), txPill = el("span", "rate-pill upr");
   const rxB = el("b", "", "—"), rxS = el("small"), txB = el("b", "", "—"), txS = el("small");
   const rxWrap = el("span"), txWrap = el("span"); rxWrap.dir = txWrap.dir = "ltr";
@@ -3746,8 +4017,30 @@ function tunnelCard(tun) {
   const txDot = el("i", "rate-dot"); txDot.setAttribute("aria-hidden", "true");
   rxPill.append(rxDot, el("span", "rate-arrow", "↓"), rxWrap);
   txPill.append(txDot, el("span", "rate-arrow", "↑"), txWrap);
-  rates.append(rxPill, txPill);
+  const latInline = el("bdi", "tun-lat", "—"); latInline.dir = "ltr";
+  strip.append(rxPill, txPill, latInline);
 
+  const statePill = el("span", "tun-state-pill");
+  const state = el("span", "state");
+  statePill.appendChild(state);
+  metricsRow.append(strip, statePill);
+
+  face.append(hd, epRow, metricsRow);
+
+  /* On-demand expandable details drawer */
+  const drawer = el("div", "tun-drawer");
+  drawer.id = drawerID;
+  drawer.hidden = true;
+
+  const dstats = el("div", "tun-dstats");
+  const tPing = makeDrawerStat(t("tunnels.latency"));
+  const tJitter = makeDrawerStat(t("tunnels.jitter"));
+  const tLoss = makeDrawerStat(t("tunnels.loss_col"));
+  const tUptime = makeDrawerStat(t("tunnels.uptime_short"));
+  dstats.append(tPing.tile, tJitter.tile, tLoss.tile, tUptime.tile);
+
+  const chartBar = el("div", "tun-chart-bar");
+  const totals = el("span", "tun-totals", "↓ — · ↑ —"); totals.dir = "ltr";
   const vw = el("div", "tun-vw"); vw.setAttribute("role", "group");
   const lineBtn = el("button", "", t("tunnels.view_line")); lineBtn.type = "button";
   const barsBtn = el("button", "", t("tunnels.view_bars")); barsBtn.type = "button";
@@ -3761,21 +4054,22 @@ function tunnelCard(tun) {
   barsBtn.onclick = () => { tunnelChartViews.set(tun.name, "bars"); syncViewBtns(); updateTunnelTraffic(chart, telemetry?.tunnels?.[c.t.name], telemetry?.sample_seconds, true); };
   syncViewBtns();
   vw.append(lineBtn, barsBtn);
-  rateRow.append(rates, vw);
-  colLive.append(tiles, rateRow, chart.figure);
+  chartBar.append(totals, vw);
 
-  /* Column 3: Facts, Quota & Clean Action Bar */
-  const colMeta = el("div", "tun-col-meta");
   const info = el("div", "kv");
+  const localVal = kv(info, t("tunnels.role_iran"));
+  const remoteVal = kv(info, t("tunnels.role_kharej"));
   const peer = kv(info, t("tunnels.peer_col"));
   const tunnelIP = kv(info, t("tunnels.tun_ip_col"));
   const serviceVal = kv(info, t("tunnels.service_col"));
+  const profVal = kv(info, t("tunnels.profile_col"));
   const lanes = kv(info, t("tunnels.lanes_col"));
   const security = kv(info, t("tunnels.tls_col"));
   const sni = kv(info, t("tunnels.sni_col"));
   const edge = kv(info, t("tunnels.edge_col"));
-  for (const value of [peer, tunnelIP, serviceVal, lanes, sni, edge]) value.dir = "ltr";
-  for (const value of [lanes, security, sni, edge]) value.parentElement.hidden = true;
+  const backupVal = kv(info, t("tunnels.backup_col"));
+  for (const value of [localVal, remoteVal, peer, tunnelIP, serviceVal, profVal, lanes, sni, edge, backupVal]) value.dir = "ltr";
+  for (const value of [lanes, security, sni, edge, backupVal]) value.parentElement.hidden = true;
 
   const atlasPath = el("div", "atlas-path"); atlasPath.hidden = true;
   const atlasResources = el("div", "atlas-resources"); atlasResources.hidden = true;
@@ -3804,79 +4098,19 @@ function tunnelCard(tun) {
   qActs.append(qOverride, qReset);
   qm.append(qHead, qBar, qActs);
 
-  const foot = el("div", "tun-foot");
-  const totals = el("span", "tun-totals", "↓ — · ↑ —"); totals.dir = "ltr";
-  const acts = el("div", "tun-acts");
-  const toggleBtn = iconBtn("tun-toggle", t("common.stop"), "i-stop", e => toggleTunnel(e.currentTarget, c.t));
-  const copyLinkBtn = iconBtn("tun-copy-link", t("tunnels.copy_link"), "i-link", () => { if (c.t.setup_link) copyValue(c.t.setup_link); });
-  const editBtn = iconBtn("", t("common.edit"), "i-edit", () => navigate("#/t/" + encodeURIComponent(c.t.name) + "/edit"));
-  const logsBtn = iconBtn("", t("common.logs"), "i-log", () => navigate("#/t/" + encodeURIComponent(c.t.name) + "/logs"));
-
-  const menuWrap = el("div", "tun-menu-wrap"); menuWrap.dataset.open = "false";
-  const moreBtn = el("button", "tun-ic tun-more-btn");
-  moreBtn.type = "button";
-  moreBtn.setAttribute("aria-haspopup", "menu");
-  moreBtn.setAttribute("aria-expanded", "false");
-  moreBtn.setAttribute("aria-controls", menuID);
-  moreBtn.setAttribute("aria-label", t("tunnels.more_actions", { name: tun.name }));
-  moreBtn.title = t("tunnels.more_title");
-  moreBtn.appendChild(icon("i-more"));
-  moreBtn.onclick = e => { e.stopPropagation(); openTunnelMenu(c); };
-  moreBtn.onkeydown = e => {
-    if (e.key === "ArrowDown" || e.key === "ArrowUp") {
-      e.preventDefault();
-      if (activeTunnelMenu !== c) openTunnelMenu(c);
-      if (e.key === "ArrowUp") {
-        const items = tunnelMenuItems(c);
-        if (items.length) items[items.length - 1].focus({ preventScroll: true });
-      }
-    }
-  };
-
-  const menu = el("div", "tun-menu");
-  menu.id = menuID;
-  menu.setAttribute("role", "menu");
-  menu.setAttribute("aria-label", t("tunnels.more_actions", { name: tun.name }));
-  menu.inert = true;
-  const testItem = menuItem(t("tunnels.conn_test"), "i-gauge", () => navigate("#/test"));
-  const restartItem = menuItem(t("common.restart"), "i-refresh", () => run(c.moreBtn, () => api(tunnelURL(c.t.name, "restart"), { method: "POST", timeout: 120000 }), t("toast.restarted", { name: c.t.name })));
-  const peerBtn = menuItem(t("peer.label"), "i-swap", () => navigate("#/t/" + encodeURIComponent(c.t.name) + "/peer"));
-  const quotaItem = menuItem(t("tunnels.quota_menu"), "i-sliders", () => openQuotaAdd(c.t));
-  const linkItem = menuItem(t("common.link"), "i-link", () => navigate("#/t/" + encodeURIComponent(c.t.name) + "/link"));
-  const sepItem = el("div", "tun-menu-sep"); sepItem.setAttribute("role", "separator");
-  const del = menuItem(t("common.delete"), "i-trash", async () => {
-    if (await confirmAction(t("tunnels.delete_title", { name: c.t.name }), t("tunnels.delete_body"), t("tunnels.delete_ok"))) {
-      run(c.moreBtn, () => api(tunnelURL(c.t.name), { method: "DELETE", timeout: 120000 }), t("toast.deleted", { name: c.t.name }));
-    }
-  }, true);
-  del.setAttribute("aria-label", t("tunnels.delete_aria", { name: tun.name }));
-  menu.append(testItem, restartItem, peerBtn, quotaItem, linkItem, sepItem, del);
-  menu.onkeydown = e => {
-    const items = tunnelMenuItems(c);
-    const idx = items.indexOf(document.activeElement);
-    if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); closeTunnelMenu(true); }
-    else if (e.key === "Tab") { closeTunnelMenu(false); }
-    else if (e.key === "ArrowDown" && items.length) { e.preventDefault(); items[(idx + 1) % items.length].focus(); }
-    else if (e.key === "ArrowUp" && items.length) { e.preventDefault(); items[(idx - 1 + items.length) % items.length].focus(); }
-    else if (e.key === "Home" && items.length) { e.preventDefault(); items[0].focus(); }
-    else if (e.key === "End" && items.length) { e.preventDefault(); items[items.length - 1].focus(); }
-  };
-  menuWrap.append(moreBtn, menu);
-  acts.append(toggleBtn, copyLinkBtn, editBtn, logsBtn, menuWrap);
-  foot.append(totals, acts);
-
-  colMeta.append(info, atlasPath, atlasResources, qm, foot);
-  card.append(colId, colLive, colMeta);
+  drawer.append(dstats, chartBar, chart.figure, info, atlasPath, atlasResources, qm);
+  card.append(face, drawer);
 
   const c = {
-    card, roleBadge, sub, state, modeChip, protocol, profChip, flagChip, forwards,
-    localLbl, localVal, remoteLbl, remoteVal,
+    card, drawer, detailsBtn,
+    roleShortEl, protocol, modeShortEl, epLine, forwards,
+    rxB, rxS, txB, txS, latInline, state,
     pingV: tPing.v, jitterV: tJitter.v, lossV: tLoss.v, uptimeV: tUptime.v,
-    rxB, rxS, txB, txS, chart,
-    peer, tunnelIP, serviceVal, lanes, security, sni, edge,
+    totals, chart,
+    localVal, remoteVal, peer, tunnelIP, serviceVal, profVal, lanes, security, sni, edge, backupVal,
     atlasPath, atlasResources, atlasMeter,
     qLbl, qVal, qBar, qFill, qActs, qOverride, qReset,
-    totals, toggle: toggleBtn, copyLinkBtn, restart: restartItem, peerBtn,
+    toggle: toggleBtn, copyLinkItem, restart: restartItem, peerBtn,
     menuWrap, menu, moreBtn, t: tun, cache: {}
   };
   qOverride.onclick = e => run(e.currentTarget, () => api(tunnelURL(c.t.name, "start"), { method: "POST", timeout: 120000 }), t("toast.override_started", { name: c.t.name }));
@@ -3885,6 +4119,7 @@ function tunnelCard(tun) {
     if (!(await confirmAction(t("tunnels.reset_title", { name: c.t.name }), t("tunnels.reset_body"), t("tunnels.reset_usage")))) return;
     run(btn, () => api(tunnelURL(c.t.name, "quota/reset"), { method: "POST", timeout: 60000 }), t("toast.reset_usage", { name: c.t.name }));
   };
+  if (expandedTunnels.has(tun.name)) setTunnelDrawerOpen(c, true, false);
   return c;
 }
 async function toggleTunnel(btn, tun) {
@@ -3902,52 +4137,45 @@ function updateTunnel(c, tun) {
 
   const onBackup = !!(tun.status && tun.status.on_backup);
   const roleShort = tun.role === "kharej" ? "KH" : "IR";
-  if (k.roleShort !== roleShort) { k.roleShort = roleShort; setText(c.roleBadge, roleShort); }
+  if (k.roleShort !== roleShort) { k.roleShort = roleShort; setText(c.roleShortEl, roleShort); }
 
   const method = onBackup ? tun.status.active_method : methodLabel(tun);
   const protoName = cardProtocolName(method);
   const modeName = t(tun.reverse ? "tunnels.mode_reverse" : "tunnels.mode_direct");
   const profName = profileLabel(tun);
-  const subText = [
-    modeName,
-    protoName,
-    tun.lanes > 1 ? tun.lanes + "L" : "",
-    onBackup ? t("tunnels.on_backup").replace(/^\s*·\s*/, "") : tun.backup_method ? t("tunnels.backup_tag", { method: tun.backup_method }) : ""
-  ].filter(Boolean).join(" · ");
-  setText(c.sub, subText);
   setText(c.protocol, protoName);
-  setText(c.modeChip, modeName);
-  setText(c.profChip, profName);
+  setText(c.modeShortEl, modeName);
+  setText(c.profVal, profName);
 
-  const flag = q.stopped ? ["bad", t("tunnels.quota_stopped")]
-    : tun.stream_pin ? ["", t("tunnels.tls_pinned")]
-    : tun.stream_tls ? ["", t("tunnels.tls_on")]
-    : tun.legacy ? ["warn", t("common.legacy")]
-    : legacyDirectL4(tun) ? ["warn", "L4"]
-    : null;
-  setHidden(c.flagChip, !flag);
-  if (flag) {
-    setAttr(c.flagChip, "class", "tun-chip" + (flag[0] ? " " + flag[0] : ""));
-    setText(c.flagChip, flag[1]);
-  }
+  const backupText = onBackup ? t("tunnels.on_backup").replace(/^\s*·\s*/, "") : (tun.backup_method || "");
+  setHidden(c.backupVal.parentElement, !backupText);
+  if (backupText) setText(c.backupVal, backupText);
 
   setAttr(c.state, "lang", labelLang);
   setAttr(c.state, "dir", "auto");
-  setText(c.state, st.label + (onBackup ? t("tunnels.on_backup") : q.stopped ? " · " + t("tunnels.quota_short") : ""));
+  setText(c.state, q.stopped && st.cls === "off"
+    ? t("tunnels.quota_stopped")
+    : st.label + (onBackup ? t("tunnels.on_backup") : q.stopped ? " · " + t("tunnels.quota_short") : ""));
 
   const peerIP = tun.status?.active_remote_ip || tun.remote_ip;
   const peerPort = tun.status?.active_remote_ip ? (tun.status.active_port || 0) : tun.port;
   const localLbl = tun.role === "kharej" ? t("tunnels.role_kharej") : t("tunnels.role_iran");
   const remoteLbl = tun.role === "kharej" ? t("tunnels.role_iran") : t("tunnels.role_kharej");
-  setText(c.localLbl, localLbl);
-  setText(c.remoteLbl, remoteLbl);
-  const localAddr = tun.local_ip && tun.local_ip !== "0.0.0.0" && tun.local_ip !== "::" ? tun.local_ip : (tun.tun_local4 || "—");
-  const localDisplay = localAddr !== "—" && tun.port ? (localAddr.includes(":") ? "[" + localAddr + "]:" + tun.port : localAddr + ":" + tun.port) : localAddr;
-  renderCopyValue(c.localVal, localAddr === "—" ? "" : localDisplay, "ip");
+  setText(c.localVal.previousElementSibling, localLbl);
+  setText(c.remoteVal.previousElementSibling, remoteLbl);
+  const localAddr = tun.local_ip && tun.local_ip !== "0.0.0.0" && tun.local_ip !== "::" ? tun.local_ip : (tun.tun_local4 || "");
+  const localDisplay = localAddr && tun.port ? (localAddr.includes(":") ? "[" + localAddr + "]:" + tun.port : localAddr + ":" + tun.port) : localAddr;
+  renderCopyValue(c.localVal, localDisplay, "ip");
   const concretePeer = peerIP && peerIP !== "0.0.0.0" && peerIP !== "::";
   const remoteDisplay = concretePeer ? (peerPort ? (peerIP.includes(":") ? "[" + peerIP + "]:" + peerPort : peerIP + ":" + peerPort) : peerIP) : t("tunnels.peer_any");
   if (concretePeer) renderCopyValue(c.remoteVal, remoteDisplay, "ip");
   else setText(c.remoteVal, remoteDisplay);
+
+  const epSummary = localDisplay
+    ? localDisplay + " → " + (concretePeer ? peerIP : remoteDisplay)
+    : remoteDisplay;
+  setText(c.epLine, epSummary);
+  setAttr(c.epLine, "title", epSummary);
 
   if (c.remoteIP !== peerIP || c.peerPort !== peerPort || !c.peer.hasChildNodes()) {
     c.remoteIP = peerIP;
@@ -4034,6 +4262,8 @@ function updateTunnel(c, tun) {
   const rttText = formatMillis(ping.rtt);
   const rttTitle = ping.rtt === null ? "" : [tunnelProbeName(s?.ping_probe),
     hasMeasurement(s?.loss_pct) && s.loss_pct > 0 ? t("tunnels.loss_pct", { pct: metricDecimal.format(s.loss_pct) }) : ""].filter(Boolean).join(" · ");
+  setText(c.latInline, rttText);
+  setAttr(c.latInline, "title", rttTitle);
   setText(c.pingV, rttText);
   setAttr(c.pingV, "title", rttTitle);
   setText(c.jitterV, formatMillis(ping.jitter));
@@ -4047,7 +4277,7 @@ function updateTunnel(c, tun) {
   const off = st.cls === "off";
   setHidden(c.toggle, !!tun.pending_peer_identity);
   setHidden(c.restart, !!tun.pending_peer_identity);
-  setHidden(c.copyLinkBtn, !tun.setup_link);
+  setHidden(c.copyLinkItem, !tun.setup_link);
   c.toggle.classList.toggle("is-on", !off);
   setAttr(c.toggle.querySelector("use"), "href", off ? "#i-play" : "#i-stop");
   const toggleLbl = off ? (q.stopped ? t("tunnels.override_btn") : t("common.start")) : t("common.stop");
@@ -4153,17 +4383,13 @@ function clearTunnelFilters() {
 function tunnelCardSkeleton() {
   const card = el("div", "tun tunnel-skeleton");
   card.setAttribute("aria-hidden", "true");
-  const c1 = el("div", "skel-row");
-  c1.append(el("span", "skel skel-line w65"), el("span", "skel skel-line w40"), el("span", "skel skel-line h32"));
-  const c2 = el("div", "skel-row tun-col-live");
-  const tiles = el("div", "skel-tiles");
-  for (let i = 0; i < 4; i++) tiles.appendChild(el("div", "skel skel-metric"));
-  c2.append(tiles, el("div", "skel skel-spark"));
-  const c3 = el("div", "skel-row tun-col-meta");
-  const end = el("div", "skel-end");
-  for (let i = 0; i < 4; i++) end.appendChild(el("span", "skel skel-act"));
-  c3.append(el("span", "skel skel-line w65"), el("span", "skel skel-line h32"), end);
-  card.append(c1, c2, c3);
+  const face = el("div", "skel-face");
+  const hd = el("div", "skel-hd");
+  const acts = el("div", "skel-acts");
+  for (let i = 0; i < 3; i++) acts.appendChild(el("span", "skel skel-act"));
+  hd.append(el("span", "skel skel-dot"), el("span", "skel skel-line w40"), acts);
+  face.append(hd, el("span", "skel skel-line skel-ep"), el("span", "skel skel-line skel-ft"));
+  card.appendChild(face);
   return card;
 }
 function renderTunnelSkeletons() {
@@ -4238,6 +4464,7 @@ function showGate() {
   $("ov-alerts").replaceChildren();
   allTunnels = [];
   cards.clear();
+  expandedTunnels.clear();
   $("tunnels").replaceChildren();
   $("tunnels").removeAttribute("aria-busy");
   resetProxySummary();

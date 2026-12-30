@@ -88,6 +88,11 @@ function telemetry() {
 }
 const recordedTraffic = () => state.tunnels.reduce((sum, t) =>
  sum + BigInt(t.status?.rx_bytes || 0) + BigInt(t.status?.tx_bytes || 0), 0n).toString();
+const totalTraffic = () => ({
+ recorded_bytes: recordedTraffic(),
+ rx_bytes: state.tunnels.reduce((sum, t) => sum + (t.status?.rx_bytes || 0), 0),
+ tx_bytes: state.tunnels.reduce((sum, t) => sum + (t.status?.tx_bytes || 0), 0),
+});
 function hostRates() {
  if (!preview) return { rx_rate: 7864320, tx_rate: 4194304 };
  const tick = Math.floor(Date.now() / 4000);
@@ -118,7 +123,7 @@ const methodFixtures = [
  ReverseAvailable: !method.Legacy,
  ...method,
 }));
-const overview = () => ({ csrf_token: 'fixture-csrf', version: displayVersion, panel: config(), methods: methodFixtures, system: { hostname: 'edge-01', os: 'Ubuntu 24.04 LTS', ipv4: '198.51.100.10', ipv6: '', uptime_sec: 281520, cores: 8, cpu_pct: 18, mem_total: 8589934592, mem_used: 2147483648, disk_total: 85899345920, disk_used: 12884901888, swap_total: 0, swap_used: 0, ...hostRates(), rx_total: 120259084288, tx_total: 75161927680, load: [0.4, 0.5, 0.3] }, tunnels: state.tunnels, telemetry: telemetry(), total_traffic: { recorded_bytes: recordedTraffic() } });
+const overview = () => ({ csrf_token: 'fixture-csrf', version: displayVersion, panel: config(), methods: methodFixtures, system: { hostname: 'edge-01', os: 'Ubuntu 24.04 LTS', ipv4: '198.51.100.10', ipv6: '', uptime_sec: 281520, cores: 8, cpu_pct: 18, mem_total: 8589934592, mem_used: 2147483648, disk_total: 85899345920, disk_used: 12884901888, swap_total: 0, swap_used: 0, ...hostRates(), rx_total: 120259084288, tx_total: 75161927680, load: [0.4, 0.5, 0.3] }, tunnels: state.tunnels, telemetry: telemetry(), total_traffic: totalTraffic() });
 const makeTunnel = payload => ({ ...payload, name: 't' + (state.nextID = (state.nextID || 0) + 1), method: payload.method || 'gre', role: payload.role || 'iran', remote_ip: payload.remote_ip || '203.0.113.8', tun_local4: '10.77.1.1', tun_remote4: '10.77.1.2', token: 'fixture-token', setup_link: 'ctunnel://fixture', ports: payload.ports || [], state: 'up', status: { service: 'active', link_up: true, rx_bytes: 1048576, tx_bytes: 524288 }, mikrotik: '' });
 const directResult = { method: 'gre', family: 'L3-Direct', mode: 'DIRECT', sent: 10, received: 10, rtt_ms: 4, jitter_ms: 1.2, down_mbps: 200, up_mbps: 180 };
 const reverseResult = { method: 'rev+game-udp', family: 'Gaming', mode: 'REVERSE', sent: 10, received: 10, rtt_ms: 6, jitter_ms: 2, down_mbps: 120, up_mbps: 110 };
@@ -137,7 +142,7 @@ const server = createServer(async (req, res) => {
    if (url.host !== 'panel.test:' + server.address().port) { send(404, {}); return; }
    req.url = url.pathname + url.search;
   }
-  if (req.method === 'GET' && req.url === prefix + '/') {
+  if (req.method === 'GET' && req.url.split('?')[0] === prefix + '/') {
    res.writeHead(200, { 'Content-Type': 'text/html', 'Content-Security-Policy': `default-src 'none'; script-src ${hash('script')}; style-src ${hash('style')}; connect-src 'self'; img-src 'self' data:; media-src 'self'; base-uri 'none'` }); res.end(html); return;
   }
   if (!req.url.startsWith(prefix + '/api/')) { send(404, {}); return; }
@@ -336,7 +341,11 @@ const { chromium } = require(process.env.PLAYWRIGHT_PATH || 'playwright');
 await mkdir('test-results', { recursive: true });
 const browser = await chromium.launch({ headless: true, executablePath: process.env.CHROMIUM_PATH || undefined, args: [`--proxy-server=http://127.0.0.1:${port}`] });
 async function ensureCardDetails(card) {
- await card.locator('.tun-col-meta').waitFor({ state: 'visible' });
+ const btn = card.locator('.tun-details-btn');
+ if (await btn.getAttribute('aria-expanded') !== 'true') {
+  await btn.click();
+ }
+ await card.locator('.tun-drawer').waitFor({ state: 'visible' });
 }
 async function openCardMenuItem(card, name) {
  const more = card.locator('.tun-more-btn');
@@ -347,7 +356,7 @@ async function openCardMenuItem(card, name) {
  await card.getByRole('menuitem', { name, exact: true }).click();
 }
 async function openTunnelEditor(page) {
- await page.locator('#tunnels article.tun').first().getByRole('button', { name: 'Edit', exact: true }).click();
+ await openCardMenuItem(page.locator('#tunnels article.tun').first(), 'Edit');
  // The hash changes before its handler fills and opens the reused dialog.
  await page.locator('#dlg-new[open] #f-name:disabled').waitFor({ state: 'attached' });
 }
@@ -483,24 +492,30 @@ async function exerciseTunnelTelemetry() {
   const overviewView = page.locator('#view-overview');
   const alerts = overviewView.locator('#ov-alerts');
   await alerts.getByText('1 tunnel stopped by traffic quota', {exact:true}).waitFor();
-  assert.equal(await alerts.evaluate(el => el === el.parentElement.lastElementChild), true);
+  assert.equal(await alerts.evaluate(el => el.previousElementSibling?.id === 'overview-traffic' && el.nextElementSibling?.id === 'traffic-summary-bar'), true);
   assert.doesNotMatch(await overviewView.innerText(), /awaiting peer/i);
   await page.locator('#nav-tunnels').click();
   const card = page.getByRole('article', { name: first.name, exact: true });
+  // Collapsed card face hides drawer details and stays compact.
+  assert.equal(await card.locator('.tun-drawer').isHidden(), true);
+  assert.equal(await card.locator('.tun-dstats').isHidden(), true);
+  assert.equal(await card.locator('.tun-qm').isHidden(), true);
   await ensureCardDetails(card);
-  assert.deepEqual(await card.locator('.tun-tiles .tun-tile-v').allTextContents(), ['10 ms', '0 ms', '0%', '0s']);
-  assert.deepEqual(await card.locator('.rates b').allTextContents(), ['0', '22']);
+  assert.deepEqual(await card.locator('.tun-dstats .tun-dstat-v').allTextContents(), ['10 ms', '0 ms', '0%', '0s']);
+  assert.deepEqual(await card.locator('.tun-metrics-strip .rate-pill b').allTextContents(), ['0', '22']);
   assert.equal(await card.locator('figcaption').textContent(), 'Peak 25.6 Mb/s');
-  assert.equal(await card.locator('.kv .k').first().textContent(), 'Peer · IPv6');
-  assert.equal(await card.locator('.kv .v').first().textContent(), '[2001:db8::8]:10000');
+  const peerRow = card.locator('.kv > div').filter({ hasText: 'Peer · IPv6' });
+  assert.equal(await peerRow.locator('.k').textContent(), 'Peer · IPv6');
+  assert.equal(await peerRow.locator('.v').textContent(), '[2001:db8::8]:10000');
   assert.match(await card.locator('svg.tunnel-traffic-chart').getAttribute('aria-label'), /213\.8 b\/s/);
   assert.equal(await page.getByRole('article', { name: waiting.name, exact: true }).locator('.state').textContent(), 'Awaiting peer');
   const secondCard = page.getByRole('article', { name: second.name, exact: true });
   await ensureCardDetails(secondCard);
-  assert.deepEqual(await secondCard.locator('.tun-tiles .tun-tile-v').allTextContents(), ['30 ms', '2 ms', '0%', '1h 1m']);
+  assert.deepEqual(await secondCard.locator('.tun-dstats .tun-dstat-v').allTextContents(), ['30 ms', '2 ms', '0%', '1h 1m']);
   const thirdCard = page.getByRole('article', { name: third.name, exact: true });
   await ensureCardDetails(thirdCard);
-  assert.deepEqual(await thirdCard.locator('.tun-tiles .tun-tile-v').allTextContents(), ['—', '—', '—', '—']);
+  assert.deepEqual(await thirdCard.locator('.tun-dstats .tun-dstat-v').allTextContents(), ['—', '—', '—', '—']);
+  assert.equal(await thirdCard.locator('.state').textContent(), 'Quota stopped');
 
   const sort = page.locator('#t-sort');
   const names = () => page.locator('#tunnels article.tun').evaluateAll(cards => cards.map(c => c.getAttribute('aria-label')));
@@ -523,8 +538,8 @@ async function exerciseTunnelTelemetry() {
   await page.locator('#app:not([aria-busy])').waitFor();
   await page.locator('#nav-tunnels').click();
   await ensureCardDetails(card);
-  assert.deepEqual(await card.locator('.rates b').allTextContents(), ['—', '—']);
-  assert.deepEqual(await card.locator('.tun-tiles .tun-tile-v').allTextContents(), ['10 ms', '—', '66.7%', '0s']);
+  assert.deepEqual(await card.locator('.tun-metrics-strip .rate-pill b').allTextContents(), ['—', '—']);
+  assert.deepEqual(await card.locator('.tun-dstats .tun-dstat-v').allTextContents(), ['10 ms', '—', '66.7%', '0s']);
  } finally { await page.close(); }
 }
 
@@ -828,6 +843,7 @@ async function exerciseTunnelControls(locale, viewport) {
   await page.locator('[data-filter="all"]').click();
   assert.equal(await extra.inputValue(), '');
   assert.equal(await page.locator('#t-toolbar').evaluate(el => getComputedStyle(el).direction), fa ? 'rtl' : 'ltr');
+  await ensureCardDetails(first);
   const comparison = first.locator('svg.tunnel-traffic-chart');
   assert.equal(await comparison.isVisible(), true);
   assert.ok(await comparison.getAttribute('aria-label'));
@@ -836,6 +852,7 @@ async function exerciseTunnelControls(locale, viewport) {
   for (const curve of curves) assert.match(curve, /^M.+C/);
   assert.notEqual(curves[0], curves[1]);
   assert.match(await first.locator('figcaption').textContent(), /Mb\/s/);
+  await ensureCardDetails(card('edge-waiting'));
   const sparse = card('edge-waiting').locator('svg.tunnel-traffic-chart');
   assert.equal(await sparse.locator('path.download').getAttribute('d'), '');
   assert.match(await sparse.locator('path.upload').getAttribute('d'), /^M[^C]+$/);
@@ -855,10 +872,10 @@ async function exerciseTunnelControls(locale, viewport) {
   await first.locator('.tun-more-btn:focus').waitFor();
   assert.equal(await first.locator('.tun-more-btn').getAttribute('aria-expanded'), 'false');
   await ensureCardDetails(first);
-  const single = first.getByRole('button', {name: (fa ? 'کپی قانون پورت ' : 'Copy port rule ') + '8443=443', exact:true});
+  const single = first.getByRole('button', {name: (fa ? 'کپی قانون پورت ' : 'Copy port rule ') + '443', exact:true});
   const copied = fa ? 'کپی شد ✓' : 'Copied ✓';
-  await copyAndRead(page, single, '8443=443', copied);
-  await copyAndRead(page, first.locator('.kv button.copy-value').filter({hasText:'203.0.113.8'}), '203.0.113.8', copied);
+  await copyAndRead(page, single, '443', copied);
+  await copyAndRead(page, first.locator('.kv button.copy-value').filter({hasText:'203.0.113.8'}).first(), '203.0.113.8', copied);
   const more = first.locator('.port-more');
   await more.focus();
   await page.keyboard.press('Space');
@@ -1067,6 +1084,17 @@ async function exerciseOverviewTraffic() {
   assert.equal((tx.match(/M/g) || []).length, 2);
   assert.match(rx, /^M12,/, 'partial timeline must start at trafficLeft (100% width)');
   assert.match(rx, / 576,[0-9.]+\s*$/, 'partial timeline must end at trafficRight (100% width)');
+  assert.equal(await page.locator('#master-tx-line').evaluate(el => getComputedStyle(el).strokeDasharray), 'none', 'mirrored upload stroke must be solid');
+  assert.equal(await page.locator('#traffic-grid path.zero').getAttribute('d'), 'M0 80H600', 'center zero baseline sits at y=80');
+  const mirroredCheck = await page.evaluate(() => {
+   const getYs = d => [...d.matchAll(/([0-9.]+),([0-9.]+)/g)].map(m => Number(m[2]));
+   return {
+    rxMaxY: Math.max(...getYs(document.getElementById('master-rx-line').getAttribute('d'))),
+    txMinY: Math.min(...getYs(document.getElementById('master-tx-line').getAttribute('d'))),
+   };
+  });
+  assert.ok(mirroredCheck.rxMaxY <= 80.001, `download curve must stay on/above y=80: ${mirroredCheck.rxMaxY}`);
+  assert.ok(mirroredCheck.txMinY >= 79.999, `upload curve must stay on/below y=80: ${mirroredCheck.txMinY}`);
   const xAxis = page.locator('#traffic-x-axis');
   assert.equal(await xAxis.isVisible(), true, 'X-axis ticks must show for multi-sample timelines');
   const xTicks = await xAxis.locator('span:not([hidden])').allTextContents();
@@ -1267,7 +1295,7 @@ async function exerciseOverviewTraffic() {
   state.trafficFixture = { sample_times_ms: [selected], rx_history: [0.9], tx_history: [0.1] };
   await page.evaluate(() => refresh({ force: true }));
   assert.equal(await page.locator('#traffic-unit').textContent(), 'kb/s');
-  assert.deepEqual(await page.locator('#traffic-ticks span').allTextContents(), ['1,000', '750', '500', '250', '0']);
+  assert.deepEqual(await page.locator('#traffic-ticks span').allTextContents(), ['1,000', '500', '0', '500', '1,000']);
   const singleRx = await page.locator('#master-rx-line').getAttribute('d');
   assert.match(singleRx, /^M12,([0-9.]+) L576,\1$/, 'single sample renders a full-width flat baseline');
   assert.equal(await xAxis.getAttribute('data-single'), 'true');
@@ -1392,7 +1420,7 @@ async function exerciseLivePause() {
 
 async function exercisePageScroll() {
  reset();
- for (let i = 0; i < 8; i++) state.tunnels.push(makeTunnel({}));
+ for (let i = 0; i < 20; i++) state.tunnels.push(makeTunnel({}));
  const failures = [];
  for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 }]) {
   const page = watchPage(await browser.newPage({ viewport }));
@@ -1523,7 +1551,7 @@ try {
  assert.deepEqual(state.lastUpdate.remote_alternates, ['198.51.100.22', '198.51.100.23']);
  await page.locator('#dlg-link .dfoot [data-close]').click();
  // Live log: routed per tunnel, lines coloured by level, filterable.
- await page.locator('#tunnels article.tun').first().getByRole('button', { name: 'Logs', exact: true }).click();
+ await openCardMenuItem(page.locator('#tunnels article.tun').first(), 'Logs');
  await page.locator('#log-list li.err').waitFor();
  assert.equal(await page.evaluate(() => location.hash), '#/t/t1/logs');
  await page.locator('#log-filter').fill('tunnel t1 up');
@@ -1872,6 +1900,7 @@ try {
  await ui.locator('#tunnels .state').filter({ hasText: 'Awaiting peer' }).waitFor();
  await ensureCardDetails(ui.locator('#tunnels article.tun').first());
  assert.match(await ui.locator('#tunnels .tun-totals').first().textContent(), /↓ 2 MiB/, 'opening Tunnels must use the latest poll');
+ await ui.locator('#nav-tunnels').focus();
  await ui.keyboard.press('Home');
  await ui.locator('#view-overview').waitFor();
  await ui.locator('#theme-btn').click();
@@ -1957,11 +1986,11 @@ try {
  await ui.locator('#nav-tunnels').click();
  const card = ui.locator('#tunnels .tun').first();
  await ensureCardDetails(card);
- assert.equal(await card.locator('.tun-ports button.port-pill:not(.port-more)').count(), 3);
- const more = card.getByRole('button', {name:'Show 1 more forwarded port', exact:true});
- assert.equal(await more.textContent(), '+1');
+ assert.equal(await card.locator('.tun-ports button.port-pill:not(.port-more)').count(), 2);
+ const more = card.getByRole('button', {name:'Show 2 more forwarded ports', exact:true});
+ assert.equal(await more.textContent(), '+2');
  assert.equal(await more.getAttribute('aria-controls'), 'dlg-ports');
- assert.match(await card.locator('.rates .rate-pill.dn').textContent(), /↓/);
+ assert.match(await card.locator('.tun-metrics-strip .rate-pill.dn').textContent(), /↓/);
  assert.match(await card.locator('.tun-totals').textContent(), /↑/);
  await more.focus();
  await ui.keyboard.press('Enter');
@@ -2029,6 +2058,7 @@ try {
      assert.ok(await card.evaluate(el => el.scrollWidth <= el.clientWidth), `${locale} ${width}px tunnel card overflow`);
      assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth), `${locale} ${width}px page overflow on tunnels`);
      if (width === 1440) {
+      await ensureCardDetails(card);
       const barsBtn = card.locator('.tun-vw button').nth(1);
       await barsBtn.click();
       assert.equal(await barsBtn.getAttribute('aria-pressed'), 'true');
@@ -2078,6 +2108,146 @@ try {
   }
  }
  await exerciseAutoRestartClockAndUpgrades();
+ async function exerciseRedesignAndSnow() {
+  reset();
+  const gib = 1024 ** 3;
+  const fixtures = [
+   { name: 'edge-ir1', role: 'iran', method: 'atlas', family: 'Reverse-L4', reverse: true, state: 'up', local_ip: '198.51.100.10', remote_ip: '203.0.113.21', port: 8443, profile: 'hyper', lanes: 4, stream_tls: true, sni: 'cdn.example.com', ports: ['443', '8443', '2053', '2083'], rx: 142.4, tx: 61.2, quota_gb: 200, quota: { active: true, quota_gb: 200, used_bytes: 58 * gib, percent: 29, stopped: false } },
+   { name: 'edge-kh1', role: 'kharej', method: 'gre', family: 'L3-Direct', reverse: false, state: 'up', local_ip: '203.0.113.22', remote_ip: '198.51.100.10', port: 9001, profile: 'auto', ports: ['80', '443'], rx: 88.1, tx: 34.9 },
+   { name: 'edge-down', role: 'iran', method: 'wss', family: 'Reverse-L4', reverse: true, state: 'failed', local_ip: '198.51.100.10', remote_ip: '203.0.113.45', port: 443, profile: 'turbo', stream_tls: true, ports: ['443', '8080', '9443'], rx: 12.6, tx: 5.4 },
+   { name: 'edge-stop', role: 'iran', method: 'faketcp', family: 'Reverse-L4', reverse: true, state: 'inactive', local_ip: '198.51.100.10', remote_ip: '203.0.113.66', port: 7000, profile: 'eco', ports: ['7000'], rx: 4.2, tx: 1.9 },
+  ];
+  for (const { rx, tx, ...cfg } of fixtures) {
+   const t = { ...makeTunnel(cfg), ...cfg };
+   t.status = { service: cfg.state === 'inactive' ? 'inactive' : 'active', link_up: cfg.state === 'up', rx_bytes: Math.round(rx * gib), tx_bytes: Math.round(tx * gib), uptime_sec: cfg.state === 'up' ? 12345 : 0 };
+   state.tunnels.push(t);
+  }
+  const base = `http://panel.test:${port}${state.path}`;
+  for (const [locale, theme, width] of [
+   ['en-US', 'dark', 1440],
+   ['en-US', 'light', 1440],
+   ['fa-IR', 'dark', 1440],
+   ['fa-IR', 'light', 360],
+   ['en-US', 'dark', 360],
+  ]) {
+   const context = await browser.newContext({ viewport: { width, height: 900 }, locale, colorScheme: theme, reducedMotion: 'no-preference' });
+   const page = watchPage(await context.newPage());
+   try {
+    await page.addInitScript(({ tMode, l }) => {
+     if (sessionStorage.getItem('__ct_init')) return;
+     sessionStorage.setItem('__ct_init', '1');
+     localStorage.setItem('ct-theme', tMode);
+     localStorage.setItem('ct_lang', l);
+     localStorage.removeItem('ct-snow');
+    }, { tMode: theme, l: locale === 'fa-IR' ? 'fa' : 'en' });
+    await page.goto(base + '/');
+    await page.locator('#login-code').fill(fixtureCode);
+    await page.locator('#login-form [type=submit]').click();
+    await page.locator('#app:not([hidden]):not([aria-busy])').waitFor();
+    await page.waitForTimeout(250);
+    // Overview checks
+    const tag = `${locale === 'fa-IR' ? 'fa' : 'en'}-${theme}-${width}`;
+    assert.equal(await page.locator('#traffic-heading').textContent(), locale === 'fa-IR' ? 'ترافیک لحظه‌ای' : 'Traffic now');
+    assert.equal(await page.locator('#ct-snow').getAttribute('data-snow-running'), 'true', `${tag} snow auto-active during Dec 15-Jan 7`);
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true, `${tag} overview overflow`);
+    const summaryText = await page.locator('#traffic-summary-bar').textContent();
+    assert.match(summaryText, locale === 'fa-IR' ? /ارسال.*دریافت.*تونل/s : /sent.*received.*tunnels/s);
+    await page.screenshot({ path: `test-results/redesign-overview-${tag}.png`, fullPage: true });
+    // Tunnels 2-up layout checks
+    await page.locator('#nav-tunnels').click();
+    await page.locator('#tunnels article.tun').first().waitFor();
+    await page.waitForTimeout(150);
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true, `${tag} tunnels overflow`);
+    if (width >= 1440) {
+     const boxes = await page.locator('#tunnels article.tun').evaluateAll(els => els.map(e => {
+      const r = e.getBoundingClientRect();
+      return { x: r.x, y: r.y, w: r.width, h: r.height };
+     }));
+     assert.ok(Math.abs(boxes[0].y - boxes[1].y) <= 1, `${tag} first row cards share top y: ${JSON.stringify(boxes)}`);
+     if (locale === 'fa-IR') assert.ok(boxes[0].x > boxes[1].x, `${tag} RTL puts first card on right`);
+     else assert.ok(boxes[0].x < boxes[1].x, `${tag} LTR puts first card on left`);
+     assert.ok(Math.abs(boxes[0].h - boxes[1].h) <= 1, `${tag} collapsed sibling cards match height: ${JSON.stringify(boxes)}`);
+     await page.screenshot({ path: `test-results/redesign-tunnels-${tag}.png`, fullPage: true });
+     // Expand first card and verify sibling height does NOT stretch
+     const first = page.locator('#tunnels article.tun').first();
+     const second = page.locator('#tunnels article.tun').nth(1);
+     const siblingH = (await second.boundingBox()).height;
+     await ensureCardDetails(first);
+     assert.ok((await first.boundingBox()).height > siblingH + 80, `${tag} expanded drawer grows card`);
+     assert.equal(Math.abs((await second.boundingBox()).height - siblingH) <= 1, true, `${tag} sibling must not stretch`);
+     // Verify overflow menu fits viewport bounds
+     await first.locator('.tun-more-btn').click();
+     await first.locator('.tun-menu-wrap[data-open="true"] .tun-menu').waitFor({ state: 'visible' });
+     const menuFits = await first.locator('.tun-menu').evaluate(m => {
+      const r = m.getBoundingClientRect();
+      return r.left >= 0 && r.right <= innerWidth && r.top >= 0 && r.bottom <= innerHeight;
+     });
+     assert.equal(menuFits, true, `${tag} more menu fits viewport`);
+     await page.screenshot({ path: `test-results/redesign-tunnels-expanded-${tag}.png`, fullPage: true });
+     await page.keyboard.press('Escape');
+     // Verify zero DOM node churn on live refresh tick
+     if (locale === 'en-US' && theme === 'dark') {
+      const churn = await page.evaluate(async () => {
+       const box = document.getElementById('tunnels');
+       let nodes = 0;
+       const obs = new MutationObserver(recs => {
+        for (const r of recs) nodes += r.addedNodes.length + r.removedNodes.length;
+       });
+       obs.observe(box, { childList: true, subtree: true });
+       await refresh({ force: true });
+       obs.disconnect();
+       return nodes;
+      });
+      assert.equal(churn, 0, 'routine refresh must cause 0 added/removed DOM nodes on tunnel cards');
+     }
+    } else {
+     const boxes = await page.locator('#tunnels article.tun').evaluateAll(els => els.map(e => ({ x: e.getBoundingClientRect().x, y: e.getBoundingClientRect().y })));
+     assert.ok(boxes[1].y > boxes[0].y + 40, `${tag} mobile stacks cards in 1 column`);
+     await page.screenshot({ path: `test-results/redesign-tunnels-${tag}.png`, fullPage: true });
+    }
+    // Snowfall controls & pause verification (on first desktop context)
+    if (locale === 'en-US' && theme === 'dark' && width === 1440) {
+     await page.locator('#snow-btn').click();
+     assert.equal(await page.locator('#ct-snow').getAttribute('data-snow-running'), 'false');
+     assert.equal(await page.evaluate(() => localStorage.getItem('ct-snow')), 'off');
+     await page.locator('#snow-btn').click();
+     assert.equal(await page.locator('#ct-snow').getAttribute('data-snow-running'), 'true');
+     assert.equal(await page.evaluate(() => localStorage.getItem('ct-snow')), 'on');
+     await page.locator('#theme-btn').click();
+     await page.locator('[data-snow-mode="off"]').click();
+     assert.equal(await page.locator('#ct-snow').getAttribute('data-snow-running'), 'false');
+     await page.locator('[data-snow-mode="auto"]').click();
+     assert.equal(await page.locator('#ct-snow').getAttribute('data-snow-running'), 'true');
+     await page.keyboard.press('Escape');
+     await page.evaluate(() => {
+      Object.defineProperty(document, 'hidden', { configurable: true, get: () => true });
+      document.dispatchEvent(new Event('visibilitychange'));
+     });
+     assert.equal(await page.locator('#ct-snow').getAttribute('data-snow-running'), 'false', 'hidden tab pauses snowfall rAF');
+     await page.evaluate(() => {
+      Object.defineProperty(document, 'hidden', { configurable: true, get: () => false });
+      document.dispatchEvent(new Event('visibilitychange'));
+     });
+     assert.equal(await page.locator('#ct-snow').getAttribute('data-snow-running'), 'true');
+     await page.emulateMedia({ reducedMotion: 'reduce' });
+     await page.waitForFunction(() => document.getElementById('ct-snow')?.getAttribute('data-snow-running') === 'false', undefined, { timeout: 3000 });
+     assert.equal(await page.locator('#ct-snow').getAttribute('data-snow-running'), 'false', 'reduced motion pauses snowfall rAF');
+     await page.emulateMedia({ reducedMotion: 'no-preference' });
+     await page.waitForFunction(() => document.getElementById('ct-snow')?.getAttribute('data-snow-running') === 'true', undefined, { timeout: 3000 });
+     // Query param override ?snow=0
+     await page.goto(base + '/?snow=0');
+     await page.locator('#app:not([hidden]):not([aria-busy])').waitFor();
+     assert.equal(await page.locator('#ct-snow').getAttribute('data-snow-running'), 'false', '?snow=0 overrides auto');
+     // Query param override ?snow=1 even when saved off
+     await page.evaluate(() => localStorage.setItem('ct-snow', 'off'));
+     await page.goto(base + '/?snow=1');
+     await page.locator('#app:not([hidden]):not([aria-busy])').waitFor();
+     assert.equal(await page.locator('#ct-snow').getAttribute('data-snow-running'), 'true', '?snow=1 overrides saved off');
+    }
+   } finally { await context.close(); }
+  }
+ }
+ await exerciseRedesignAndSnow();
  for (const locale of ['en-US', 'fa-IR']) {
   for (const viewport of [{width:1440,height:900}, {width:390,height:844}]) {
    await exerciseTunnelControls(locale, viewport);
