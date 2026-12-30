@@ -4,7 +4,7 @@
 
 <p align="center">
   <a href="https://github.com/CIAUB/C-Tunnel/releases/latest"><img src="https://img.shields.io/github/v/release/CIAUB/C-Tunnel?color=b91c1c&amp;label=release" alt="Последний публичный релиз"></a>
-  <img src="https://img.shields.io/badge/Downloads-108%2C316-0d9488?logo=github&amp;logoColor=white" alt="108 316 (108,316) загрузок">
+  <a href="https://tooomm.github.io/github-release-stats/?username=ciaub&amp;repository=C-Tunnel"><img src="https://img.shields.io/github/downloads/CIAUB/C-Tunnel/total?color=0d9488&amp;label=Downloads&amp;logo=github&amp;logoColor=white" alt="Живая статистика загрузок"></a>
   <a href="https://github.com/CIAUB/C-Tunnel/actions/workflows/ci.yml"><img src="https://github.com/CIAUB/C-Tunnel/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
   <img src="https://img.shields.io/badge/Go-1.26.2%2B-00ADD8?logo=go&amp;logoColor=white" alt="Go 1.26.2+">
   <img src="https://img.shields.io/badge/Linux-amd64%20%7C%20arm64%20%7C%20armv7-333?logo=linux&amp;logoColor=white" alt="Linux amd64, arm64, armv7">
@@ -14,24 +14,42 @@
 
 # C-Tunnel
 
-Перенаправляйте порты с сервера в Иране на один или несколько зарубежных серверов (Kharej). Более **108 316 (108,316) загрузок** — это руководство описывает **ревизию v2.2.2** в этом дереве исходного кода.
+Перенаправляйте порты с сервера в Иране на один или несколько зарубежных серверов (Kharej). [Живая статистика загрузок](https://tooomm.github.io/github-release-stats/?username=ciaub&repository=C-Tunnel) обновляется напрямую из GitHub Releases — это руководство описывает **ревизию v2.2.2** в этом дереве исходного кода.
 
 ## Спонсор проекта
 
 <div align="center">
-  <a href="https://t.me/WebdadeBot?start=cb_cia">
-    <img src="assets/webdade-promo.gif" alt="Webdade — облачные серверы Иран и Kharej в Telegram" width="260">
-  </a>
-  <h3><a href="https://t.me/WebdadeBot?start=cb_cia">Webdade</a> — официальный спонсор</h3>
-  <p><b>Оба конца туннеля в одном Telegram-боте</b> — Иран 🇮🇷 и зарубежье 🇳🇱 🇩🇪 🇺🇸, без сайта и регистрации.</p>
-  <p>
-    ✅ <b>Сначала выдача, потом оплата</b> — поднимите туннель и оставьте, если подходит<br>
-    ⏱ <b>Почасовая оплата</b> — недорогое тестирование · 🔁 <b>Смена IP</b> прямо внутри бота при фильтрации<br>
-    📦 <b>20× трафика</b> (тарифы DE и NL) · 🛠 <b>Полное управление в Telegram</b> (питание, переустановка, бэкапы и снимки)
-  </p>
-  <p>
-    <a href="https://t.me/WebdadeBot?start=cb_cia"><img src="https://img.shields.io/badge/Start%20@WebdadeBot-26A5E4?style=for-the-badge&amp;logo=telegram&amp;logoColor=white" alt="Открыть @WebdadeBot"></a>
-  </p>
+<table>
+  <thead>
+    <tr>
+      <th align="center">⚡ Официальный спонсор · <a href="https://t.me/WebdadeBot?start=cb_cia">Webdade (@WebdadeBot)</a></th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td align="center">
+        <br>
+        <a href="https://t.me/WebdadeBot?start=cb_cia">
+          <img src="assets/webdade-promo.gif" alt="Webdade — облачные серверы Иран и Kharej в Telegram" width="300">
+        </a>
+        <h3>Оба конца туннеля — в одном Telegram-боте</h3>
+        <p><b>Иран 🇮🇷 и зарубежье 🇳🇱 🇩🇪 🇺🇸</b> · Без сайта и регистрации</p>
+        <p>
+          ✅ <b>Сначала выдача, потом оплата</b> — поднимите туннель и оставьте, только если подходит<br>
+          ⏱️ <b>Почасовая оплата</b> — недорогое тестирование маршрутов и протоколов<br>
+          🔁 <b>Мгновенная смена IP</b> — замена заблокированного IP прямо внутри бота<br>
+          📦 <b>20× трафика</b> — на месячных тарифах в Германии и Нидерландах<br>
+          🛠️ <b>Полное управление в Telegram</b> — питание, перезагрузка, переустановка, бэкапы и снимки
+        </p>
+        <p>
+          <a href="https://t.me/WebdadeBot?start=cb_cia"><img src="https://img.shields.io/badge/Start_%40WebdadeBot-26A5E4?style=for-the-badge&amp;logo=telegram&amp;logoColor=white" alt="Открыть @WebdadeBot в Telegram"></a>
+        </p>
+        <sub><i>Облачные серверы — прямо внутри Telegram.</i></sub>
+        <br><br>
+      </td>
+    </tr>
+  </tbody>
+</table>
 </div>
 
 1. [Установка](#установка)
@@ -143,7 +161,7 @@ sudo bash ctunnel-offline/install.sh
 
 ## Новое в v2.2.2
 
-- **108 316 (108,316) загрузок**: проверено в боевых условиях на маршрутах Иран–Kharej и маломощных VPS.
+- **Живая статистика загрузок ([GitHub Release Stats](https://tooomm.github.io/github-release-stats/?username=ciaub&repository=C-Tunnel))**: проверено в боевых условиях на маршрутах Иран–Kharej и маломощных VPS.
 - **Встроенный MCP-сервер C-Tunnel (`ctunnel mcp`)**: нативный MCP-сервер с **19 инструментами**, **4 ресурсами** и **3 промптами** через `stdio` и аутентифицированный локальный Streamable HTTP (`--http`, `--read-only`), с редактированием секретов и готовыми конфигами для Claude Code, Codex, Cursor и Antigravity в [`docs/MCP.md`](docs/MCP.md).
 - **Восстановленный `game-kcp` и `Fake TCP` (`faketcp`)**: возвращён `game-kcp` (Gaming Fast-KCP L4, всего **23 активных метода**) вместе с `faketcp` во всех подсистемах — CLI, веб-панель, ссылки `ctunnel://v1_`, `ctunnel mcp` и сквозной тест соединения.
 - **Минималистичные карточки по 2 в ряд, зеркальный график `Traffic now` и интерактивные часы**: спокойные карточки туннелей с фоновыми спарклайнами и обновлением без перестройки DOM, зеркальный двунаправленный график трафика с 100% заполнением неполной шкалы и ореольными маркерами, интерактивные 24-часовые часы автоперезапуска, сверхлёгкий сезонный снегопад (`6–12px`, `dpr=1`, очистка dirty-rect), `gzip`/`ETag 304`, переключатель EN (LTR) / فارسی (RTL) и ноль горизонтальной прокрутки на мобильных.

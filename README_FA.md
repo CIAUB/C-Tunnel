@@ -4,7 +4,7 @@
 
 <p align="center">
   <a href="https://github.com/CIAUB/C-Tunnel/releases/latest"><img src="https://img.shields.io/github/v/release/CIAUB/C-Tunnel?color=b91c1c&amp;label=release" alt="آخرین انتشار عمومی"></a>
-  <img src="https://img.shields.io/badge/Downloads-108%2C316-0d9488?logo=github&amp;logoColor=white" alt="۱۰۸٬۳۱۶ (108,316) دانلود">
+  <a href="https://tooomm.github.io/github-release-stats/?username=ciaub&amp;repository=C-Tunnel"><img src="https://img.shields.io/github/downloads/CIAUB/C-Tunnel/total?color=0d9488&amp;label=Downloads&amp;logo=github&amp;logoColor=white" alt="آمار زندهٔ دانلودها"></a>
   <a href="https://github.com/CIAUB/C-Tunnel/actions/workflows/ci.yml"><img src="https://github.com/CIAUB/C-Tunnel/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
   <img src="https://img.shields.io/badge/Go-1.26.2%2B-00ADD8?logo=go&amp;logoColor=white" alt="Go 1.26.2+">
   <img src="https://img.shields.io/badge/Linux-amd64%20%7C%20arm64%20%7C%20armv7-333?logo=linux&amp;logoColor=white" alt="Linux amd64, arm64, armv7">
@@ -14,24 +14,42 @@
 
 # C-Tunnel
 
-پورت‌ها را از یک سرور ایران به یک یا چند سرور خارج هدایت کنید. با بیش از **۱۰۸٬۳۱۶ (108,316) دانلود** در سرورهای واقعی — این راهنما مربوط به **بازبینی v2.2.2 در همین درخت کد** است.
+پورت‌ها را از یک سرور ایران به یک یا چند سرور خارج هدایت کنید. [آمار زندهٔ دانلودها](https://tooomm.github.io/github-release-stats/?username=ciaub&repository=C-Tunnel) مستقیماً از GitHub Releases به‌روزرسانی می‌شود — این راهنما مربوط به **بازبینی v2.2.2 در همین درخت کد** است.
 
 ## حامی پروژه
 
 <div align="center" dir="rtl">
-  <a href="https://t.me/WebdadeBot?start=cb_cia">
-    <img src="assets/webdade-promo.gif" alt="وبداده — سرور ایران و خارج توی تلگرام" width="260">
-  </a>
-  <h3><a href="https://t.me/WebdadeBot?start=cb_cia">وبداده (Webdade)</a> — حامی رسمی پروژه</h3>
-  <p><b>تانلت دو سر داره؛ هر دو سرش توی یک ربات</b> — ایران 🇮🇷 و خارج 🇳🇱 🇩🇪 🇺🇸، بدون سایت و ثبت‌نام.</p>
-  <p>
-    ✅ <b>اول تحویل، بعد پرداخت</b>؛ تانلت رو بزن، راضی بودی نگهش دار<br>
-    ⏱ <b>پرداخت ساعتی</b>؛ تست کم‌هزینه · 🔁 <b>تغییر IP</b> مستقیم توی ربات در صورت فیلترشدن<br>
-    📦 ترافیک آلمان و هلند <b>۲۰ برابر</b> (پلن‌های ماهانه) · 🛠 <b>مدیریت کامل توی تلگرام</b> (روشن/خاموش، نصب مجدد، بکاپ و اسنپ‌شات)
-  </p>
-  <p>
-    <a href="https://t.me/WebdadeBot?start=cb_cia"><img src="https://img.shields.io/badge/Start%20@WebdadeBot-26A5E4?style=for-the-badge&amp;logo=telegram&amp;logoColor=white" alt="شروع ربات @WebdadeBot"></a>
-  </p>
+<table>
+  <thead>
+    <tr>
+      <th align="center">⚡ حامی رسمی پروژه · <a href="https://t.me/WebdadeBot?start=cb_cia">وبداده (&#x200E;@WebdadeBot)</a></th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td align="center">
+        <br>
+        <a href="https://t.me/WebdadeBot?start=cb_cia">
+          <img src="assets/webdade-promo.gif" alt="وبداده — سرور ایران و خارج توی تلگرام" width="300">
+        </a>
+        <h3>تانلت دو سر داره؛ هر دو سرش توی یک ربات</h3>
+        <p><b>یه سر ایران 🇮🇷، یه سر خارج 🇳🇱 🇩🇪 🇺🇸</b> · بدون سایت و ثبت‌نام</p>
+        <p>
+          ✅ <b>اول تحویل، بعد پرداخت</b>؛ تانلت رو بزن، راضی بودی نگهش دار<br>
+          ⏱️ <b>پرداخت ساعتی</b>؛ تست تانل دیگه گرون تموم نمی‌شه<br>
+          🔁 <b>تعویض فوری IP</b>؛ فیلتر شد، مستقیم توی خود ربات عوضش کن<br>
+          📦 <b>۲۰ برابر ترافیک</b>؛ روی پلن‌های ماهانهٔ آلمان و هلند<br>
+          🛠️ <b>مدیریت کامل توی تلگرام</b>؛ روشن/خاموش، ری‌استارت، نصب مجدد، بکاپ و اسنپ‌شات
+        </p>
+        <p>
+          <a href="https://t.me/WebdadeBot?start=cb_cia"><img src="https://img.shields.io/badge/Start_%40WebdadeBot-26A5E4?style=for-the-badge&amp;logo=telegram&amp;logoColor=white" alt="شروع ربات @WebdadeBot"></a>
+        </p>
+        <sub><i>سرور ابری، این‌بار توی ابرِ تلگرام.</i></sub>
+        <br><br>
+      </td>
+    </tr>
+  </tbody>
+</table>
 </div>
 
 1. [نصب](#نصب)
@@ -143,7 +161,7 @@ sudo bash ctunnel-offline/install.sh
 
 ## تازه‌های v2.2.2
 
-- **۱۰۸٬۳۱۶ (108,316) دانلود**: آزموده‌شده روی مسیرهای متنوع ایران–خارج و سرورهای کم‌منبع VPS.
+- **آمار زندهٔ استقبال کاربران ([مشاهدهٔ آمار دانلودها](https://tooomm.github.io/github-release-stats/?username=ciaub&repository=C-Tunnel))**: آزموده‌شده روی مسیرهای متنوع ایران–خارج و سرورهای کم‌منبع VPS.
 - **سرور بومی MCP در C-Tunnel (`ctunnel mcp`)**: سرور داخلی MCP با **۱۹ ابزار**، **۴ منبع** و **۳ پرامپت** روی `stdio` و HTTP محلی با احراز هویت (`--http`، `--read-only`)، همراه با سانسور خودکار توکن‌ها و تنظیمات آماده برای Claude Code، Codex، Cursor و Antigravity در [`docs/MCP.md`](docs/MCP.md).
 - **بازگردانی `game-kcp` در کنار `Fake TCP` (`faketcp`)**: بازگردانی کامل `game-kcp` (گیمینگ KCP سریع لایهٔ ۴؛ مجموعاً **۲۳ روش فعال**) همراه با `faketcp` در CLI، پنل وب، لینک‌های `ctunnel://v1_`، سرور `ctunnel mcp` و تست اتصال سرتاسری.
 - **کارت‌های مینیمال ۲تایی، نمودار دوطرفهٔ `ترافیک لحظه‌ای` و ساعت تعاملی**: چیدمان آرام ۲ کارت در هر ردیف با اسپارک‌لاین پس‌زمینه و پچ بدون بازسازی DOM، نمودار آینه‌ای دانلود/آپلود با پرشدن ۱۰۰٪ عرض در بازه‌های تازه و نشانگرهای هاله‌دار، ساعت آنالوگ ۲۴ساعتهٔ تعاملی Auto-Restart، بارش برف فصلی فوق‌سبک با اسپرایت ۶ تا ۱۲ پیکسلی (`dpr=1` و پاک‌سازی dirty-rect)، سرویس‌دهی `gzip`/`ETag 304`، سوییچر فارسی (RTL)/انگلیسی (LTR) و صفر اسکرول افقی در موبایل.

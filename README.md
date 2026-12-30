@@ -4,7 +4,7 @@
 
 <p align="center">
   <a href="https://github.com/CIAUB/C-Tunnel/releases/latest"><img src="https://img.shields.io/github/v/release/CIAUB/C-Tunnel?color=b91c1c&amp;label=release" alt="Latest public release"></a>
-  <img src="https://img.shields.io/badge/Downloads-108%2C316-0d9488?logo=github&amp;logoColor=white" alt="108,316 downloads">
+  <a href="https://tooomm.github.io/github-release-stats/?username=ciaub&amp;repository=C-Tunnel"><img src="https://img.shields.io/github/downloads/CIAUB/C-Tunnel/total?color=0d9488&amp;label=Downloads&amp;logo=github&amp;logoColor=white" alt="Total live downloads"></a>
   <a href="https://github.com/CIAUB/C-Tunnel/actions/workflows/ci.yml"><img src="https://github.com/CIAUB/C-Tunnel/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
   <img src="https://img.shields.io/badge/Go-1.26.2%2B-00ADD8?logo=go&amp;logoColor=white" alt="Go 1.26.2+">
   <img src="https://img.shields.io/badge/Linux-amd64%20%7C%20arm64%20%7C%20armv7-333?logo=linux&amp;logoColor=white" alt="Linux amd64, arm64, armv7">
@@ -14,24 +14,42 @@
 
 # C-Tunnel
 
-Forward ports from a server in Iran to one or more servers abroad (Kharej). Trusted across **108,316 downloads** — this guide describes the **v2.2.2 source revision** in this tree.
+Forward ports from a server in Iran to one or more servers abroad (Kharej). Track [live release downloads](https://tooomm.github.io/github-release-stats/?username=ciaub&repository=C-Tunnel) via GitHub Releases — this guide describes the **v2.2.2 source revision** in this tree.
 
 ## Project sponsor
 
 <div align="center">
-  <a href="https://t.me/WebdadeBot?start=cb_cia">
-    <img src="assets/webdade-promo.gif" alt="Webdade — Iran &amp; Kharej Cloud Servers on Telegram" width="260">
-  </a>
-  <h3><a href="https://t.me/WebdadeBot?start=cb_cia">Webdade</a> — Official Sponsor</h3>
-  <p><b>Both ends of your tunnel in one Telegram bot</b> — Iran 🇮🇷 &amp; Abroad 🇳🇱 🇩🇪 🇺🇸, no website or signup.</p>
-  <p>
-    ✅ <b>Deliver first, pay later</b> — spin up your tunnel and keep it if you like it<br>
-    ⏱ <b>Hourly billing</b> — affordable tunnel testing · 🔁 <b>Instant IP swap</b> inside the bot<br>
-    📦 <b>20× traffic</b> on monthly DE &amp; NL plans · 🛠 <b>Full Telegram control</b> (power, reinstall, backup &amp; snapshots)
-  </p>
-  <p>
-    <a href="https://t.me/WebdadeBot?start=cb_cia"><img src="https://img.shields.io/badge/Start%20@WebdadeBot-26A5E4?style=for-the-badge&amp;logo=telegram&amp;logoColor=white" alt="Start @WebdadeBot"></a>
-  </p>
+<table>
+  <thead>
+    <tr>
+      <th align="center">⚡ Official Sponsor · <a href="https://t.me/WebdadeBot?start=cb_cia">Webdade (@WebdadeBot)</a></th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td align="center">
+        <br>
+        <a href="https://t.me/WebdadeBot?start=cb_cia">
+          <img src="assets/webdade-promo.gif" alt="Webdade — Iran &amp; Kharej Cloud Servers on Telegram" width="300">
+        </a>
+        <h3>Both ends of your tunnel — inside one Telegram bot</h3>
+        <p><b>Iran 🇮🇷 &amp; Abroad 🇳🇱 🇩🇪 🇺🇸</b> · No website, no registration</p>
+        <p>
+          ✅ <b>Deliver first, pay later</b> — spin up your tunnel and keep it only if you like it<br>
+          ⏱️ <b>Hourly billing</b> — affordable route and protocol testing<br>
+          🔁 <b>Instant IP swap</b> — replace filtered IPs directly inside the bot<br>
+          📦 <b>20× traffic</b> — on monthly Germany &amp; Netherlands plans<br>
+          🛠️ <b>Full Telegram control</b> — power, reboot, reinstall, backups &amp; snapshots
+        </p>
+        <p>
+          <a href="https://t.me/WebdadeBot?start=cb_cia"><img src="https://img.shields.io/badge/Start_%40WebdadeBot-26A5E4?style=for-the-badge&amp;logo=telegram&amp;logoColor=white" alt="Start @WebdadeBot on Telegram"></a>
+        </p>
+        <sub><i>Cloud servers, right inside Telegram.</i></sub>
+        <br><br>
+      </td>
+    </tr>
+  </tbody>
+</table>
 </div>
 
 1. [Install](#install)
@@ -143,7 +161,7 @@ The bundled installer verifies checksums locally. If `unzip` is unavailable, use
 
 ## What's new in v2.2.2
 
-- **108,316+ Downloads**: Production-hardened across diverse Iran–Kharej network paths and low-resource VPS deployments.
+- **Live Adoption ([GitHub Release Stats](https://tooomm.github.io/github-release-stats/?username=ciaub&repository=C-Tunnel))**: Production-hardened across diverse Iran–Kharej network paths and low-resource VPS deployments.
 - **Native C-Tunnel MCP Server (`ctunnel mcp`)**: Built-in MCP server with **19 tools**, **4 resources**, and **3 prompts** over `stdio` and authenticated local Streamable HTTP (`--http`, `--read-only`), with secret redaction and copy-paste configs for Claude Code, Codex, Cursor, and Antigravity in [`docs/MCP.md`](docs/MCP.md).
 - **Restored `game-kcp` & `Fake TCP` (`faketcp`)**: Restored `game-kcp` (Gaming Fast-KCP L4, bringing active methods to **23**) alongside `faketcp`, both fully integrated across CLI, Web Panel, `ctunnel://v1_` links, `ctunnel mcp`, and end-to-end Connection Test.
 - **Minimalist 2-Up Tunnel Cards, Mirrored `Traffic now` & Interactive Clock**: Calm 2-cards-per-row tunnel layout with right-anchored sparklines and zero-DOM-churn live patching, mirrored split-axis download/upload traffic chart with 100% full-width partial timeline scaling and halo hover markers, interactive 24-hour Auto-Restart analog clock, ultra-light offscreen-sprite seasonal snowfall (`6–12px`, `dpr=1`, dirty-rect clearing), `gzip`/`ETag 304`, persistent EN (LTR) / فارسی (RTL) switcher, and zero horizontal overflow on mobile.

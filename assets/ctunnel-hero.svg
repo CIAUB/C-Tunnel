@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1280" height="360" viewBox="0 0 1280 360" role="img" aria-labelledby="title description">
-  <title id="title">C-Tunnel · v2.2.1</title>
-  <desc id="description">C-Tunnel v2.2.1 with a faceted jade Fold emblem on an obsidian background.</desc>
+  <title id="title">C-Tunnel · v2.2.2</title>
+  <desc id="description">C-Tunnel v2.2.2 with a faceted jade Fold emblem on an obsidian background.</desc>
   <defs>
     <linearGradient id="field" x2="1" y2=".6">
       <stop stop-color="#131b20"/><stop offset=".48" stop-color="#11181e"/><stop offset="1" stop-color="#0d181b"/>
@@ -36,7 +36,7 @@
       <path d="M32 61v5m11-41v4" fill="none" stroke="#8fcbaf" stroke-width=".22" opacity=".55"/>
     </g>
     <g font-family="'Segoe UI', 'Liberation Sans', Arial, sans-serif">
-      <text x="69" y="139" fill="#9dd9bc" font-family="'DejaVu Sans Mono', monospace" font-size="22" letter-spacing="2">v2.2.1</text>
+      <text x="69" y="139" fill="#9dd9bc" font-family="'DejaVu Sans Mono', monospace" font-size="22" letter-spacing="2">v2.2.2</text>
       <text x="61" y="249" fill="#f0f5ed" font-size="126" font-weight="700" letter-spacing="-5">C-Tunnel</text>
     </g>
   </g>
