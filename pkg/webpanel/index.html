@@ -22,7 +22,7 @@
   color-scheme:dark;
   --bg:#141415;--s1:#19191b;--s2:#1e1e20;--s3:#262628;--field:#0f0f10;
   --ln:rgba(237,237,237,.085);--ln2:rgba(237,237,237,.15);--ln3:rgba(237,237,237,.28);
-  --tx:#ededed;--tx2:#d4d4d6;--mu:#a1a1a6;--dim:#85858b;
+  --tx:#ededed;--tx2:#d4d4d6;--mu:#a1a1a6;--dim:#85858b;--faint:rgba(237,237,237,.32);
   --focus:#5fd0b9;--scrim:rgba(0,0,0,.64);
   --ok:#4cc38a;--wr:#e5a33d;--er:#e5484d;
   --upload-mirror:#cbd5e1;
@@ -35,7 +35,7 @@
   color-scheme:light;
   --bg:#fafafa;--s1:#ffffff;--s2:#f5f5f7;--s3:#ececef;--field:#ffffff;
   --ln:rgba(23,23,23,.09);--ln2:rgba(23,23,23,.16);--ln3:rgba(23,23,23,.32);
-  --tx:#171717;--tx2:#333333;--mu:#525252;--dim:#6b6b70;
+  --tx:#171717;--tx2:#333333;--mu:#525252;--dim:#6b6b70;--faint:rgba(23,23,23,.28);
   --focus:#0e7464;--scrim:rgba(23,23,23,.28);
   --ok:#15803d;--wr:#b45309;--er:#c81e1e;
   --upload-mirror:#64748b;
@@ -48,7 +48,7 @@
   color-scheme:light;
   --bg:#fafafa;--s1:#ffffff;--s2:#f5f5f7;--s3:#ececef;--field:#ffffff;
   --ln:rgba(23,23,23,.09);--ln2:rgba(23,23,23,.16);--ln3:rgba(23,23,23,.32);
-  --tx:#171717;--tx2:#333333;--mu:#525252;--dim:#6b6b70;
+  --tx:#171717;--tx2:#333333;--mu:#525252;--dim:#6b6b70;--faint:rgba(23,23,23,.28);
   --focus:#0e7464;--scrim:rgba(23,23,23,.28);
   --ok:#15803d;--wr:#b45309;--er:#c81e1e;
   --upload-mirror:#64748b;
@@ -186,7 +186,7 @@ button.chip{cursor:pointer}
 .cmd-trigger kbd{font:11px/1.3 var(--mono);color:var(--mu);background:var(--s2);border:1px solid var(--ln);border-radius:5px;padding:1px 5px}
 .update-pill{white-space:nowrap;min-height:34px;padding:0 10px;border:1px solid color-mix(in srgb,var(--wr) 45%,transparent);background:color-mix(in srgb,var(--wr) 8%,transparent);color:var(--wr);border-radius:var(--r);font-size:12px;font-weight:500;cursor:pointer}
 #snow-btn[aria-pressed=true]{color:var(--focus);background:color-mix(in srgb,var(--focus) 10%,transparent);border-color:color-mix(in srgb,var(--focus) 28%,transparent)}
-#ct-snow{position:fixed;inset:0;width:100%;height:100%;pointer-events:none;z-index:70;display:block}
+#ct-snow{position:fixed;inset:0;width:100%;height:100%;pointer-events:none;z-index:70;display:block;contain:strict;transform:translateZ(0)}
 #theme-btn .lbl{font-size:12px}
 
 /* Command palette */
@@ -424,200 +424,276 @@ button.ov-message{cursor:pointer}
 #t-segments button[aria-pressed=true]{background:var(--s1);color:var(--tx);border-color:var(--ln2)}
 #t-extra-filter,#t-sort{width:auto;max-width:100%;min-height:38px;border-radius:var(--r);background-color:var(--s2);font-size:12px}
 #t-search{max-width:280px;min-height:38px;margin-inline-start:auto;border-radius:var(--r)}
-.tunnels{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;align-items:start}
+.tunnels{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;align-items:stretch}
 @media(max-width:760px){.tunnels{grid-template-columns:minmax(0,1fr)}}
 .empty{grid-column:1/-1;padding:56px 24px;text-align:center;color:var(--mu);border:1px dashed var(--ln2);border-radius:var(--r-lg);background:var(--s1)}
 .empty b{display:block;color:var(--tx);font-size:15px;margin-bottom:6px}
 
-/* Minimalist 2-up tunnel card + on-demand expandable drawer */
+/* 2-up calm matte tunnel card */
 .tun{
-  --mc:var(--mu);
-  position:relative;display:grid;grid-template-columns:minmax(0,1fr);gap:10px;
-  padding:14px 16px;min-width:0;
-  border:1px solid var(--ln);border-radius:var(--r-card);box-shadow:var(--surface-shadow);
-  background:var(--s1);transition:border-color 160ms ease;
+  --mc:var(--tx);
+  position:relative;display:flex;flex-direction:column;min-height:316px;min-width:0;
+  background:var(--s1);border:1px solid var(--ln);border-radius:14px;
+  transition:border-color .22s ease;
 }
 @media(hover:hover) and (pointer:fine){.tun:hover{border-color:var(--ln2)}}
 .tun[data-menu-open=true]{z-index:30;content-visibility:visible}
-.tun[data-expanded=true]{content-visibility:visible;border-color:var(--ln2)}
 .tun:focus-within{border-color:var(--ln3)}
 .tun:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
-.tun.st-up{--mc:var(--ok)}
-.tun.st-warn{--mc:var(--wr)}
-.tun.st-bad,.tun.st-quota{--mc:var(--er)}
-.tun.st-off:not(.st-quota){--mc:var(--mu)}
+.tun.st-online{--mc:var(--ok)}
+.tun.st-offline{--mc:var(--er)}
+.tun.st-stopped,.tun.st-unknown{--mc:var(--tx)}
+.tun.off{opacity:.8}
+:root[data-theme=light] .tun.off{opacity:.93}
+@media(prefers-color-scheme:light){:root[data-theme=auto] .tun.off{opacity:.93}}
 
-/* Collapsed face: 3 high-signal rows */
-.tun-face{display:grid;grid-template-columns:minmax(0,1fr);gap:10px;min-width:0}
-.tun-hd{display:flex;align-items:center;gap:8px;min-width:0}
-.tun-dot{width:8px;height:8px;border-radius:50%;flex:none;background:var(--mc)}
-.tun-title-group{display:flex;align-items:center;gap:8px;min-width:0;flex:1 1 auto;overflow:hidden}
-.tun .name{font-size:14.5px;font-weight:600;line-height:1.25;letter-spacing:-.015em;color:var(--tx);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0;flex:0 1 auto}
-.tun-meta-tag{
-  display:block;min-height:20px;padding:2px 7px;
-  border-radius:6px;border:1px solid var(--ln);background:var(--s2);color:var(--mu);
-  font-size:11px;font-weight:500;line-height:1.3;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0;max-width:100%;flex:0 10 auto;
+.tun-inner{
+  position:relative;z-index:1;display:flex;flex-direction:column;flex:1;min-width:0;
+  padding:18px 22px 14px;overflow:hidden;border-radius:14px 14px 0 0;
 }
-.tun-meta-tag .tun-protocol{color:var(--tx2);font-family:var(--mono);font-weight:600}
-.tun-acts{display:inline-flex;align-items:center;gap:4px;flex:none;margin-inline-start:auto}
-.tun-ic{
-  width:28px;height:28px;padding:0;border-radius:7px;border:1px solid var(--ln);
-  background:var(--s2);color:var(--tx2);display:inline-flex;align-items:center;justify-content:center;cursor:pointer;
+.tun-inner>:not(.tun-mfield){position:relative;z-index:1}
+
+/* Subtle right-anchored dotted metric field + live sparkline behind content */
+.tun-mfield{position:absolute;inset:0 0 0 auto;width:62%;z-index:0;pointer-events:none}
+[dir=rtl] .tun-mfield{inset:0 auto 0 0}
+.tun-mgrid{
+  position:absolute;inset:0;color:var(--tx);opacity:.12;
+  background-image:radial-gradient(currentColor 1px,transparent 1px);
+  background-size:14px 14px;
+  -webkit-mask-image:linear-gradient(to right,transparent,#000 55%);
+  mask-image:linear-gradient(to right,transparent,#000 55%);
 }
-.tun-ic svg{width:14px;height:14px;transition:transform 160ms var(--ease-out)}
-@media(hover:hover) and (pointer:fine){.tun-ic:not(:disabled):hover{background:var(--s3);border-color:var(--ln3);color:var(--tx)}}
-.tun-ic.tun-toggle.is-on{color:var(--ok)}
-.tun-ic[aria-expanded=true]{background:var(--s3);border-color:var(--ln3);color:var(--tx)}
-.tun-details-btn[aria-expanded=true] svg{transform:rotate(180deg)}
-
-.tun-ep-row{display:flex;align-items:center;justify-content:space-between;gap:8px;min-width:0}
-.tun-ep-line{
-  min-width:0;flex:1 1 auto;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
-  font:500 11.5px/1.35 var(--mono);color:var(--tx2);font-variant-numeric:tabular-nums;
+[dir=rtl] .tun-mgrid{
+  -webkit-mask-image:linear-gradient(to left,transparent,#000 55%);
+  mask-image:linear-gradient(to left,transparent,#000 55%);
 }
-.tun-ports{display:inline-flex;align-items:center;gap:4px;flex:none;max-width:52%;min-width:0;overflow:hidden}
-.tun .port-pill{font-size:11px;border-radius:6px;border-color:var(--ln);min-height:22px;padding:1px 7px;white-space:nowrap;flex:0 1 auto;overflow:hidden;text-overflow:ellipsis;min-width:0}
-.tun .port-pill.port-more{min-width:26px;min-height:22px;padding:1px 7px;flex:none}
-
-.tun-metrics-row{display:flex;align-items:center;justify-content:space-between;gap:8px 12px;flex-wrap:wrap;min-width:0}
-.tun-metrics-strip{display:inline-flex;align-items:center;gap:8px 12px;flex-wrap:wrap;min-width:0;font-variant-numeric:tabular-nums}
-.rate-pill{display:inline-flex;align-items:center;gap:4px;min-width:0;white-space:nowrap;font:500 12px/1.3 var(--mono);color:var(--tx2)}
-.rate-dot{width:6px;height:6px;border-radius:50%;flex:none;background:var(--download)}
-.rate-pill.upr .rate-dot{background:var(--upload-mirror)}
-.tun.st-off:not(.st-quota) .rate-pill.dn .rate-dot{background:var(--mu)}
-.rate-pill b{font-weight:600;color:var(--tx)}
-.rate-pill small{font-size:11px;font-weight:400;color:var(--mu)}
-.rate-pill small:empty{display:none}
-.rate-arrow{font-weight:600;font-size:11px;color:var(--dim)}
-.tun-lat{font:500 11.5px/1.3 var(--mono);color:var(--mu);white-space:nowrap}
-.tun-state-pill{
-  margin-inline-start:auto;display:inline-flex;align-items:center;gap:5px;min-height:22px;padding:1px 9px;
-  border-radius:999px;border:1px solid color-mix(in srgb,var(--mc) 26%,var(--ln));
-  background:color-mix(in srgb,var(--mc) 9%,var(--s2));max-width:100%;min-width:0;
+.tun-mchart{
+  position:absolute;inset:auto 0 0;width:100%;height:50%;display:block;
+  stroke:none;direction:ltr;overflow:visible;
+  -webkit-mask-image:linear-gradient(to right,transparent 0%,#000 22%);
+  mask-image:linear-gradient(to right,transparent 0%,#000 22%);
 }
-.tun .state{font-size:11px;font-weight:600;color:var(--mc);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;line-height:1.3}
-.tun.st-off:not(.st-quota) .tun-state-pill{border-color:var(--ln);background:var(--s2)}
-.tun.st-off:not(.st-quota) .state{color:var(--mu)}
+[dir=rtl] .tun-mchart{
+  -webkit-mask-image:linear-gradient(to left,transparent 0%,#000 22%);
+  mask-image:linear-gradient(to left,transparent 0%,#000 22%);
+}
+.tun-mchart path[stroke]{stroke:var(--mc);stroke-opacity:.85}
+.tun-mchart rect{fill:var(--mc);opacity:.78;stroke:none}
 
-/* On-demand expandable details drawer */
-.tun-drawer{display:grid;grid-template-columns:minmax(0,1fr);gap:12px;padding-top:12px;border-top:1px solid var(--ln);min-width:0}
-.tun-dstats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;min-width:0}
-.tun-dstat{display:grid;gap:2px;padding:6px 8px;border-radius:7px;border:1px solid var(--ln);background:var(--s2);min-width:0}
-.tun-dstat-k{font-size:10.5px;font-weight:500;color:var(--dim);line-height:1.2;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.tun-dstat-v{font:600 12px/1.25 var(--mono);color:var(--tx);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-variant-numeric:tabular-nums}
-
-.tun-chart-bar{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;min-width:0}
-.tun-totals{font:500 11px/1.3 var(--mono);color:var(--mu);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-variant-numeric:tabular-nums;min-width:0}
-.tun-vw{display:inline-flex;padding:2px;gap:2px;border-radius:7px;border:1px solid var(--ln);background:var(--sunk);flex:none}
+/* Header row */
+.tun-hd{display:flex;align-items:center;gap:10px;min-width:0}
+.tun-fl{
+  width:30px;height:30px;border-radius:8px;background:var(--s3);border:1px solid var(--ln);
+  display:grid;place-items:center;font:500 11px/1 var(--mono);color:var(--mu);flex:none;
+}
+.tun-id{flex:1;min-width:0}
+.tun-id .name{
+  display:block;font-size:14.5px;font-weight:600;line-height:1.25;letter-spacing:0;
+  color:var(--tx);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
+}
+.tun-id small{
+  display:block;font-size:11px;color:var(--dim);margin-top:1px;line-height:1.3;
+  font-family:var(--mono);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
+}
+.tun-vw{display:flex;gap:1px;background:var(--sunk);border-radius:8px;padding:2px;flex:none}
 .tun-vw button{
-  min-height:22px;padding:0 8px;border:0;border-radius:5px;background:transparent;
-  color:var(--mu);font-size:10.5px;font-weight:600;cursor:pointer;white-space:nowrap;
+  width:24px;height:20px;border:0;border-radius:6px;background:transparent;
+  color:var(--dim);cursor:pointer;display:grid;place-items:center;padding:0;
+  transition:background .18s ease,color .18s ease;
 }
-.tun-vw button[aria-pressed=true]{background:var(--s1);color:var(--tx);box-shadow:0 1px 2px rgba(0,0,0,.12)}
-
-.tunnel-traffic{display:grid;gap:5px;min-width:0;margin:0}
-.tun-chart{
-  position:relative;min-height:68px;height:68px;border-radius:8px;
-  border:1px solid var(--ln);background:var(--s2);overflow:hidden;min-width:0;
+.tun-vw button:hover{color:var(--tx2)}
+.tun-vw button.on{background:var(--s1);color:var(--tx)}
+.tun-vw svg{width:13px;height:13px;fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}
+.tun-vw button[data-view=bars] svg{fill:currentColor;stroke:none}
+.tun-stt{
+  display:inline-flex;align-items:center;gap:6px;font-size:11px;font-weight:500;
+  color:var(--mu);flex:none;white-space:nowrap;
 }
-.tun-chart.is-waiting{border-style:dashed}
-.tunnel-traffic-chart{display:block;width:100%;height:100%;direction:ltr}
-.tunnel-traffic-chart .chart-line{stroke-width:1.6;vector-effect:non-scaling-stroke}
-.tunnel-traffic-chart .chart-line.rx{stroke:var(--download);opacity:.95}
-.tunnel-traffic-chart .chart-line.tx{stroke:var(--upload-mirror);opacity:.85}
-.tun.st-off:not(.st-quota) .tunnel-traffic-chart .chart-line.rx{stroke:var(--mu)}
-.tunnel-traffic-chart .tun-area-rx{fill:var(--download);opacity:.12;stroke:none}
-.tunnel-traffic-chart .tun-guide{stroke:var(--ln2);stroke-width:1;stroke-dasharray:3 3;vector-effect:non-scaling-stroke}
-.tunnel-traffic-chart .tun-bar-rx{fill:var(--download);opacity:.84;stroke:none}
-.tunnel-traffic-chart .tun-bar-tx{fill:var(--upload-mirror);opacity:.68;stroke:none}
-.tun-chart-wait{
-  position:absolute;inset:0;display:grid;place-items:center;pointer-events:none;
-  font-size:11px;font-weight:500;color:var(--dim);text-align:center;padding:6px;
+.tun-stt .dot{width:7px;height:7px;border-radius:50%;flex:none;display:block;background:var(--ok)}
+.tun-stt .dot.wr{background:var(--wr)}
+.tun-stt .dot.bad{background:var(--er)}
+.tun-stt .dot.off{background:var(--faint)}
+
+/* Chips row */
+.tun-kind{display:flex;align-items:center;gap:6px;min-height:22px;margin-top:11px;overflow:hidden;min-width:0}
+.tun-kind>span,.tun-kind>button.q{
+  font-size:11.5px;font-weight:500;line-height:1.25;letter-spacing:0;
+  padding:3px 8px;border-radius:6px;background:var(--sunk);color:var(--mu);
+  white-space:nowrap;flex:none;
 }
-.tun-under{display:flex;align-items:center;justify-content:space-between;gap:8px;min-width:0;font:400 11px/1.25 var(--mono);color:var(--dim);font-variant-numeric:tabular-nums}
-.tunnel-traffic-peak,.tun-avg{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;unicode-bidi:plaintext}
+.tun-kind>span.tun-protocol{font-family:var(--mono);font-size:11px;letter-spacing:.01em}
+.tun-kind>span.pr{color:var(--tx2)}
+.tun-kind>button.q{
+  background:transparent;border:1px solid var(--ln);color:var(--dim);
+  min-width:0;max-width:100%;overflow:hidden;text-overflow:ellipsis;
+  flex:0 1 auto;cursor:pointer;font-family:var(--mono);font-size:11px;
+  transition:border-color .16s ease,color .16s ease,background-color .16s ease;
+}
+@media(hover:hover) and (pointer:fine){.tun-kind>button.q:hover{border-color:var(--ln2);color:var(--tx);background:var(--sunk)}}
 
-.tun .kv{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px 12px;min-width:0}
-.tun .kv>div{min-width:0;padding:0;border:0}
-.tun .kv .k{font-size:10.5px;font-weight:500;color:var(--dim);margin-bottom:1px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.tun .kv .v{font:500 11.5px/1.35 var(--mono);color:var(--tx2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.tun .kv .copy-value{min-height:18px;max-width:100%;overflow:hidden;text-overflow:ellipsis;font-size:11.5px}
-.atlas-path{color:var(--focus);font:500 11.5px/1.4 var(--mono);overflow-wrap:anywhere}
-.atlas-resources{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px 10px;color:var(--mu);font-size:11px;overflow-wrap:anywhere;padding-top:8px;border-top:1px solid var(--ln)}
-.atlas-resources bdi{display:block;color:var(--tx);font:500 11.5px/1.35 var(--mono)}
-.atlas-resources progress{display:block;inline-size:100%;block-size:4px;margin-block-start:3px;accent-color:var(--focus);appearance:none;border:none;border-radius:2px;overflow:hidden;background:var(--s3)}
-.atlas-resources progress::-webkit-progress-bar{background:var(--s3)}
-.atlas-resources progress::-webkit-progress-value{background:var(--focus)}
-.atlas-resources progress::-moz-progress-bar{background:var(--focus)}
+/* Optional engine/service warning note */
+.tun-nosvc{
+  margin-top:10px;padding:7px 10px;border-radius:8px;font-size:11.5px;line-height:1.45;
+  background:color-mix(in srgb,var(--wr) 12%,transparent);
+  border:1px solid color-mix(in srgb,var(--wr) 32%,transparent);
+  color:var(--tx2);
+}
 
-.tun-qm{display:grid;gap:6px;padding:8px 10px;border-radius:8px;border:1px solid var(--ln);background:var(--s2);min-width:0}
-.tun-qm-head{display:flex;align-items:center;justify-content:space-between;gap:8px;min-width:0}
-.tun-qm-copy{display:grid;gap:1px;min-width:0;flex:1 1 auto}
-.tun-qm-lbl{font-size:10.5px;font-weight:500;color:var(--dim);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.tun-qm-val{font:500 11.5px/1.3 var(--mono);color:var(--tx);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-variant-numeric:tabular-nums}
-.tun-qm-btn{width:28px;height:28px;flex:none;border-radius:7px;border:1px solid var(--ln);background:var(--s1);color:var(--mu);display:grid;place-items:center;cursor:pointer;padding:0}
-.tun-qm-btn svg{width:13px;height:13px}
-@media(hover:hover) and (pointer:fine){.tun-qm-btn:hover{border-color:var(--ln3);color:var(--tx);background:var(--s3)}}
-.tun-qbar{position:relative;height:5px;border-radius:999px;background:var(--sunk);overflow:hidden}
-.tun-qbar>i{display:block;height:100%;width:100%;transform-origin:0 50%;transform:scaleX(0);background:var(--ok);border-radius:inherit;transition:transform 220ms var(--ease-out)}
-[dir=rtl] .tun-qbar>i{transform-origin:100% 50%}
-.tun-qbar.warn>i{background:var(--wr)}
-.tun-qbar.bad>i{background:var(--er)}
-.tun-qbar.unlim>i{background:var(--ln3);transform:scaleX(.18)}
-.tun-qacts{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+/* Primary ping headline */
+.tun-headline{
+  height:48px;margin-top:12px;display:flex;align-items:baseline;gap:7px;
+  font-size:42px;font-weight:500;line-height:1;font-variant-numeric:tabular-nums;color:var(--tx);
+  min-width:0;
+}
+.tun-headline bdi{white-space:nowrap;letter-spacing:-.02em}
+.tun-headline em{font-style:normal;font-size:14px;font-weight:500;letter-spacing:0;color:var(--mu);white-space:nowrap}
+.tun-headline.none{color:var(--faint)}
+.tun-headline.none em{color:var(--dim)}
 
-/* Origin-aware overflow popover menu */
-.tun-menu-wrap{position:relative;display:inline-flex}
-.tun-menu{
-  position:absolute;z-index:40;top:calc(100% + 6px);inset-inline-end:0;
-  min-width:192px;max-width:calc(100vw - 28px);padding:5px;border:1px solid var(--ln2);border-radius:10px;
-  background:var(--s2);box-shadow:var(--lift);display:grid;gap:2px;
+.tun-hcap{
+  height:17px;margin-top:5px;font-size:11.5px;line-height:17px;color:var(--mu);font-weight:500;
+  overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-variant-numeric:tabular-nums;
+}
+
+/* Subtle inline quality stats */
+.tun-qual{
+  display:flex;align-items:center;flex-wrap:wrap;gap:4px 8px;min-height:16px;margin-top:6px;
+  font-size:11.5px;color:var(--mu);font-variant-numeric:tabular-nums;
+}
+.tun-qual span b{font-weight:500;color:var(--tx2)}
+.tun-qual span.bad,.tun-qual span.bad b{color:var(--wr)}
+.tun-qual i{font-style:normal;color:var(--faint)}
+
+/* Endpoint wire line */
+.tun-lines{
+  display:flex;align-items:center;flex-wrap:wrap;gap:3px 7px;min-height:18px;margin-top:10px;
+  font-size:11.5px;color:var(--dim);font-variant-numeric:tabular-nums;min-width:0;
+}
+.tun-lines em{font-style:normal;color:var(--dim);white-space:nowrap}
+.tun-lines .ip,.tun-lines .pt{font-family:var(--mono);font-size:11px;font-variant-numeric:tabular-nums;color:var(--mu);white-space:nowrap}
+.tun-lines .ip-btn{
+  font-family:var(--mono);font-size:11px;font-variant-numeric:tabular-nums;color:var(--mu);
+  background:none;border:0;padding:0;min-height:0;line-height:inherit;cursor:pointer;white-space:nowrap;
+  border-radius:4px;transition:color .15s ease;
+}
+@media(hover:hover) and (pointer:fine){.tun-lines .ip-btn:hover{color:var(--tx);text-decoration:underline;text-underline-offset:2px}}
+.tun-lines .tun-ep{display:inline-flex;align-items:center;gap:4px;min-width:0}
+.tun-wire{
+  position:relative;flex:0 1 32px;min-width:16px;height:6px;
+  background:repeating-linear-gradient(90deg,var(--faint) 0 3px,transparent 3px 6px) center/100% 1px no-repeat;
+}
+.tun.st-online .tun-wire{background:linear-gradient(var(--ok),var(--ok)) center/100% 1px no-repeat}
+.tun.st-online .tun-wire::after{
+  content:"";position:absolute;left:50%;top:0;width:6px;height:6px;margin-left:-3px;
+  border-radius:50%;background:var(--ok);
+}
+.tun-sep{width:3px;height:3px;border-radius:50%;background:var(--faint);flex:none}
+
+/* Opaque bottom band 1 */
+.tun-mfoot{
+  position:relative;z-index:1;display:flex;align-items:center;gap:10px;min-width:0;
+  min-height:36px;padding:7px 22px;background:var(--s1);
+  border-top:1px solid color-mix(in srgb,var(--tx) 6%,transparent);
+  font-size:11.5px;color:var(--mu);
+}
+.tun-mnote{
+  min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
+  color:var(--dim);font-size:11px;font-weight:500;
+}
+.tun-mnote.is-warn{color:var(--wr)}
+.tun-mnote.is-bad{color:var(--er)}
+.tun-mfoot .sp2{flex:1}
+.tun-qm-trig{
+  display:inline-flex;align-items:center;gap:8px;min-width:0;max-width:260px;flex:0 1 auto;
+  border:0;background:transparent;padding:0;margin:0;color:var(--dim);font-size:11px;cursor:pointer;
+  font-variant-numeric:tabular-nums;white-space:nowrap;
+}
+.tun-qm-trig:hover{color:var(--tx)}
+.tun-qm-bar{width:64px;height:4px;border-radius:999px;background:var(--sunk);overflow:hidden;flex:none}
+.tun-qm-bar i{display:block;height:100%;width:100%;transform-origin:0 50%;transform:scaleX(0);background:var(--tx2);border-radius:inherit;transition:transform .24s var(--spring)}
+[dir=rtl] .tun-qm-bar i{transform-origin:100% 50%}
+.tun-qm-trig.warn .tun-qm-bar i{background:var(--wr)}
+.tun-qm-trig.bad .tun-qm-bar i{background:var(--er)}
+.tun-mstats{display:flex;align-items:center;gap:7px;font-size:11px;flex:none;white-space:nowrap;color:var(--dim)}
+.tun-mstats b{color:var(--tx2);font-weight:500;font-variant-numeric:tabular-nums}
+.tun-mstats i{font-style:normal;opacity:.4}
+
+/* Opaque bottom band 2 */
+.tun-foot{
+  position:relative;z-index:1;display:flex;align-items:center;gap:6px;min-width:0;
+  min-height:50px;padding-inline:22px 16px;background:var(--s1);
+  border-radius:0 0 14px 14px;font-size:11.5px;color:var(--mu);
+}
+.tun-tot{
+  display:inline-flex;align-items:center;gap:6px;font-variant-numeric:tabular-nums;
+  color:var(--tx2);font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0;
+}
+.tun-tot i{font-style:normal;color:var(--dim);font-weight:400}
+.tun-foot .sp2{flex:1}
+.tun-btn{
+  width:30px;height:30px;flex:none;border-radius:8px;border:1px solid var(--ln);
+  background:var(--s1);color:var(--mu);cursor:pointer;display:grid;place-items:center;padding:0;
+  transition:background .18s ease,color .18s ease,border-color .18s ease,transform .12s ease-out;
+}
+@media(hover:hover) and (pointer:fine){.tun-btn:hover{background:var(--sunk);color:var(--tx);border-color:var(--ln2)}}
+.tun-btn:active{transform:scale(.92)}
+.tun-btn[aria-expanded=true]{background:var(--sunk);color:var(--tx);border-color:var(--ln2)}
+.tun-btn svg{width:14px;height:14px;fill:none;stroke:currentColor;stroke-width:1.65;stroke-linecap:round;stroke-linejoin:round}
+
+/* Overflow popover menu anchored above .tun-foot */
+.tun-more{
+  position:absolute;inset-inline-end:16px;bottom:54px;z-index:20;
+  min-width:176px;max-width:calc(100vw - 28px);padding:4px;
+  background:var(--s1);border:1px solid var(--ln2);border-radius:12px;box-shadow:var(--lift);
+  display:grid;gap:1px;
   opacity:0;visibility:hidden;pointer-events:none;
-  transform:translateY(-4px) scale(.96);transform-origin:top right;
-  transition:opacity 140ms var(--ease-out),transform 160ms var(--ease-out),visibility 0s linear 160ms;
+  transform-origin:bottom right;transform:scale(.94) translateY(4px);
+  transition:transform .2s var(--spring),opacity .15s ease,visibility 0s linear .15s;
 }
-[dir=rtl] .tun-menu{transform-origin:top left}
-.tun-menu.flip-start{inset-inline-end:auto;inset-inline-start:0;transform-origin:top left}
-[dir=rtl] .tun-menu.flip-start{transform-origin:top right}
-.tun-menu.up{top:auto;bottom:calc(100% + 6px);transform:translateY(4px) scale(.96);transform-origin:bottom right}
-[dir=rtl] .tun-menu.up{transform-origin:bottom left}
-.tun-menu.up.flip-start{transform-origin:bottom left}
-[dir=rtl] .tun-menu.up.flip-start{transform-origin:bottom right}
-.tun-menu-wrap[data-open=true] .tun-menu{
+[dir=rtl] .tun-more{transform-origin:bottom left}
+.tun-more.on{
   opacity:1;visibility:visible;pointer-events:auto;
-  transform:translateY(0) scale(1);
-  transition:opacity 160ms var(--ease-out),transform 180ms var(--ease-out),visibility 0s;
+  transform:none;transition:transform .2s var(--spring),opacity .15s ease,visibility 0s;
 }
-.tun-menu-item{
-  display:flex;align-items:center;gap:9px;width:100%;min-height:33px;padding:0 10px;
-  border:0;border-radius:6px;background:transparent;color:var(--tx2);
-  font-size:12.5px;font-weight:500;text-align:start;cursor:pointer;white-space:nowrap;
+.tun-more button{
+  display:flex;align-items:center;gap:10px;width:100%;min-height:34px;padding:7px 10px;
+  border:0;background:transparent;border-radius:8px;font:inherit;font-size:12px;
+  color:var(--tx);text-align:start;cursor:pointer;white-space:nowrap;
 }
-.tun-menu-item svg{width:14px;height:14px;flex:none;color:var(--mu)}
-@media(hover:hover) and (pointer:fine){.tun-menu-item:hover{background:var(--s3);color:var(--tx)}.tun-menu-item:hover svg{color:var(--tx)}}
-.tun-menu-item:focus-visible{background:var(--s3);color:var(--tx);outline:2px solid var(--focus);outline-offset:-2px}
-.tun-menu-item.danger{color:var(--er)}
-.tun-menu-item.danger svg{color:var(--er)}
-@media(hover:hover) and (pointer:fine){.tun-menu-item.danger:hover{background:color-mix(in srgb,var(--er) 12%,transparent);color:var(--er)}}
-.tun-menu-sep{height:1px;margin:4px 6px;background:var(--ln)}
+.tun-more button svg{width:14px;height:14px;flex:none;color:var(--dim)}
+@media(hover:hover) and (pointer:fine){.tun-more button:hover{background:var(--sunk)}.tun-more button:hover svg{color:var(--tx)}}
+.tun-more button:focus-visible{background:var(--sunk);outline:2px solid var(--focus);outline-offset:-2px}
+.tun-more .sep2{height:1px;background:var(--ln);margin:4px 0}
+.tun-more button.danger,.tun-more button.danger svg{color:var(--er)}
+@media(hover:hover) and (pointer:fine){.tun-more button.danger:hover{background:color-mix(in srgb,var(--er) 12%,transparent)}}
 
 [data-traffic]{white-space:nowrap;unicode-bidi:isolate}
 
-@media(max-width:480px){
-  .tun{padding:12px 13px}
-  .tun-hd{align-items:flex-start}
-  .tun-dot{margin-top:6px}
-  .tun-title-group{flex-direction:column;align-items:flex-start;gap:4px}
-  .tun .name{max-width:100%}
-  .tun-meta-tag{max-width:100%;flex:0 1 auto}
-  .tun-dstats{grid-template-columns:repeat(2,minmax(0,1fr))}
-  .tun-ep-row{flex-wrap:wrap;gap:4px 8px}
-  .tun-ports{max-width:100%}
+@media(max-width:980px) and (min-width:761px){
+  .tun-mstats{display:none}
+}
+@media(max-width:520px){
+  .tun{min-height:296px}
+  .tun-inner{padding:15px 16px 12px}
+  .tun-mfield{opacity:.72}
+  .tun-mchart{height:40%}
+  .tun-mfoot{padding:7px 16px}
+  .tun-foot{padding-inline:16px 12px}
+  .tun-headline{font-size:36px;height:42px}
+  .tun-mstats{display:none}
+  .tun-qm-bar{width:44px}
+}
+@media(max-width:380px){
+  .tun-inner{padding:14px 13px 11px}
+  .tun-mfoot{padding:7px 13px}
+  .tun-foot{padding-inline:13px 10px;gap:5px}
+  .tun-hd{gap:8px}
+  .tun-fl{width:28px;height:28px}
+  .tun-headline{font-size:32px;height:38px}
 }
 @media(pointer:coarse){
-  .tun-ic{width:36px;height:36px}
-  .tun-qm-btn{width:34px;height:34px}
-  .tun-menu-item{min-height:42px}
+  .tun-btn{width:34px;height:34px}
+  .tun-more button{min-height:42px}
 }
 .kv{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px 16px}
 .kv .k{font-size:12px;color:var(--mu);font-weight:600}
@@ -1093,13 +1169,17 @@ tr.ct-row-fail td:first-child{box-shadow:inset 3px 0 var(--er)}
 #app[aria-busy=true] #master-chart{visibility:hidden}
 #app[aria-busy=true] #traffic-frame::after{content:"";position:absolute;inset:0;border-radius:6px;background:var(--s2)}
 #app[aria-busy=true] .foot-links{visibility:hidden}
-.tunnel-skeleton .skel-face{display:grid;gap:10px}
-.tunnel-skeleton .skel-hd{display:flex;align-items:center;gap:8px}
-.tunnel-skeleton .skel-dot{width:8px;height:8px;border-radius:50%;flex:none}
-.tunnel-skeleton .skel-acts{display:flex;gap:4px;margin-inline-start:auto;flex:none}
-.tunnel-skeleton .skel-act{width:28px;height:28px;border-radius:7px}
-.tunnel-skeleton .skel-ep{height:16px;width:78%}
-.tunnel-skeleton .skel-ft{height:22px;width:100%}
+.tunnel-skeleton .tun-inner{gap:12px}
+.tunnel-skeleton .skel-hd{display:flex;align-items:center;gap:10px}
+.tunnel-skeleton .skel-fl{width:30px;height:30px;border-radius:8px;flex:none}
+.tunnel-skeleton .skel-id{flex:1;display:grid;gap:6px}
+.tunnel-skeleton .skel-chips{display:flex;gap:6px}
+.tunnel-skeleton .skel-chip{height:22px;width:60px;border-radius:6px}
+.tunnel-skeleton .skel-big{height:44px;width:120px;border-radius:8px;margin-top:6px}
+.tunnel-skeleton .skel-ep{height:16px;width:78%;margin-top:auto}
+.tunnel-skeleton .skel-foot{height:50px;border-top:1px solid var(--ln);display:flex;align-items:center;justify-content:space-between;padding-inline:22px 16px}
+.tunnel-skeleton .skel-acts{display:flex;gap:6px;flex:none}
+.tunnel-skeleton .skel-act{width:30px;height:30px;border-radius:8px}
 #tunnels .empty .btn{margin-block-start:14px}
 [data-first-load] .load-value{min-inline-size:3ch}
 #t-iran-panel[data-first-load] .test-actions .btn{color:transparent;background:var(--s3);border-color:var(--s3);box-shadow:none}
@@ -1107,7 +1187,7 @@ tr.ct-row-fail td:first-child{box-shadow:inset 3px 0 var(--er)}
 .foot-links{padding-top:18px;border-top:1px solid var(--ln)}
 button,a,input,select,summary{touch-action:manipulation}
 #u-state:empty{display:none}
-.tun:nth-child(n+7){content-visibility:auto;contain-intrinsic-block-size:auto 124px}
+.tun:nth-child(n+7){content-visibility:auto;contain-intrinsic-block-size:auto 316px}
 
 /* Dialogs, logs & forms */
 dialog{--pad:22px;overscroll-behavior:contain;scroll-padding-block:12px 80px;scrollbar-color:var(--ln2) var(--s1);background:var(--s1)}
@@ -2588,6 +2668,7 @@ function applyTheme(tMode) {
   $("theme-btn").querySelector(".lbl").textContent = THEME_LABEL[tMode] || t("theme." + tMode);
   $("theme-btn").setAttribute("aria-label", t("theme.aria", { mode: tMode === "auto" ? t("theme.auto_aria") : t("theme." + tMode), accent: document.documentElement.dataset.accent }));
   document.querySelectorAll("[data-mode]").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.mode === tMode)));
+  if (typeof snowReady !== "undefined" && snowReady) snowBuildSprites();
 }
 function applyAccent(a) {
   document.documentElement.dataset.accent = a;
@@ -2606,9 +2687,14 @@ applyAccent(ACCENTS.some(a => a[0] === stored("ct-accent")) ? stored("ct-accent"
 applyTheme(THEMES.includes(stored("ct-theme")) ? stored("ct-theme") : "auto");
 $("theme-btn").onclick = () => $("dlg-theme").showModal();
 
-/* ---------- seasonal wind-driven snowfall ---------- */
+/* ---------- seasonal offscreen-sprite snowfall ---------- */
 const SNOW_KEY = "ct-snow";
 const SNOW_MODES = ["auto", "on", "off"];
+const SNOW_FRAME_MS = 33.3;
+const SNOW_SPRITE_SIZES = [10, 14, 18, 22];
+const SNOW_SIN_N = 64;
+const SNOW_SIN = new Float32Array(SNOW_SIN_N);
+for (let i = 0; i < SNOW_SIN_N; i++) SNOW_SIN[i] = Math.sin((i / SNOW_SIN_N) * Math.PI * 2);
 function isChristmasSeason(d = new Date()) {
   const m = d.getMonth(), day = d.getDate();
   return (m === 11 && day >= 15) || (m === 0 && day <= 7);
@@ -2620,8 +2706,10 @@ const snowLightMedia = matchMedia("(prefers-color-scheme: light)");
 const snowParam = new URLSearchParams(location.search).get("snow");
 let snowQueryOverride = snowParam === "1" ? "on" : snowParam === "0" ? "off" : null;
 let snowPref = SNOW_MODES.includes(stored(SNOW_KEY)) ? stored(SNOW_KEY) : "auto";
-let snowRaf = 0, snowLastTs = 0, snowWidth = 0, snowHeight = 0, snowDpr = 1;
-let snowWind = 12, snowWindTarget = 16, snowGustTimer = 3.2, snowWindPhase = Math.random() * Math.PI * 2;
+let snowRaf = 0, snowLastDraw = 0, snowWidth = 0, snowHeight = 0;
+let snowWind = 8, snowWindPhase = Math.random() * SNOW_SIN_N;
+let snowSprites = [], snowSpritesLight = null;
+var snowReady = false;
 const snowFlakes = [];
 
 function snowEffectiveMode() {
@@ -2638,38 +2726,131 @@ function snowIsLightTheme() {
 function snowRand(min, max) {
   return min + Math.random() * (max - min);
 }
+function snowMakeSprite(layer, light) {
+  const size = SNOW_SPRITE_SIZES[layer];
+  const off = document.createElement("canvas");
+  off.width = size;
+  off.height = size;
+  const g = off.getContext("2d");
+  if (!g) return off;
+  const c = size / 2;
+  const coreCol = light ? "96,122,156" : "255,255,255";
+  const sheenCol = light ? "132,160,194" : "225,240,255";
+  const armBase = light ? "rgba(96,122,156," : "rgba(255,255,255,";
+  const sheenBase = light ? "rgba(132,160,194," : "rgba(225,240,255,";
+  const layerAlpha = light ? [0.36, 0.46, 0.56, 0.62][layer] : [0.42, 0.56, 0.72, 0.82][layer];
+
+  // Bake soft powdery/frosty halo and target depth opacity once into offscreen sprite
+  const haloR = layer === 0 ? c * 0.92 : layer === 1 ? c * 0.82 : layer === 2 ? c * 0.68 : c * 0.62;
+  const grad = g.createRadialGradient(c, c, 0, c, c, haloR);
+  if (layer === 0) {
+    grad.addColorStop(0, "rgba(" + coreCol + "," + (layerAlpha * 0.95).toFixed(3) + ")");
+    grad.addColorStop(0.45, "rgba(" + sheenCol + "," + (layerAlpha * 0.45).toFixed(3) + ")");
+    grad.addColorStop(1, "rgba(" + sheenCol + ",0)");
+  } else {
+    grad.addColorStop(0, "rgba(" + coreCol + "," + (layerAlpha * 0.65).toFixed(3) + ")");
+    grad.addColorStop(0.4, "rgba(" + sheenCol + "," + (layerAlpha * 0.24).toFixed(3) + ")");
+    grad.addColorStop(1, "rgba(" + sheenCol + ",0)");
+  }
+  g.fillStyle = grad;
+  g.beginPath();
+  g.arc(c, c, haloR, 0, Math.PI * 2);
+  g.fill();
+
+  if (layer >= 1) {
+    g.translate(c, c);
+    g.lineCap = "round";
+    g.lineJoin = "round";
+    const armLen = layer === 1 ? c * 0.66 : layer === 2 ? c * 0.84 : c * 0.88;
+    const armW = layer === 1 ? 1.0 : layer === 2 ? 1.05 : 1.15;
+    for (let k = 0; k < 6; k++) {
+      g.save();
+      g.rotate((k * Math.PI) / 3);
+      // Primary crystalline ray
+      g.strokeStyle = armBase + (layerAlpha * (layer === 1 ? 0.88 : 0.96)).toFixed(3) + ")";
+      g.lineWidth = armW;
+      g.beginPath();
+      g.moveTo(0, 0);
+      g.lineTo(0, -armLen);
+      g.stroke();
+      if (layer >= 2) {
+        // Delicate V-shaped side dendrites
+        const b1 = armLen * 0.56;
+        const d1 = armLen * 0.28;
+        g.strokeStyle = sheenBase + (layerAlpha * 0.9).toFixed(3) + ")";
+        g.lineWidth = layer === 2 ? 0.8 : 0.9;
+        g.beginPath();
+        g.moveTo(-d1, -(b1 + d1 * 0.68));
+        g.lineTo(0, -b1);
+        g.lineTo(d1, -(b1 + d1 * 0.68));
+        g.stroke();
+      }
+      if (layer === 3) {
+        // Refined outer secondary branches on foreground crystals
+        const b2 = armLen * 0.78;
+        const d2 = armLen * 0.17;
+        const b0 = armLen * 0.34;
+        const d0 = armLen * 0.19;
+        g.strokeStyle = armBase + (layerAlpha * 0.82).toFixed(3) + ")";
+        g.lineWidth = 0.75;
+        g.beginPath();
+        g.moveTo(-d2, -(b2 + d2 * 0.62));
+        g.lineTo(0, -b2);
+        g.lineTo(d2, -(b2 + d2 * 0.62));
+        g.moveTo(-d0, -(b0 + d0 * 0.72));
+        g.lineTo(0, -b0);
+        g.lineTo(d0, -(b0 + d0 * 0.72));
+        g.stroke();
+      }
+      g.restore();
+    }
+    // Crisp tiny center dot
+    g.fillStyle = armBase + Math.min(1, layerAlpha + 0.08).toFixed(3) + ")";
+    g.beginPath();
+    g.arc(0, 0, layer === 1 ? 0.9 : 1.15, 0, Math.PI * 2);
+    g.fill();
+  }
+  return off;
+}
+function snowBuildSprites() {
+  const light = snowIsLightTheme();
+  if (snowSprites.length === 4 && snowSpritesLight === light) return;
+  snowSpritesLight = light;
+  snowSprites = [0, 1, 2, 3].map(layer => snowMakeSprite(layer, light));
+}
 function snowMakeFlake(idx, total, randomY) {
   const ratio = total > 0 ? idx / total : 0;
-  let layer = 0, r = 0, alpha = 0, vy = 0, breeze = 0, halo = false;
-  if (ratio < 0.45) {
-    layer = 0; r = snowRand(0.9, 1.6); alpha = snowRand(0.26, 0.44); vy = snowRand(16, 28); breeze = 0.45;
-  } else if (ratio < 0.85) {
-    layer = 1; r = snowRand(1.7, 2.6); alpha = snowRand(0.50, 0.74); vy = snowRand(28, 46); breeze = 0.85;
+  let layer = 0, vy = 0, breeze = 0, sway = 0;
+  if (ratio < 0.35) {
+    layer = 0; vy = snowRand(16, 26); breeze = 0.45; sway = snowRand(5, 9);
+  } else if (ratio < 0.65) {
+    layer = 1; vy = snowRand(24, 38); breeze = 0.72; sway = snowRand(8, 13);
+  } else if (ratio < 0.87) {
+    layer = 2; vy = snowRand(34, 48); breeze = 1.0; sway = snowRand(10, 17);
   } else {
-    layer = 2; r = snowRand(2.4, 3.2); alpha = snowRand(0.50, 0.72); vy = snowRand(44, 66); breeze = 1.30; halo = true;
+    layer = 3; vy = snowRand(44, 62); breeze = 1.28; sway = snowRand(13, 22);
   }
+  const s = SNOW_SPRITE_SIZES[layer];
   return {
-    layer, r, alpha, vy, breeze, halo,
-    x: snowRand(-16, Math.max(snowWidth, 320) + 16),
-    y: randomY ? snowRand(-16, Math.max(snowHeight, 320) + 16) : -snowRand(8, 28),
-    vx: snowWind * breeze,
-    phase: snowRand(0, Math.PI * 2),
-    freq: snowRand(0.65, 1.45),
-    sway: snowRand(6, 16) * (0.55 + layer * 0.35),
-    seed: snowRand(0, Math.PI * 2)
+    layer, s, vy, breeze, sway,
+    x: snowRand(-s, Math.max(snowWidth, 320) + s),
+    y: randomY ? snowRand(-s, Math.max(snowHeight, 320) + s) : -snowRand(s, s + 24),
+    phase: snowRand(0, SNOW_SIN_N),
+    freq: snowRand(6, 13)
   };
 }
 function snowResize() {
   if (!snowCanvas || !snowCtx) return;
   const w = Math.max(1, window.innerWidth || document.documentElement.clientWidth || 320);
   const h = Math.max(1, window.innerHeight || document.documentElement.clientHeight || 320);
-  const dpr = Math.min(window.devicePixelRatio || 1, 2);
-  if (w === snowWidth && h === snowHeight && dpr === snowDpr && snowFlakes.length) return;
-  snowWidth = w; snowHeight = h; snowDpr = dpr;
-  snowCanvas.width = Math.round(w * dpr);
-  snowCanvas.height = Math.round(h * dpr);
-  snowCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
-  const cap = w >= 900 ? 60 : 32;
+  if (w !== snowWidth || h !== snowHeight) {
+    snowWidth = w;
+    snowHeight = h;
+    snowCanvas.width = w;
+    snowCanvas.height = h;
+    snowCtx.setTransform(1, 0, 0, 1, 0, 0);
+  }
+  const cap = w >= 900 ? 28 : 16;
   if (snowFlakes.length !== cap) {
     snowFlakes.length = 0;
     for (let i = 0; i < cap; i++) snowFlakes.push(snowMakeFlake(i, cap, true));
@@ -2677,12 +2858,13 @@ function snowResize() {
 }
 function snowStop(clear = false) {
   if (snowRaf) { cancelAnimationFrame(snowRaf); snowRaf = 0; }
-  snowLastTs = 0;
+  snowLastDraw = 0;
   if (snowCanvas) {
     snowCanvas.dataset.snowRunning = "false";
     if (clear) {
       if (snowCtx) snowCtx.clearRect(0, 0, snowWidth, snowHeight);
       snowCanvas.hidden = true;
+      snowCanvas.style.display = "none";
     }
   }
 }
@@ -2691,49 +2873,35 @@ function snowFrame(ts) {
     snowStop(!snowWanted() || snowReducedMotion.matches);
     return;
   }
-  const dt = snowLastTs ? Math.min(0.05, Math.max(0.001, (ts - snowLastTs) / 1000)) : 0.016;
-  snowLastTs = ts;
-  snowWindPhase += dt * 0.22;
-  snowGustTimer -= dt;
-  if (snowGustTimer <= 0) {
-    const harmonic = Math.sin(snowWindPhase) * 28 + Math.sin(snowWindPhase * 2.3) * 12;
-    snowWindTarget = harmonic + snowRand(-18, 42);
-    snowGustTimer = snowRand(3.0, 6.5);
+  if (snowLastDraw && ts - snowLastDraw < SNOW_FRAME_MS) {
+    snowRaf = requestAnimationFrame(snowFrame);
+    return;
   }
-  snowWind += (snowWindTarget - snowWind) * Math.min(1, dt * 0.7);
-  const light = snowIsLightTheme();
-  const rgb = light ? "100,116,139" : "255,255,255";
-  const aScale = light ? 0.72 : 1;
-  const ctx = snowCtx, w = snowWidth, h = snowHeight, pad = 16;
+  const dt = snowLastDraw ? Math.min(0.08, Math.max(0.008, (ts - snowLastDraw) / 1000)) : 0.033;
+  snowLastDraw = ts;
+  snowWindPhase += dt * 1.45;
+  const wIdx = snowWindPhase | 0;
+  snowWind = 9 + SNOW_SIN[wIdx & 63] * 14 + SNOW_SIN[(wIdx * 2 + 13) & 63] * 5;
+
+  const ctx = snowCtx, w = snowWidth, h = snowHeight, sprites = snowSprites;
   ctx.clearRect(0, 0, w, h);
-  ctx.fillStyle = "rgb(" + rgb + ")";
   for (let i = 0; i < snowFlakes.length; i++) {
-    const p = snowFlakes[i];
-    p.phase += dt * p.freq;
-    const targetVx = snowWind * p.breeze + Math.sin(p.phase) * p.sway + Math.cos(p.phase * 0.53 + p.seed) * p.sway * 0.45;
-    p.vx += (targetVx - p.vx) * Math.min(1, dt * (2.6 - p.layer * 0.6));
-    p.x += p.vx * dt;
-    p.y += p.vy * dt * (1 + Math.sin(p.phase * 0.8) * 0.08);
-    if (p.y > h + pad) { p.y = -pad; p.x = snowRand(-pad, w + pad); }
-    else if (p.x > w + pad) p.x = -pad;
-    else if (p.x < -pad) p.x = w + pad;
-    const a = p.alpha * aScale;
-    if (p.halo) {
-      ctx.globalAlpha = a * 0.14;
-      ctx.beginPath();
-      ctx.arc(p.x, p.y, p.r * 2.4, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.globalAlpha = a * 0.28;
-      ctx.beginPath();
-      ctx.arc(p.x, p.y, p.r * 1.45, 0, Math.PI * 2);
-      ctx.fill();
+    const f = snowFlakes[i];
+    f.phase += f.freq * dt;
+    const sway = SNOW_SIN[(f.phase | 0) & 63] * f.sway;
+    f.x += (snowWind * f.breeze + sway) * dt;
+    f.y += f.vy * dt;
+    const s = f.s;
+    if (f.y > h + s) {
+      f.y = -s;
+      f.x = Math.random() * (w + s * 2) - s;
+    } else if (f.x > w + s) {
+      f.x = -s;
+    } else if (f.x < -s) {
+      f.x = w + s;
     }
-    ctx.globalAlpha = a;
-    ctx.beginPath();
-    ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2);
-    ctx.fill();
+    ctx.drawImage(sprites[f.layer], f.x | 0, f.y | 0);
   }
-  ctx.globalAlpha = 1;
   snowRaf = requestAnimationFrame(snowFrame);
 }
 function syncSnowControls() {
@@ -2758,10 +2926,12 @@ function syncSnow() {
     snowStop(!want || snowReducedMotion.matches);
     return;
   }
+  snowBuildSprites();
   snowCanvas.hidden = false;
+  snowCanvas.style.display = "";
   snowResize();
   if (!snowRaf) {
-    snowLastTs = 0;
+    snowLastDraw = 0;
     snowCanvas.dataset.snowRunning = "true";
     snowRaf = requestAnimationFrame(snowFrame);
   }
@@ -2781,7 +2951,9 @@ if ($("snow-btn")) {
 window.addEventListener("resize", () => { if (snowRaf) snowResize(); }, { passive: true });
 document.addEventListener("visibilitychange", syncSnow);
 snowReducedMotion.addEventListener("change", syncSnow);
-snowLightMedia.addEventListener("change", syncSnow);
+snowLightMedia.addEventListener("change", () => { snowBuildSprites(); syncSnow(); });
+snowReady = true;
+snowBuildSprites();
 syncSnow();
 
 /* ---------- server meters ---------- */
@@ -3566,8 +3738,8 @@ function openPortsModal(tun) {
 $("dlg-ports").addEventListener("close", () => {
   const card = activePortsTunnel && cards.get(activePortsTunnel.name);
   activePortsTunnel = null;
-  const trigger = card && card.forwards.querySelector(".port-more");
-  if (trigger && !$("app").hidden) trigger.focus();
+  const trigger = card && card.portsChip;
+  if (trigger && !trigger.hidden && !$("app").hidden) trigger.focus();
 });
 function renderPortsModal() {
   const t_tun = activePortsTunnel;
@@ -3593,30 +3765,6 @@ $("ports-copy-all").textContent = t("common.copy_all");
 $("ports-copy-all").onclick = () => {
   if (activePortsTunnel) copyValue((activePortsTunnel.ports || []).join(", "));
 };
-const compactPortLimit = 2;
-function renderForwardsCompact(box, tun) {
-  box.replaceChildren();
-  const ports = tun.ports || [];
-  if (!ports.length) return;
-  for (const p of ports.slice(0, compactPortLimit)) {
-    const label = p.includes("=") ? p.replace("=", "→") : p;
-    box.appendChild(copyButton(p, "rule", label, "port-pill"));
-  }
-  if (ports.length > compactPortLimit) {
-    const extra = ports.length - compactPortLimit;
-    const count = persianLabels ? extra.toLocaleString("fa-IR") : String(extra);
-    const more = el("button", "port-pill port-more", "+" + count);
-    const label = t(extra === 1 ? "tunnels.more_ports_one" : "tunnels.more_ports_many", { count });
-    more.setAttribute("aria-label", label);
-    more.setAttribute("aria-haspopup", "dialog");
-    more.setAttribute("aria-controls", "dlg-ports");
-    more.lang = labelLang;
-    more.type = "button";
-    more.title = label;
-    more.onclick = () => openPortsModal(tun);
-    box.appendChild(more);
-  }
-}
 function tunnelProbeName(probe) {
   const key = { icmp: "tunnels.probe_icmp", "l4-stream": "tunnels.probe_l4_stream", "l4-tcp": "tunnels.probe_l4_tcp", "tunnel-echo": "tunnels.probe_echo" }[probe];
   return key ? t(key) : "";
@@ -3633,62 +3781,142 @@ function formatShortUptime(active, seconds) {
   return m + "m " + (seconds % 60) + "s";
 }
 function cardProtocolName(method) {
-  const raw = String(method || "").replace(/^(?:rev|frp)\+/, "").replace(/\s*\(Legacy Direct L4\)$/, "");
+  const raw = String(method || "").replace(/^(?:rev|frp)\+/, "").replace(/\s*\(Legacy Direct L4\)$/, "").toLowerCase();
   const names = {
-    atlas: "Atlas", helios: "Helios", faketcp: "Fake TCP", gre: "GRE", xgre: "xGRE",
-    ipip: "IPIP", ip6gre: "IPv6 GRE", "6to4": "6to4", eoip: "EoIP", vxlan: "VXLAN",
-    wireguard: "WireGuard", "xfrm-ipsec": "IPsec", "stealth-tcp": "Stealth TCP", "stealth-ws": "Stealth WS",
-    "game-udp": "Gaming UDP", "game-fec": "Gaming FEC", "game-dup": "Gaming Dual",
-    "game-kcp": "Gaming KCP", "game-dtls": "Gaming DTLS", "quic-datagram": "QUIC",
-    tcp: "TCP", tcpmux: "TCP MUX", udp: "UDP", udpmux: "UDP MUX",
-    ws: "WS", wsmux: "WS MUX", wss: "WSS", wssmux: "WSS MUX", pck: "PCK"
+    atlas: "ATLAS", helios: "HELIOS", faketcp: "FAKETCP", gre: "GRE", xgre: "XGRE",
+    ipip: "IPIP", ip6gre: "IP6GRE", "6to4": "6TO4", eoip: "EOIP", vxlan: "VXLAN",
+    wireguard: "WG", "xfrm-ipsec": "IPSEC", "stealth-tcp": "STEALTH-TCP", "stealth-ws": "STEALTH-WS",
+    "game-udp": "GAME-UDP", "game-fec": "GAME-FEC", "game-dup": "GAME-DUAL",
+    "game-kcp": "GAME-KCP", "game-dtls": "GAME-DTLS", "quic-datagram": "QUIC",
+    tcp: "TCP", tcpmux: "TCPMUX", udp: "UDP", udpmux: "UDPMUX",
+    ws: "WS", wsmux: "WSMUX", wss: "WSS", wssmux: "WSSMUX", pck: "PCK"
   };
-  return names[raw.toLowerCase()] || raw;
+  return names[raw] || raw.toUpperCase();
 }
+function cardRoleBadge(tun) {
+  if (tun.role === "kharej") return "KH";
+  if (tun.role === "iran") return "IR";
+  if (tun.role === "server") return "SRV";
+  if (tun.role === "client") return "CLI";
+  return tun.reverse ? "IR" : "KH";
+}
+function cardStateMeta(tun, s) {
+  const q = tun.quota || {};
+  const onBackup = !!(tun.status && tun.status.on_backup);
+  const st = tunnelState(tun);
+  const extra = onBackup ? t("tunnels.on_backup") : (q.stopped && st.cls !== "off" ? " · " + t("tunnels.quota_short") : "");
+  if (tun.pending_peer_identity) return { cls: "st-unknown", off: true, dot: "dot wr", label: st.label, quotaStopped: false };
+  if (q.stopped && st.cls === "off") return { cls: "st-stopped", off: true, dot: "dot off", label: t("tunnels.quota_stopped"), quotaStopped: true };
+  if (tun.state === "up") return { cls: "st-online", off: false, dot: s && hasMeasurement(s.loss_pct) && s.loss_pct > 2 ? "dot wr" : "dot", label: st.label + extra, quotaStopped: false };
+  if (tun.state === "failed" || tun.state === "no link") return { cls: "st-offline", off: true, dot: "dot bad", label: st.label + extra, quotaStopped: false };
+  if (tun.state === "inactive" || tun.state === "deactivating") return { cls: "st-stopped", off: true, dot: "dot off", label: st.label + extra, quotaStopped: false };
+  return { cls: "st-unknown", off: true, dot: "dot wr", label: st.label + extra, quotaStopped: false };
+}
+function cardSig(tun) {
+  return [
+    tun.name,
+    tun.role || "",
+    tun.reverse ? "R" : "D",
+    tun.method || "",
+    tun.profile || "",
+    tun.pending_peer_identity ? "P" : "",
+    tun.setup_link ? "L" : "",
+    (tun.ports || []).length > 0 ? "1" : "0",
+    tun.quota?.active && tun.quota?.quota_gb > 0 ? "Q" : "",
+    labelLang
+  ].join("|");
+}
+function cardSvgIcon(viewBox, shapes, cls) {
+  const ns = "http://www.w3.org/2000/svg";
+  const s = document.createElementNS(ns, "svg");
+  s.setAttribute("viewBox", viewBox);
+  s.setAttribute("aria-hidden", "true");
+  if (cls) s.setAttribute("class", cls);
+  for (const [tag, attrs] of shapes) {
+    const n = document.createElementNS(ns, tag);
+    for (const [k, v] of attrs) n.setAttribute(k, v);
+    s.appendChild(n);
+  }
+  return s;
+}
+function cardViewIcon(kind) {
+  if (kind === "bars") {
+    return cardSvgIcon("0 0 24 24", [
+      ["rect", [["x", "4"], ["y", "12"], ["width", "3.4"], ["height", "8"], ["rx", "1"]]],
+      ["rect", [["x", "10.3"], ["y", "7"], ["width", "3.4"], ["height", "13"], ["rx", "1"]]],
+      ["rect", [["x", "16.6"], ["y", "14"], ["width", "3.4"], ["height", "6"], ["rx", "1"]]]
+    ]);
+  }
+  return cardSvgIcon("0 0 24 24", [
+    ["path", [["d", "M3 17c4-1 5-9 9-9s5 5 9 4"]]]
+  ]);
+}
+function cardActionIcon(kind) {
+  if (kind === "edit") {
+    return cardSvgIcon("0 0 24 24", [
+      ["path", [["d", "M12 20h9"]]],
+      ["path", [["d", "M16.5 3.5a2.1 2.1 0 013 3L7 19l-4 1 1-4z"]]]
+    ]);
+  }
+  if (kind === "logs") {
+    return cardSvgIcon("0 0 24 24", [
+      ["path", [["d", "M8 3H6a2 2 0 00-2 2v14a2 2 0 002 2h9a2 2 0 002-2v-2"]]],
+      ["path", [["d", "M16 3h4v4"]]],
+      ["path", [["d", "M9 8h5M9 12h6M9 16h4"]]]
+    ]);
+  }
+  if (kind === "test") {
+    return cardSvgIcon("0 0 24 24", [
+      ["path", [["d", "M12 14l4-4"]]],
+      ["path", [["d", "M3.3 19a10 10 0 1 1 17.4 0"]]]
+    ]);
+  }
+  return cardSvgIcon("0 0 24 24", [
+    ["circle", [["cx", "12"], ["cy", "5.5"], ["r", "1.4"], ["fill", "currentColor"], ["stroke", "none"]]],
+    ["circle", [["cx", "12"], ["cy", "12"], ["r", "1.4"], ["fill", "currentColor"], ["stroke", "none"]]],
+    ["circle", [["cx", "12"], ["cy", "18.5"], ["r", "1.4"], ["fill", "currentColor"], ["stroke", "none"]]]
+  ]);
+}
+
 let tunnelCardSeq = 0;
 let activeTunnelMenu = null;
-const expandedTunnels = new Set();
+const cards = new Map();
+const tunnelChartViews = new Map();
+const tunnelRateHistory = new Map();
+const tunnelURL = (name, action) => "/api/tunnels/" + encodeURIComponent(name) + (action ? "/" + action : "");
+
 function closeTunnelMenu(restoreFocus = false) {
   const c = activeTunnelMenu;
   if (!c) return;
   activeTunnelMenu = null;
-  c.menuWrap.dataset.open = "false";
-  c.menu.inert = true;
+  c.moreMenu.classList.remove("on");
+  c.moreMenu.inert = true;
   c.moreBtn.setAttribute("aria-expanded", "false");
   c.card.removeAttribute("data-menu-open");
-  c.menu.classList.remove("flip-start");
   if (restoreFocus && c.moreBtn.isConnected && !$("app").hidden) c.moreBtn.focus();
 }
 function tunnelMenuItems(c) {
-  return Array.from(c.menu.querySelectorAll('[role="menuitem"]')).filter(b => !b.hidden && !b.disabled);
+  return Array.from(c.moreMenu.querySelectorAll('[role="menuitem"]')).filter(b => !b.hidden && !b.disabled);
 }
 function openTunnelMenu(c) {
   if (activeTunnelMenu === c) { closeTunnelMenu(false); return; }
   closeTunnelMenu(false);
-  const triggerRect = c.moreBtn.getBoundingClientRect();
-  const estHeight = 320;
-  const flipUp = (window.innerHeight - triggerRect.bottom) < estHeight && triggerRect.top > estHeight;
-  c.menu.classList.toggle("up", flipUp);
-  c.menu.classList.remove("flip-start");
-  c.menu.inert = false;
-  c.menuWrap.dataset.open = "true";
+  c.moreMenu.inert = false;
+  c.moreMenu.classList.add("on");
   c.moreBtn.setAttribute("aria-expanded", "true");
   c.card.setAttribute("data-menu-open", "true");
-  const menuRect = c.menu.getBoundingClientRect();
-  if (menuRect.left < 8 || menuRect.right > window.innerWidth - 8) {
-    c.menu.classList.add("flip-start");
-  }
   activeTunnelMenu = c;
   const items = tunnelMenuItems(c);
   if (items.length) items[0].focus({ preventScroll: true });
 }
 document.addEventListener("click", e => {
-  if (activeTunnelMenu && e.target instanceof Element && !activeTunnelMenu.menuWrap.contains(e.target)) {
+  if (!activeTunnelMenu || !(e.target instanceof Element)) return;
+  if (!activeTunnelMenu.moreMenu.contains(e.target) && !activeTunnelMenu.moreBtn.contains(e.target)) {
     closeTunnelMenu(false);
   }
 });
-function menuItem(label, iconID, onClick, danger = false) {
-  const b = el("button", "tun-menu-item" + (danger ? " danger" : ""));
+function cardMenuItem(label, iconID, onClick, danger = false) {
+  const b = el("button", danger ? "danger" : "");
   b.type = "button";
   b.setAttribute("role", "menuitem");
   b.append(icon(iconID), el("span", "lbl", label));
@@ -3700,259 +3928,326 @@ function menuItem(label, iconID, onClick, danger = false) {
   };
   return b;
 }
-function smallButton(label, iconID, onClick) {
-  const b = el("button", "btn sm");
-  b.type = "button";
-  b.append(icon(iconID), el("span", "lbl", label));
-  b.title = label;
-  b.onclick = onClick;
-  return b;
-}
-function kv(parent, key) {
-  const d = el("div");
-  const v = el("div", "v");
-  d.append(el("div", "k", key), v);
-  parent.appendChild(d);
-  return v;
-}
-const cards = new Map();
-const tunnelChartViews = new Map();
-const tunnelURL = (name, action) => "/api/tunnels/" + encodeURIComponent(name) + (action ? "/" + action : "");
-
-function tunnelTrafficChart(name) {
-  const figure = el("figure", "tunnel-traffic");
-  const frame = el("div", "tun-chart is-waiting");
-  const ns = "http://www.w3.org/2000/svg";
-  const svg = document.createElementNS(ns, "svg");
-  svg.setAttribute("class", "tunnel-traffic-chart");
-  svg.setAttribute("viewBox", "0 0 360 76");
-  svg.setAttribute("preserveAspectRatio", "none");
-  svg.setAttribute("role", "img");
-  svg.setAttribute("lang", labelLang);
-  const guide = document.createElementNS(ns, "line");
-  guide.setAttribute("class", "tun-guide");
-  guide.setAttribute("x1", "0"); guide.setAttribute("x2", "360");
-  guide.setAttribute("y1", "38"); guide.setAttribute("y2", "38");
-  const area = document.createElementNS(ns, "path");
-  area.setAttribute("class", "tun-area-rx");
-  const download = document.createElementNS(ns, "path"), upload = document.createElementNS(ns, "path");
-  download.setAttribute("class", "chart-line rx download");
-  upload.setAttribute("class", "chart-line tx upload");
-  const barsGroup = document.createElementNS(ns, "g");
-  barsGroup.setAttribute("class", "tun-bars");
-  barsGroup.setAttribute("hidden", "");
-  svg.append(guide, area, download, upload, barsGroup);
-  const wait = el("span", "tun-chart-wait", t("tunnels.chart_waiting"));
-  frame.append(svg, wait);
-
-  const under = el("div", "tun-under");
-  const peak = el("figcaption", "tunnel-traffic-peak");
-  const peakLbl = el("span", "", t("common.peak") + " ");
-  const peakVal = el("bdi", "", "—"); peakVal.dir = "ltr";
-  peak.append(peakLbl, peakVal);
-  const avg = el("span", "tun-avg");
-  const avgLbl = el("span", "", t("tunnels.avg") + " ");
-  const avgVal = el("bdi", "", "—"); avgVal.dir = "ltr";
-  avg.append(avgLbl, avgVal);
-  under.append(peak, avg);
-  figure.append(frame, under);
-  return { name, figure, frame, svg, area, download, upload, barsGroup, bars: [], wait, peak, peakVal, avgVal, mode: tunnelChartViews.get(name) || "line" };
-}
-function tunnelTrafficPath(values, max, count) {
-  let line = "", lastX = 0, lastY = 0;
-  for (let i = 0; i < values.length; i++) {
-    const index = count - values.length + i;
-    const x = count > 1 ? 2 + 356 * index / (count - 1) : 358;
-    const y = 72 - 66 * values[i] / max;
-    if (i === 0) line = "M" + x.toFixed(1) + "," + y.toFixed(1);
-    else {
-      const middle = (lastX + x) / 2;
-      line += " C" + middle.toFixed(1) + "," + lastY.toFixed(1) + " " + middle.toFixed(1) + "," + y.toFixed(1) + " " + x.toFixed(1) + "," + y.toFixed(1);
+function tunnelSeries(tun, s) {
+  const name = tun.name;
+  let entry = tunnelRateHistory.get(name);
+  if (!entry) { entry = { ref: null, vals: [] }; tunnelRateHistory.set(name, entry); }
+  const rxArr = Array.isArray(s?.rx_history) ? s.rx_history : null;
+  const txArr = Array.isArray(s?.tx_history) ? s.tx_history : null;
+  const validNum = v => Number.isFinite(v) && v >= 0;
+  if ((rxArr && rxArr.length) || (txArr && txArr.length)) {
+    const r = rxArr || [], x = txArr || [];
+    const maxLen = Math.min(24, Math.max(r.length, x.length));
+    const rOff = r.length - maxLen, xOff = x.length - maxLen;
+    const combined = [];
+    for (let i = 0; i < maxLen; i++) {
+      const rv = rOff + i >= 0 && validNum(r[rOff + i]) ? r[rOff + i] : 0;
+      const tv = xOff + i >= 0 && validNum(x[xOff + i]) ? x[xOff + i] : 0;
+      combined.push(rv + tv);
     }
-    lastX = x; lastY = y;
+    entry.vals = combined;
+    entry.ref = s;
+    return entry.vals;
   }
-  return values.length === 1 ? line + " l0,0" : line;
-}
-function tunnelAreaPath(line, count, firstIdx) {
-  if (count < 2 || !line) return "";
-  const x0 = 2 + 356 * firstIdx / (count - 1);
-  return line + " L358,76 L" + x0.toFixed(1) + ",76 Z";
-}
-function syncTunnelChartBars(chart, rx, tx, scale, count) {
-  const ns = "http://www.w3.org/2000/svg";
-  const need = count * 2;
-  while (chart.bars.length < need) {
-    const r = document.createElementNS(ns, "rect");
-    r.setAttribute("rx", "1");
-    chart.barsGroup.appendChild(r);
-    chart.bars.push(r);
+  if (s && s.rate_valid !== false && validNum(s.rx_mbps) && validNum(s.tx_mbps)) {
+    if (entry.ref !== s) {
+      entry.vals.push(s.rx_mbps + s.tx_mbps);
+      if (entry.vals.length > 24) entry.vals.shift();
+      entry.ref = s;
+    }
   }
-  const slotW = count > 0 ? 356 / count : 0;
-  const barW = Math.max(2, Math.min(8, (slotW - 3) / 2));
-  for (let i = 0; i < chart.bars.length; i++) {
-    const rect = chart.bars[i];
-    if (i >= need) { setAttr(rect, "height", "0"); continue; }
-    const idx = i >> 1, isTx = (i & 1) === 1;
-    const arr = isTx ? tx : rx;
-    const off = count - arr.length;
-    const val = idx >= off ? arr[idx - off] : 0;
-    const h = val > 0 ? Math.max(2, 66 * val / scale) : 0;
-    const x = 2 + slotW * idx + (slotW - barW * 2 - 1) / 2 + (isTx ? barW + 1 : 0);
-    setAttr(rect, "class", isTx ? "tun-bar-tx" : "tun-bar-rx");
-    setAttr(rect, "x", x.toFixed(1));
-    setAttr(rect, "y", (74 - h).toFixed(1));
-    setAttr(rect, "width", barW.toFixed(1));
-    setAttr(rect, "height", h.toFixed(1));
-  }
+  return entry.vals;
 }
-function updateTunnelTraffic(chart, stats, interval, forceMode = false) {
-  const mode = tunnelChartViews.get(chart.name) || "line";
-  const modeChanged = forceMode || chart.mode !== mode;
-  chart.mode = mode;
-  const limit = Math.floor(60 / (interval > 0 ? interval : 4)) + 1;
-  const recent = values => {
-    const samples = Array.isArray(values) ? values.slice(-limit) : [];
-    return samples.every(n => Number.isFinite(n) && n >= 0) ? samples : [];
-  };
-  const rx = recent(stats?.rx_history), tx = recent(stats?.tx_history);
-  if (!modeChanged && chart.rx && sameValues(rx, chart.rx) && sameValues(tx, chart.tx)) return;
-  chart.rx = rx; chart.tx = tx;
-  const count = Math.max(rx.length, tx.length);
-  let peak = 0, sum = 0;
-  for (let i = 0; i < rx.length; i++) { if (rx[i] > peak) peak = rx[i]; sum += rx[i]; }
-  for (let i = 0; i < tx.length; i++) { if (tx[i] > peak) peak = tx[i]; }
-  const scale = peak || 1;
-  const isBars = mode === "bars";
-  const waiting = count < 2;
-  chart.frame.classList.toggle("is-waiting", waiting);
-  setHidden(chart.wait, !waiting);
-  if (isBars) {
-    chart.barsGroup.removeAttribute("hidden");
-    setAttr(chart.area, "d", "");
-    setAttr(chart.download, "d", "");
-    setAttr(chart.upload, "d", "");
-    syncTunnelChartBars(chart, rx, tx, scale, count);
+function seriesStats(vals) {
+  if (!vals || vals.length < 2) return null;
+  let peak = vals[0], low = vals[0], sum = 0;
+  for (let i = 0; i < vals.length; i++) {
+    const v = vals[i];
+    if (v > peak) peak = v;
+    if (v < low) low = v;
+    sum += v;
+  }
+  return { peak, low, avg: sum / vals.length };
+}
+function updateCardSpark(c, series, forceMode = false) {
+  const mode = tunnelChartViews.get(c.t.name) || "curve";
+  const has = series.length >= 2;
+  setHidden(c.mfield, !has);
+  setHidden(c.vw, !has);
+  if (!has) { c.lastSeriesKey = ""; return; }
+  const key = mode + ":" + series.map(v => v.toFixed(3)).join(",");
+  if (!forceMode && c.lastSeriesKey === key) return;
+  c.lastSeriesKey = key;
+  const w = 340, h = 150, pad = 10;
+  let max = 1;
+  for (let i = 0; i < series.length; i++) if (series[i] > max) max = series[i];
+  const y = v => h - pad - (v / max) * (h - pad * 2);
+  if (mode === "bars") {
+    c.sparkBars.removeAttribute("hidden");
+    setAttr(c.sparkArea, "d", "");
+    setAttr(c.sparkLine, "d", "");
+    const ns = "http://www.w3.org/2000/svg";
+    while (c.barRects.length < series.length) {
+      const r = document.createElementNS(ns, "rect");
+      r.setAttribute("rx", "2");
+      c.sparkBars.appendChild(r);
+      c.barRects.push(r);
+    }
+    const slot = w / series.length;
+    const bw = Math.max(2, slot * 0.62);
+    for (let i = 0; i < c.barRects.length; i++) {
+      const rect = c.barRects[i];
+      if (i >= series.length) { setAttr(rect, "height", "0"); continue; }
+      const top = y(series[i]);
+      const x = slot * i + (slot - bw) / 2;
+      setAttr(rect, "x", x.toFixed(1));
+      setAttr(rect, "y", top.toFixed(1));
+      setAttr(rect, "width", bw.toFixed(1));
+      setAttr(rect, "height", Math.max(1, h - pad - top).toFixed(1));
+    }
   } else {
-    chart.barsGroup.setAttribute("hidden", "");
-    const dLine = tunnelTrafficPath(rx, scale, count);
-    const uLine = tunnelTrafficPath(tx, scale, count);
-    setAttr(chart.download, "d", dLine);
-    setAttr(chart.area, "d", tunnelAreaPath(dLine, count, Math.max(0, count - rx.length)));
-    setAttr(chart.upload, "d", uLine);
-  }
-  const avg = rx.length ? sum / rx.length : null;
-  setText(chart.peakVal, count ? sampleRate(peak) : "—");
-  setText(chart.avgVal, avg !== null ? sampleRate(avg) : "—");
-  const seriesPeak = values => values.length ? sampleRate(Math.max(...values)) : "—";
-  setAttr(chart.svg, "aria-label", count
-    ? [t("common.peak"), trafficLabel("download"), seriesPeak(rx), trafficLabel("upload"), seriesPeak(tx)].join(" · ")
-    : t("traffic.awaiting"));
-}
-function updateAtlas(c, status) {
-  const { atlas_path: path, atlas_switches: switches = 0, atlas_buffer_limit: limit, atlas_memory_limit: memory } = status;
-  const pathLabel = path ? "Atlas " + path.toUpperCase() + " (" + metricCount.format(switches) + t(switches === 1 ? "tunnels.atlas_switch_one" : "tunnels.atlas_switch_many") : "";
-  setText(c.atlasPath, pathLabel);
-  setHidden(c.atlasPath, !path);
-  const fields = [];
-  if (limit > 0) {
-    fields.push([t("tunnels.atlas_tcp_buf"), bytes(status.atlas_buffer_bytes) + " / " + bytes(limit)],
-      [t("tunnels.atlas_tcp_peak"), bytes(status.atlas_buffer_peak)],
-      [t("tunnels.atlas_backpressure"), metricDecimal.format(status.atlas_backpressure || 0)],
-      [t("tunnels.atlas_udp_queued"), bytes(status.atlas_udp_queued_bytes)]);
-  }
-  if (memory > 0) fields.push([t("tunnels.atlas_go_mem"), bytes(memory)]);
-  const list = c.atlasResources;
-  setHidden(list, !fields.length);
-  if (list.childElementCount !== fields.length) {
-    list.replaceChildren(...fields.map(([label], i) => {
-      const item = el("div"), value = el("bdi");
-      value.dir = "ltr";
-      if (i) item.append(el("span", "sr", " · "));
-      item.append(label + " ", value);
-      if (!i && limit > 0) item.append(c.atlasMeter);
-      return item;
-    }));
-  }
-  fields.forEach(([, value], i) => setText(list.children[i].querySelector("bdi"), value));
-  if (limit > 0) {
-    setAttr(c.atlasMeter, "max", limit);
-    setAttr(c.atlasMeter, "value", status.atlas_buffer_bytes || 0);
+    c.sparkBars.setAttribute("hidden", "");
+    const step = w / (series.length - 1);
+    let line = "";
+    for (let i = 0; i < series.length; i++) {
+      line += (i ? " L" : "M") + (i * step).toFixed(1) + " " + y(series[i]).toFixed(1);
+    }
+    setAttr(c.sparkArea, "d", line + " L" + w + " " + h + " L0 " + h + " Z");
+    setAttr(c.sparkLine, "d", line);
   }
 }
-function iconBtn(cls, label, iconID, onClick) {
-  const b = el("button", "tun-ic " + cls);
-  b.type = "button";
-  b.setAttribute("aria-label", label);
-  b.title = label;
-  b.appendChild(icon(iconID));
-  b.onclick = onClick;
-  return b;
-}
-function makeDrawerStat(label) {
-  const tile = el("div", "tun-dstat");
-  const k = el("span", "tun-dstat-k", label);
-  const v = el("bdi", "tun-dstat-v", "—");
-  v.dir = "ltr";
-  tile.append(k, v);
-  return { tile, v };
-}
-function setTunnelDrawerOpen(c, open, animate = false) {
-  if (open) expandedTunnels.add(c.t.name);
-  else expandedTunnels.delete(c.t.name);
-  setHidden(c.drawer, !open);
-  setAttr(c.detailsBtn, "aria-expanded", String(open));
-  setAttr(c.card, "data-expanded", String(open));
-  const lbl = t(open ? "tunnels.hide_details" : "tunnels.details");
-  setAttr(c.detailsBtn, "aria-label", lbl);
-  setAttr(c.detailsBtn, "title", lbl);
-  if (open && animate && !trafficMotion.matches && typeof c.drawer.animate === "function") {
-    c.drawer.animate([
-      { opacity: 0, transform: "translateY(-4px)" },
-      { opacity: 1, transform: "translateY(0)" }
-    ], { duration: 160, easing: "cubic-bezier(0.22, 1, 0.36, 1)" });
-  }
+function qualSlot(label) {
+  const wrap = el("span");
+  const k = el("span", "", label + " ");
+  const b = el("b", "", "—");
+  const v = el("bdi"); v.dir = "ltr"; v.appendChild(b);
+  wrap.append(k, v);
+  wrap.hidden = true;
+  return { wrap, b };
 }
 function tunnelCard(tun) {
   const seq = ++tunnelCardSeq;
-  const menuID = "tun-menu-" + seq;
-  const drawerID = "tun-drawer-" + seq;
-  const card = el("article", "tun");
+  const menuID = "tun-more-" + seq;
+  const gradID = "tun-grad-" + seq;
+  const card = el("article", "tun st-unknown off");
   card.tabIndex = -1;
   card.setAttribute("aria-label", tun.name);
-  card.setAttribute("data-expanded", "false");
+  card.dataset.name = tun.name;
 
-  /* Collapsed card face: 3 minimalist rows */
-  const face = el("div", "tun-face");
+  // Upper region (clips background sparkline flush at .tun-mfoot)
+  const inner = el("div", "tun-inner");
 
-  // Row 1: status dot, bold name, compact Role · Protocol · Mode tag, primary icons
+  // Background dotted metric field + SVG sparkline
+  const mfield = el("div", "tun-mfield");
+  mfield.hidden = true;
+  const mgrid = el("div", "tun-mgrid");
+  const ns = "http://www.w3.org/2000/svg";
+  const mchart = document.createElementNS(ns, "svg");
+  mchart.setAttribute("class", "tun-mchart");
+  mchart.setAttribute("viewBox", "0 0 340 150");
+  mchart.setAttribute("preserveAspectRatio", "none");
+  mchart.setAttribute("aria-hidden", "true");
+  const defs = document.createElementNS(ns, "defs");
+  const grad = document.createElementNS(ns, "linearGradient");
+  grad.setAttribute("id", gradID);
+  grad.setAttribute("x1", "0"); grad.setAttribute("y1", "0");
+  grad.setAttribute("x2", "0"); grad.setAttribute("y2", "1");
+  const s1 = document.createElementNS(ns, "stop");
+  s1.setAttribute("offset", "0%"); s1.setAttribute("stop-color", "var(--mc)"); s1.setAttribute("stop-opacity", ".22");
+  const s2 = document.createElementNS(ns, "stop");
+  s2.setAttribute("offset", "100%"); s2.setAttribute("stop-color", "var(--mc)"); s2.setAttribute("stop-opacity", "0");
+  grad.append(s1, s2);
+  defs.appendChild(grad);
+  const sparkArea = document.createElementNS(ns, "path");
+  sparkArea.setAttribute("fill", "url(#" + gradID + ")");
+  const sparkLine = document.createElementNS(ns, "path");
+  sparkLine.setAttribute("fill", "none");
+  sparkLine.setAttribute("stroke", "var(--mc)");
+  sparkLine.setAttribute("stroke-width", "2");
+  sparkLine.setAttribute("stroke-linecap", "round");
+  sparkLine.setAttribute("stroke-linejoin", "round");
+  sparkLine.setAttribute("vector-effect", "non-scaling-stroke");
+  const sparkBars = document.createElementNS(ns, "g");
+  sparkBars.setAttribute("hidden", "");
+  mchart.append(defs, sparkArea, sparkLine, sparkBars);
+  mfield.append(mgrid, mchart);
+
+  // Header
   const hd = el("div", "tun-hd");
-  const dot = el("span", "tun-dot"); dot.setAttribute("aria-hidden", "true");
-  const titleGroup = el("div", "tun-title-group");
+  const fl = el("div", "tun-fl", cardRoleBadge(tun));
+  fl.dir = "ltr";
+  const idBox = el("div", "tun-id");
   const heading = el("h3", "name", tun.name);
-  const metaTag = el("span", "tun-meta-tag");
-  const roleShortEl = el("span", "tun-role-short");
-  const protocol = el("span", "tun-protocol"); protocol.dir = "ltr";
-  const modeShortEl = el("span", "tun-mode-short");
-  metaTag.append(roleShortEl, " · ", protocol, " · ", modeShortEl);
-  titleGroup.append(heading, metaTag);
+  const subWrap = el("small");
+  const sub = el("bdi", "", "—");
+  sub.dir = "ltr";
+  subWrap.appendChild(sub);
+  idBox.append(heading, subWrap);
 
-  const acts = el("div", "tun-acts");
-  const toggleBtn = iconBtn("tun-toggle", t("common.stop"), "i-stop", e => toggleTunnel(e.currentTarget, c.t));
-  const detailsBtn = iconBtn("tun-details-btn", t("tunnels.details"), "i-chevron", () => {
-    setTunnelDrawerOpen(c, c.drawer.hidden, true);
-  });
-  detailsBtn.setAttribute("aria-expanded", "false");
-  detailsBtn.setAttribute("aria-controls", drawerID);
+  const vw = el("div", "tun-vw");
+  vw.setAttribute("role", "group");
+  vw.setAttribute("aria-label", t("tunnels.chart_shape"));
+  vw.hidden = true;
+  const curveBtn = el("button");
+  curveBtn.type = "button";
+  curveBtn.dataset.view = "curve";
+  curveBtn.title = t("tunnels.view_line");
+  curveBtn.setAttribute("aria-label", t("tunnels.view_line"));
+  curveBtn.appendChild(cardViewIcon("curve"));
+  const barsBtn = el("button");
+  barsBtn.type = "button";
+  barsBtn.dataset.view = "bars";
+  barsBtn.title = t("tunnels.view_bars");
+  barsBtn.setAttribute("aria-label", t("tunnels.view_bars"));
+  barsBtn.appendChild(cardViewIcon("bars"));
+  const syncViewBtns = () => {
+    const mode = tunnelChartViews.get(c.t.name) || "curve";
+    curveBtn.classList.toggle("on", mode === "curve");
+    barsBtn.classList.toggle("on", mode === "bars");
+    setAttr(curveBtn, "aria-pressed", String(mode === "curve"));
+    setAttr(barsBtn, "aria-pressed", String(mode === "bars"));
+  };
+  curveBtn.onclick = () => {
+    tunnelChartViews.set(c.t.name, "curve");
+    syncViewBtns();
+    updateCardSpark(c, tunnelSeries(c.t, telemetry?.tunnels?.[c.t.name]), true);
+  };
+  barsBtn.onclick = () => {
+    tunnelChartViews.set(c.t.name, "bars");
+    syncViewBtns();
+    updateCardSpark(c, tunnelSeries(c.t, telemetry?.tunnels?.[c.t.name]), true);
+  };
+  vw.append(curveBtn, barsBtn);
 
-  const menuWrap = el("div", "tun-menu-wrap"); menuWrap.dataset.open = "false";
-  const moreBtn = el("button", "tun-ic tun-more-btn");
+  const stt = el("span", "tun-stt");
+  const dot = el("span", "dot off"); dot.setAttribute("aria-hidden", "true");
+  const state = el("span", "state");
+  stt.append(dot, state);
+  hd.append(fl, idBox, vw, stt);
+
+  // Subtle 1-line chips row
+  const kind = el("div", "tun-kind");
+  const dirChip = el("span");
+  const protoChip = el("span", "tun-protocol"); protoChip.dir = "ltr";
+  const profileChip = el("span", "pr"); profileChip.dir = "ltr"; profileChip.hidden = true;
+  const portsChip = el("button", "q");
+  portsChip.type = "button";
+  portsChip.dir = "ltr";
+  portsChip.hidden = true;
+  portsChip.setAttribute("aria-haspopup", "dialog");
+  portsChip.setAttribute("aria-controls", "dlg-ports");
+  portsChip.onclick = () => {
+    const ports = c.t.ports || [];
+    if (ports.length === 1) copyValue(ports[0]);
+    else if (ports.length > 1) openPortsModal(c.t);
+  };
+  kind.append(dirChip, protoChip, profileChip, portsChip);
+
+  // Primary live ping headline + caption
+  const headline = el("div", "tun-headline none");
+  const pingVal = el("bdi", "", "—"); pingVal.dir = "ltr";
+  const pingUnit = el("em", "", t("tunnels.no_ping"));
+  headline.append(pingVal, pingUnit);
+
+  const hcapWrap = el("div", "tun-hcap");
+  const hcap = el("bdi", "", "—");
+  hcapWrap.appendChild(hcap);
+
+  // Inline subtle quality metrics (no boxed tiles, no fake zeros)
+  const qual = el("div", "tun-qual");
+  const qJitter = qualSlot(t("tunnels.jitter"));
+  const qLoss = qualSlot(t("tunnels.loss_col"));
+  const qLanes = qualSlot(t("tunnels.lanes_col"));
+  const qUptime = qualSlot(t("tunnels.uptime_short"));
+  const qSep1 = el("i", "", "·"); qSep1.hidden = true;
+  const qSep2 = el("i", "", "·"); qSep2.hidden = true;
+  const qSep3 = el("i", "", "·"); qSep3.hidden = true;
+  qual.append(qJitter.wrap, qSep1, qLoss.wrap, qSep2, qLanes.wrap, qSep3, qUptime.wrap);
+
+  // Endpoints wire line
+  const lines = el("div", "tun-lines");
+  const epLocal = el("span", "tun-ep");
+  const epLocalLbl = el("em");
+  const epLocalIP = el("bdi", "ip", "—"); epLocalIP.dir = "ltr";
+  epLocal.append(epLocalLbl, epLocalIP);
+  const wire = el("span", "tun-wire"); wire.setAttribute("aria-hidden", "true");
+  const epRemote = el("span", "tun-ep");
+  const epRemoteLbl = el("em");
+  const epRemoteIP = el("button", "ip-btn"); epRemoteIP.type = "button"; epRemoteIP.dir = "ltr";
+  epRemoteIP.onclick = () => { if (c.copyPeerIP) copyValue(c.copyPeerIP); };
+  epRemote.append(epRemoteLbl, epRemoteIP);
+  const lineSep = el("span", "tun-sep"); lineSep.setAttribute("aria-hidden", "true");
+  const pt = el("bdi", "pt", "—"); pt.dir = "ltr";
+  lines.append(epLocal, wire, epRemote, lineSep, pt);
+
+  inner.append(mfield, hd, kind, headline, hcapWrap, qual, lines);
+
+  // Opaque bottom band 1 (.tun-mfoot)
+  const mfoot = el("div", "tun-mfoot");
+  const mnote = el("span", "tun-mnote"); mnote.hidden = true;
+  const qmTrig = el("button", "tun-qm-trig");
+  qmTrig.type = "button";
+  qmTrig.hidden = true;
+  const qmText = el("span", "", ""); qmText.dir = "ltr";
+  const qmBar = el("span", "tun-qm-bar");
+  const qmFill = el("i"); qmBar.appendChild(qmFill);
+  const qmPct = el("span", "", ""); qmPct.dir = "ltr";
+  qmTrig.append(qmText, qmBar, qmPct);
+  qmTrig.onclick = () => openQuotaAdd(c.t);
+  const sp1 = el("span", "sp2");
+  const mstats = el("span", "tun-mstats"); mstats.hidden = true;
+  const peakB = el("b", "", "—"); const lowB = el("b", "", "—"); const avgB = el("b", "", "—");
+  const peakS = el("span"); const peakBD = el("bdi"); peakBD.dir = "ltr"; peakBD.appendChild(peakB); peakS.append(peakBD, " " + t("tunnels.peak_lc"));
+  const lowS = el("span"); const lowBD = el("bdi"); lowBD.dir = "ltr"; lowBD.appendChild(lowB); lowS.append(lowBD, " " + t("tunnels.low_lc"));
+  const avgS = el("span"); const avgBD = el("bdi"); avgBD.dir = "ltr"; avgBD.appendChild(avgB); avgS.append(avgBD, " " + t("tunnels.avg_lc"));
+  mstats.append(peakS, el("i", "", "·"), lowS, el("i", "", "·"), avgS);
+  mfoot.append(mnote, qmTrig, sp1, mstats);
+
+  // Opaque bottom band 2 (.tun-foot)
+  const foot = el("div", "tun-foot");
+  const tot = el("span", "tun-tot");
+  const totBdi = el("bdi"); totBdi.dir = "ltr";
+  const rxArr = el("i", "", "↓");
+  const rxTotVal = el("span", "", "—");
+  const txArr = el("i", "", "↑");
+  const txTotVal = el("span", "", "—");
+  totBdi.append(rxArr, " ", rxTotVal, "  ", txArr, " ", txTotVal);
+  tot.appendChild(totBdi);
+  const sp2 = el("span", "sp2");
+
+  const editBtn = el("button", "tun-btn");
+  editBtn.type = "button";
+  editBtn.dataset.act = "edit";
+  editBtn.title = t("common.edit");
+  editBtn.setAttribute("aria-label", t("common.edit"));
+  editBtn.appendChild(cardActionIcon("edit"));
+  editBtn.onclick = () => navigate("#/t/" + encodeURIComponent(c.t.name) + "/edit");
+
+  const logsBtn = el("button", "tun-btn");
+  logsBtn.type = "button";
+  logsBtn.dataset.act = "logs";
+  logsBtn.title = t("common.logs");
+  logsBtn.setAttribute("aria-label", t("common.logs"));
+  logsBtn.appendChild(cardActionIcon("logs"));
+  logsBtn.onclick = () => navigate("#/t/" + encodeURIComponent(c.t.name) + "/logs");
+
+  const testBtn = el("button", "tun-btn");
+  testBtn.type = "button";
+  testBtn.dataset.act = "test";
+  testBtn.title = t("tunnels.conn_test");
+  testBtn.setAttribute("aria-label", t("tunnels.conn_test"));
+  testBtn.appendChild(cardActionIcon("test"));
+  testBtn.onclick = () => navigate("#/test");
+
+  const moreBtn = el("button", "tun-btn tun-more-btn");
   moreBtn.type = "button";
+  moreBtn.dataset.act = "more";
+  moreBtn.title = t("tunnels.more_title");
   moreBtn.setAttribute("aria-haspopup", "menu");
   moreBtn.setAttribute("aria-expanded", "false");
   moreBtn.setAttribute("aria-controls", menuID);
   moreBtn.setAttribute("aria-label", t("tunnels.more_actions", { name: tun.name }));
-  moreBtn.title = t("tunnels.more_title");
-  moreBtn.appendChild(icon("i-more"));
+  moreBtn.appendChild(cardActionIcon("more"));
   moreBtn.onclick = e => { e.stopPropagation(); openTunnelMenu(c); };
   moreBtn.onkeydown = e => {
     if (e.key === "ArrowDown" || e.key === "ArrowUp") {
@@ -3964,29 +4259,40 @@ function tunnelCard(tun) {
       }
     }
   };
+  foot.append(tot, sp2, editBtn, logsBtn, testBtn, moreBtn);
 
-  const menu = el("div", "tun-menu");
-  menu.id = menuID;
-  menu.setAttribute("role", "menu");
-  menu.setAttribute("aria-label", t("tunnels.more_actions", { name: tun.name }));
-  menu.inert = true;
-  const copyLinkItem = menuItem(t("tunnels.copy_link"), "i-link", () => { if (c.t.setup_link) copyValue(c.t.setup_link); });
-  const testItem = menuItem(t("tunnels.conn_test"), "i-gauge", () => navigate("#/test"));
-  const editItem = menuItem(t("common.edit"), "i-edit", () => navigate("#/t/" + encodeURIComponent(c.t.name) + "/edit"));
-  const logsItem = menuItem(t("common.logs"), "i-log", () => navigate("#/t/" + encodeURIComponent(c.t.name) + "/logs"));
-  const restartItem = menuItem(t("common.restart"), "i-refresh", () => run(c.moreBtn, () => api(tunnelURL(c.t.name, "restart"), { method: "POST", timeout: 120000 }), t("toast.restarted", { name: c.t.name })));
-  const peerBtn = menuItem(t("peer.label"), "i-swap", () => navigate("#/t/" + encodeURIComponent(c.t.name) + "/peer"));
-  const quotaItem = menuItem(t("tunnels.quota_menu"), "i-sliders", () => openQuotaAdd(c.t));
-  const linkItem = menuItem(t("common.link"), "i-copy", () => navigate("#/t/" + encodeURIComponent(c.t.name) + "/link"));
-  const sepItem = el("div", "tun-menu-sep"); sepItem.setAttribute("role", "separator");
-  const del = menuItem(t("common.delete"), "i-trash", async () => {
+  // Overflow popover menu (direct child of .tun so .tun-inner overflow:hidden never clips it)
+  const moreMenu = el("div", "tun-more");
+  moreMenu.id = menuID;
+  moreMenu.setAttribute("role", "menu");
+  moreMenu.setAttribute("aria-label", t("tunnels.more_actions", { name: tun.name }));
+  moreMenu.inert = true;
+  const startItem = cardMenuItem(t("common.start"), "i-play", () => run(c.moreBtn, () => api(tunnelURL(c.t.name, "start"), { method: "POST", timeout: 120000 }), t(c.t.quota?.stopped ? "toast.override_started" : "toast.started", { name: c.t.name })));
+  const stopItem = cardMenuItem(t("common.stop"), "i-stop", async () => {
+    if (await confirmAction(t("tunnels.stop_title", { name: c.t.name }), t("tunnels.stop_body"), t("tunnels.stop_ok"))) {
+      run(c.moreBtn, () => api(tunnelURL(c.t.name, "stop"), { method: "POST", timeout: 120000 }), t("toast.stopped", { name: c.t.name }));
+    }
+  });
+  const restartItem = cardMenuItem(t("common.restart"), "i-refresh", () => run(c.moreBtn, () => api(tunnelURL(c.t.name, "restart"), { method: "POST", timeout: 120000 }), t("toast.restarted", { name: c.t.name })));
+  const testMenuItem = cardMenuItem(t("tunnels.conn_test"), "i-gauge", () => navigate("#/test"));
+  const linkItem = cardMenuItem(t("common.link"), "i-link", () => navigate("#/t/" + encodeURIComponent(c.t.name) + "/link"));
+  const copyLinkItem = cardMenuItem(t("tunnels.copy_link"), "i-copy", () => { if (c.t.setup_link) copyValue(c.t.setup_link); });
+  const peerItem = cardMenuItem(t("peer.label"), "i-swap", () => navigate("#/t/" + encodeURIComponent(c.t.name) + "/peer"));
+  const quotaItem = cardMenuItem(t("tunnels.quota_menu"), "i-sliders", () => openQuotaAdd(c.t));
+  const resetItem = cardMenuItem(t("tunnels.reset_usage"), "i-refresh", async () => {
+    if (await confirmAction(t("tunnels.reset_title", { name: c.t.name }), t("tunnels.reset_body"), t("tunnels.reset_usage"))) {
+      run(c.moreBtn, () => api(tunnelURL(c.t.name, "quota/reset"), { method: "POST", timeout: 60000 }), t("toast.reset_usage", { name: c.t.name }));
+    }
+  });
+  const sep = el("div", "sep2"); sep.setAttribute("role", "separator");
+  const delItem = cardMenuItem(t("common.delete"), "i-trash", async () => {
     if (await confirmAction(t("tunnels.delete_title", { name: c.t.name }), t("tunnels.delete_body"), t("tunnels.delete_ok"))) {
       run(c.moreBtn, () => api(tunnelURL(c.t.name), { method: "DELETE", timeout: 120000 }), t("toast.deleted", { name: c.t.name }));
     }
   }, true);
-  del.setAttribute("aria-label", t("tunnels.delete_aria", { name: tun.name }));
-  menu.append(copyLinkItem, testItem, editItem, logsItem, restartItem, peerBtn, quotaItem, linkItem, sepItem, del);
-  menu.onkeydown = e => {
+  delItem.setAttribute("aria-label", t("tunnels.delete_aria", { name: tun.name }));
+  moreMenu.append(startItem, stopItem, restartItem, testMenuItem, linkItem, copyLinkItem, peerItem, quotaItem, resetItem, sep, delItem);
+  moreMenu.onkeydown = e => {
     const items = tunnelMenuItems(c);
     const idx = items.indexOf(document.activeElement);
     if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); closeTunnelMenu(true); }
@@ -3996,293 +4302,189 @@ function tunnelCard(tun) {
     else if (e.key === "Home" && items.length) { e.preventDefault(); items[0].focus(); }
     else if (e.key === "End" && items.length) { e.preventDefault(); items[items.length - 1].focus(); }
   };
-  menuWrap.append(moreBtn, menu);
-  acts.append(toggleBtn, detailsBtn, menuWrap);
-  hd.append(dot, titleGroup, acts);
 
-  // Row 2: single clean endpoint & ports line
-  const epRow = el("div", "tun-ep-row");
-  const epLine = el("bdi", "tun-ep-line", "—"); epLine.dir = "ltr";
-  const forwards = el("div", "tun-ports"); forwards.hidden = true;
-  epRow.append(epLine, forwards);
-
-  // Row 3: concise live metrics strip + subtle status pill
-  const metricsRow = el("div", "tun-metrics-row");
-  const strip = el("div", "tun-metrics-strip");
-  const rxPill = el("span", "rate-pill dn"), txPill = el("span", "rate-pill upr");
-  const rxB = el("b", "", "—"), rxS = el("small"), txB = el("b", "", "—"), txS = el("small");
-  const rxWrap = el("span"), txWrap = el("span"); rxWrap.dir = txWrap.dir = "ltr";
-  rxWrap.append(rxB, " ", rxS); txWrap.append(txB, " ", txS);
-  const rxDot = el("i", "rate-dot"); rxDot.setAttribute("aria-hidden", "true");
-  const txDot = el("i", "rate-dot"); txDot.setAttribute("aria-hidden", "true");
-  rxPill.append(rxDot, el("span", "rate-arrow", "↓"), rxWrap);
-  txPill.append(txDot, el("span", "rate-arrow", "↑"), txWrap);
-  const latInline = el("bdi", "tun-lat", "—"); latInline.dir = "ltr";
-  strip.append(rxPill, txPill, latInline);
-
-  const statePill = el("span", "tun-state-pill");
-  const state = el("span", "state");
-  statePill.appendChild(state);
-  metricsRow.append(strip, statePill);
-
-  face.append(hd, epRow, metricsRow);
-
-  /* On-demand expandable details drawer */
-  const drawer = el("div", "tun-drawer");
-  drawer.id = drawerID;
-  drawer.hidden = true;
-
-  const dstats = el("div", "tun-dstats");
-  const tPing = makeDrawerStat(t("tunnels.latency"));
-  const tJitter = makeDrawerStat(t("tunnels.jitter"));
-  const tLoss = makeDrawerStat(t("tunnels.loss_col"));
-  const tUptime = makeDrawerStat(t("tunnels.uptime_short"));
-  dstats.append(tPing.tile, tJitter.tile, tLoss.tile, tUptime.tile);
-
-  const chartBar = el("div", "tun-chart-bar");
-  const totals = el("span", "tun-totals", "↓ — · ↑ —"); totals.dir = "ltr";
-  const vw = el("div", "tun-vw"); vw.setAttribute("role", "group");
-  const lineBtn = el("button", "", t("tunnels.view_line")); lineBtn.type = "button";
-  const barsBtn = el("button", "", t("tunnels.view_bars")); barsBtn.type = "button";
-  const chart = tunnelTrafficChart(tun.name);
-  const syncViewBtns = () => {
-    const mode = tunnelChartViews.get(tun.name) || "line";
-    setAttr(lineBtn, "aria-pressed", String(mode === "line"));
-    setAttr(barsBtn, "aria-pressed", String(mode === "bars"));
-  };
-  lineBtn.onclick = () => { tunnelChartViews.set(tun.name, "line"); syncViewBtns(); updateTunnelTraffic(chart, telemetry?.tunnels?.[c.t.name], telemetry?.sample_seconds, true); };
-  barsBtn.onclick = () => { tunnelChartViews.set(tun.name, "bars"); syncViewBtns(); updateTunnelTraffic(chart, telemetry?.tunnels?.[c.t.name], telemetry?.sample_seconds, true); };
-  syncViewBtns();
-  vw.append(lineBtn, barsBtn);
-  chartBar.append(totals, vw);
-
-  const info = el("div", "kv");
-  const localVal = kv(info, t("tunnels.role_iran"));
-  const remoteVal = kv(info, t("tunnels.role_kharej"));
-  const peer = kv(info, t("tunnels.peer_col"));
-  const tunnelIP = kv(info, t("tunnels.tun_ip_col"));
-  const serviceVal = kv(info, t("tunnels.service_col"));
-  const profVal = kv(info, t("tunnels.profile_col"));
-  const lanes = kv(info, t("tunnels.lanes_col"));
-  const security = kv(info, t("tunnels.tls_col"));
-  const sni = kv(info, t("tunnels.sni_col"));
-  const edge = kv(info, t("tunnels.edge_col"));
-  const backupVal = kv(info, t("tunnels.backup_col"));
-  for (const value of [localVal, remoteVal, peer, tunnelIP, serviceVal, profVal, lanes, sni, edge, backupVal]) value.dir = "ltr";
-  for (const value of [lanes, security, sni, edge, backupVal]) value.parentElement.hidden = true;
-
-  const atlasPath = el("div", "atlas-path"); atlasPath.hidden = true;
-  const atlasResources = el("div", "atlas-resources"); atlasResources.hidden = true;
-  atlasResources.lang = labelLang;
-  atlasResources.dir = persianLabels ? "rtl" : "ltr";
-  const atlasMeter = el("progress"); atlasMeter.setAttribute("aria-hidden", "true");
-
-  const qm = el("div", "tun-qm");
-  const qHead = el("div", "tun-qm-head");
-  const qCopy = el("div", "tun-qm-copy");
-  const qLbl = el("span", "tun-qm-lbl", t("tunnels.quota_col"));
-  const qVal = el("span", "tun-qm-val", "—"); qVal.dir = "ltr";
-  qCopy.append(qLbl, qVal);
-  const qEditBtn = el("button", "tun-qm-btn");
-  qEditBtn.type = "button";
-  qEditBtn.setAttribute("aria-label", t("tunnels.quota_edit"));
-  qEditBtn.title = t("tunnels.quota_edit");
-  qEditBtn.appendChild(icon("i-sliders"));
-  qEditBtn.onclick = () => openQuotaAdd(c.t);
-  qHead.append(qCopy, qEditBtn);
-  const qBar = el("div", "tun-qbar unlim");
-  const qFill = el("i"); qBar.appendChild(qFill);
-  const qActs = el("div", "tun-qacts"); qActs.hidden = true;
-  const qOverride = el("button", "btn xs primary", t("tunnels.override_start")); qOverride.type = "button";
-  const qReset = el("button", "btn xs", t("tunnels.reset_usage")); qReset.type = "button";
-  qActs.append(qOverride, qReset);
-  qm.append(qHead, qBar, qActs);
-
-  drawer.append(dstats, chartBar, chart.figure, info, atlasPath, atlasResources, qm);
-  card.append(face, drawer);
+  card.append(inner, mfoot, foot, moreMenu);
 
   const c = {
-    card, drawer, detailsBtn,
-    roleShortEl, protocol, modeShortEl, epLine, forwards,
-    rxB, rxS, txB, txS, latInline, state,
-    pingV: tPing.v, jitterV: tJitter.v, lossV: tLoss.v, uptimeV: tUptime.v,
-    totals, chart,
-    localVal, remoteVal, peer, tunnelIP, serviceVal, profVal, lanes, security, sni, edge, backupVal,
-    atlasPath, atlasResources, atlasMeter,
-    qLbl, qVal, qBar, qFill, qActs, qOverride, qReset,
-    toggle: toggleBtn, copyLinkItem, restart: restartItem, peerBtn,
-    menuWrap, menu, moreBtn, t: tun, cache: {}
+    card, mfield, sparkArea, sparkLine, sparkBars, barRects: [], lastSeriesKey: "",
+    fl, heading, sub, vw, syncViewBtns, dot, state,
+    dirChip, protoChip, profileChip, portsChip,
+    headline, pingVal, pingUnit, hcap,
+    qJitter, qLoss, qLanes, qUptime, qSep1, qSep2, qSep3,
+    epLocalLbl, epLocalIP, epRemoteLbl, epRemoteIP, copyPeerIP: "", pt,
+    mnote, qmTrig, qmText, qmFill, qmPct, mstats, peakB, lowB, avgB,
+    rxTotVal, txTotVal,
+    moreBtn, moreMenu, startItem, stopItem, restartItem, copyLinkItem, peerItem, resetItem,
+    t: tun, sig: cardSig(tun), cache: {}
   };
-  qOverride.onclick = e => run(e.currentTarget, () => api(tunnelURL(c.t.name, "start"), { method: "POST", timeout: 120000 }), t("toast.override_started", { name: c.t.name }));
-  qReset.onclick = async e => {
-    const btn = e.currentTarget;
-    if (!(await confirmAction(t("tunnels.reset_title", { name: c.t.name }), t("tunnels.reset_body"), t("tunnels.reset_usage")))) return;
-    run(btn, () => api(tunnelURL(c.t.name, "quota/reset"), { method: "POST", timeout: 60000 }), t("toast.reset_usage", { name: c.t.name }));
-  };
-  if (expandedTunnels.has(tun.name)) setTunnelDrawerOpen(c, true, false);
+  syncViewBtns();
   return c;
 }
-async function toggleTunnel(btn, tun) {
-  const stop = tunnelState(tun).cls !== "off";
-  if (stop && !(await confirmAction(t("tunnels.stop_title", { name: tun.name }), t("tunnels.stop_body"), t("tunnels.stop_ok")))) return;
-  run(btn, () => api(tunnelURL(tun.name, stop ? "stop" : "start"), { method: "POST", timeout: 120000 }), t(stop ? "toast.stopped" : "toast.started", { name: tun.name }));
-}
-function updateTunnel(c, tun) {
+function patchTunnelCard(c, tun) {
   c.t = tun;
+  c.sig = cardSig(tun);
   const k = c.cache;
-  const st = tunnelState(tun);
+  const s = telemetry && telemetry.tunnels ? telemetry.tunnels[tun.name] : null;
   const q = tun.quota || {};
-  const cardCls = "tun st-" + (st.cardClass || st.cls) + (q.stopped ? " st-quota" : "");
+  const meta = cardStateMeta(tun, s);
+  const cardCls = "tun " + meta.cls + (meta.off ? " off" : "") + (q.stopped ? " st-quota" : "");
   if (k.cardCls !== cardCls) { k.cardCls = cardCls; setAttr(c.card, "class", cardCls); }
-
-  const onBackup = !!(tun.status && tun.status.on_backup);
-  const roleShort = tun.role === "kharej" ? "KH" : "IR";
-  if (k.roleShort !== roleShort) { k.roleShort = roleShort; setText(c.roleShortEl, roleShort); }
-
-  const method = onBackup ? tun.status.active_method : methodLabel(tun);
-  const protoName = cardProtocolName(method);
-  const modeName = t(tun.reverse ? "tunnels.mode_reverse" : "tunnels.mode_direct");
-  const profName = profileLabel(tun);
-  setText(c.protocol, protoName);
-  setText(c.modeShortEl, modeName);
-  setText(c.profVal, profName);
-
-  const backupText = onBackup ? t("tunnels.on_backup").replace(/^\s*·\s*/, "") : (tun.backup_method || "");
-  setHidden(c.backupVal.parentElement, !backupText);
-  if (backupText) setText(c.backupVal, backupText);
-
+  if (k.dotCls !== meta.dot) { k.dotCls = meta.dot; setAttr(c.dot, "class", meta.dot); }
   setAttr(c.state, "lang", labelLang);
   setAttr(c.state, "dir", "auto");
-  setText(c.state, q.stopped && st.cls === "off"
-    ? t("tunnels.quota_stopped")
-    : st.label + (onBackup ? t("tunnels.on_backup") : q.stopped ? " · " + t("tunnels.quota_short") : ""));
+  setText(c.state, meta.label);
+
+  const roleBadge = cardRoleBadge(tun);
+  setText(c.fl, roleBadge);
 
   const peerIP = tun.status?.active_remote_ip || tun.remote_ip;
   const peerPort = tun.status?.active_remote_ip ? (tun.status.active_port || 0) : tun.port;
-  const localLbl = tun.role === "kharej" ? t("tunnels.role_kharej") : t("tunnels.role_iran");
-  const remoteLbl = tun.role === "kharej" ? t("tunnels.role_iran") : t("tunnels.role_kharej");
-  setText(c.localVal.previousElementSibling, localLbl);
-  setText(c.remoteVal.previousElementSibling, remoteLbl);
+  const concretePeer = !!(peerIP && peerIP !== "0.0.0.0" && peerIP !== "::");
   const localAddr = tun.local_ip && tun.local_ip !== "0.0.0.0" && tun.local_ip !== "::" ? tun.local_ip : (tun.tun_local4 || "");
-  const localDisplay = localAddr && tun.port ? (localAddr.includes(":") ? "[" + localAddr + "]:" + tun.port : localAddr + ":" + tun.port) : localAddr;
-  renderCopyValue(c.localVal, localDisplay, "ip");
-  const concretePeer = peerIP && peerIP !== "0.0.0.0" && peerIP !== "::";
-  const remoteDisplay = concretePeer ? (peerPort ? (peerIP.includes(":") ? "[" + peerIP + "]:" + peerPort : peerIP + ":" + peerPort) : peerIP) : t("tunnels.peer_any");
-  if (concretePeer) renderCopyValue(c.remoteVal, remoteDisplay, "ip");
-  else setText(c.remoteVal, remoteDisplay);
+  const subText = concretePeer ? peerIP : (localAddr || "—");
+  setText(c.sub, subText);
+  setAttr(c.sub, "title", concretePeer && peerPort ? peerIP + ":" + peerPort : subText);
 
-  const epSummary = localDisplay
-    ? localDisplay + " → " + (concretePeer ? peerIP : remoteDisplay)
-    : remoteDisplay;
-  setText(c.epLine, epSummary);
-  setAttr(c.epLine, "title", epSummary);
+  const onBackup = !!(tun.status && tun.status.on_backup);
+  const method = onBackup ? tun.status.active_method : methodLabel(tun);
+  const protoText = cardProtocolName(method);
+  setText(c.dirChip, t(tun.reverse ? "tunnels.mode_reverse" : "tunnels.mode_direct"));
+  setText(c.protoChip, protoText);
 
-  if (c.remoteIP !== peerIP || c.peerPort !== peerPort || !c.peer.hasChildNodes()) {
-    c.remoteIP = peerIP;
-    c.peerPort = peerPort;
-    const family = !concretePeer ? "" : peerIP.includes(":") ? "IPv6" : /^[0-9.]+$/.test(peerIP) ? "IPv4" : "";
-    setText(c.peer.previousElementSibling, family ? t("tunnels.peer_family", { family }) : t("tunnels.peer_col"));
-    c.peer.replaceChildren(concretePeer ? copyButton(peerIP, "ip") : t("tunnels.peer_any"));
-    if (peerPort) {
-      if (concretePeer && peerIP.includes(":")) {
-        c.peer.prepend("[");
-        c.peer.append("]:", copyButton(String(peerPort), "port"));
-      } else {
-        c.peer.append(concretePeer ? ":" : " :", copyButton(String(peerPort), "port"));
-      }
-    }
-  }
-  if (c.peerBtn) {
-    const lbl = tun.role === "kharej" ? t("tunnels.iran_ip") : t("tunnels.kharej_ip");
-    setText(c.peerBtn.querySelector("span"), lbl);
-    setAttr(c.peerBtn, "title", t("tunnels.change_ip_title", { label: lbl }));
-  }
-  if (isL4(tun.method)) setText(c.tunnelIP, legacyDirectL4(tun) ? t("tunnels.none_legacy_l4") : t("tunnels.none_l4"));
-  else if (!tun.tun_local4 || !tun.tun_remote4) setText(c.tunnelIP, "—");
-  else if (k.tunIP !== tun.tun_local4 + " → " + tun.tun_remote4) {
-    k.tunIP = tun.tun_local4 + " → " + tun.tun_remote4;
-    c.tunnelIP.replaceChildren(copyButton(tun.tun_local4, "ip"), " → ", copyButton(tun.tun_remote4, "ip"));
-  }
-  setText(c.serviceVal, tun.status?.service || "—");
+  const profText = tun.profile ? profileLabel(tun) : "";
+  setHidden(c.profileChip, !profText);
+  if (profText) setText(c.profileChip, profText);
 
-  const portRules = (tun.ports || []).join(",");
-  if (c.portRules !== portRules) {
-    c.portRules = portRules;
-    renderForwardsCompact(c.forwards, tun);
-    setHidden(c.forwards, !(tun.ports && tun.ports.length));
+  const ports = (tun.ports || []).map(p => String(p).trim()).filter(Boolean);
+  const portsText = ports.map(p => p.split("=")[0]).join(", ");
+  setHidden(c.portsChip, !portsText);
+  if (portsText) {
+    setText(c.portsChip, portsText);
+    const pAria = t("tunnels.view_ports_aria", { ports: ports.join(", ") });
+    setAttr(c.portsChip, "title", pAria);
+    setAttr(c.portsChip, "aria-label", pAria);
     if ($("dlg-ports").open && activePortsTunnel && activePortsTunnel.name === tun.name) {
       activePortsTunnel = tun;
       renderPortsModal();
     }
   }
-  const lanesVal = tun.lanes > 1 ? String(tun.lanes) : "";
-  setHidden(c.lanes.parentElement, !lanesVal);
-  if (lanesVal) setText(c.lanes, lanesVal);
-  const tlsVal = tun.stream_pin ? t("tunnels.tls_pinned") : tun.stream_tls ? t("tunnels.tls_on") : "";
-  setHidden(c.security.parentElement, !tlsVal);
-  if (tlsVal) {
-    setText(c.security, tlsVal);
-    setAttr(c.security, "title", tun.stream_pin || "");
-  }
-  setHidden(c.sni.parentElement, !tun.sni);
-  if (tun.sni) renderCopyValue(c.sni, tun.sni, "ip");
-  setHidden(c.edge.parentElement, !tun.stream_edge);
-  if (tun.stream_edge) renderCopyValue(c.edge, tun.stream_edge, "ip");
 
-  updateAtlas(c, tun.status || {});
-
-  const rxTotalText = hasMeasurement(tun.status?.rx_bytes) ? bytes(tun.status.rx_bytes) : "—";
-  const txTotalText = hasMeasurement(tun.status?.tx_bytes) ? bytes(tun.status.tx_bytes) : "—";
-  setText(c.totals, "↓ " + rxTotalText + " · ↑ " + txTotalText);
-
-  const hasQuota = !!(q.active && q.quota_gb > 0), hasRate = !!(tun.rate_mbps > 0);
-  if (hasQuota) {
-    const pct = Math.min(100, Math.max(0, q.percent || 0));
-    const qLblText = q.stopped ? t("tunnels.quota_stopped") : q.overridden ? t("tunnels.override_active") : t("tunnels.quota_col") + (hasRate ? " · " + trafficNumber.format(tun.rate_mbps) + " Mb/s" : "");
-    setText(c.qLbl, qLblText);
-    setText(c.qVal, bytes(q.used_bytes || 0) + " / " + trafficNumber.format(q.quota_gb) + " GB (" + trafficNumber.format(q.percent || 0) + "%)");
-    setAttr(c.qBar, "class", "tun-qbar" + (q.stopped || pct >= 100 ? " bad" : pct >= 80 ? " warn" : ""));
-    const scaleX = "scaleX(" + (pct / 100).toFixed(4) + ")";
-    if (c.qFill.style.transform !== scaleX) c.qFill.style.transform = scaleX;
-    setHidden(c.qActs, false);
-    setHidden(c.qOverride, !!tun.pending_peer_identity || !(q.stopped || (q.exhausted && !q.overridden)));
-  } else {
-    const usedSum = hasMeasurement(tun.status?.rx_bytes) && hasMeasurement(tun.status?.tx_bytes) ? bytes(tun.status.rx_bytes + tun.status.tx_bytes) : "—";
-    setText(c.qLbl, hasRate ? t("tunnels.quota_col") + " · " + t("tunnels.cap_line", { rate: trafficNumber.format(tun.rate_mbps) }) : t("tunnels.quota_col"));
-    setText(c.qVal, usedSum + " / ∞ " + t("tunnels.quota_unlimited"));
-    setAttr(c.qBar, "class", "tun-qbar unlim");
-    if (c.qFill.style.transform) c.qFill.style.transform = "";
-    setHidden(c.qActs, true);
-  }
-
-  const s = telemetry && telemetry.tunnels ? telemetry.tunnels[tun.name] : null;
+  // Primary ping headline
   const active = tun.status?.service === "active";
   const connected = active && tun.state === "up" && !tun.pending_peer_identity;
   const ping = readPing(connected ? s : null);
-  const rttText = formatMillis(ping.rtt);
-  const rttTitle = ping.rtt === null ? "" : [tunnelProbeName(s?.ping_probe),
-    hasMeasurement(s?.loss_pct) && s.loss_pct > 0 ? t("tunnels.loss_pct", { pct: metricDecimal.format(s.loss_pct) }) : ""].filter(Boolean).join(" · ");
-  setText(c.latInline, rttText);
-  setAttr(c.latInline, "title", rttTitle);
-  setText(c.pingV, rttText);
-  setAttr(c.pingV, "title", rttTitle);
-  setText(c.jitterV, formatMillis(ping.jitter));
-  setText(c.lossV, connected ? formatLoss(s) : "—");
-  setText(c.uptimeV, formatShortUptime(active, tun.status?.uptime_sec));
+  const hasPing = ping.rtt !== null;
+  c.headline.classList.toggle("none", !hasPing);
+  if (hasPing) {
+    const rttNum = ping.rtt > 0 && ping.rtt < 0.01 ? "<" + metricDecimal.format(0.01) : metricDecimal.format(ping.rtt);
+    setText(c.pingVal, rttNum);
+    setText(c.pingUnit, "ms");
+    const rttTitle = [tunnelProbeName(s?.ping_probe),
+      hasMeasurement(s?.loss_pct) && s.loss_pct > 0 ? t("tunnels.loss_pct", { pct: metricDecimal.format(s.loss_pct) }) : ""].filter(Boolean).join(" · ");
+    setAttr(c.headline, "title", rttTitle);
+  } else {
+    setText(c.pingVal, "—");
+    setText(c.pingUnit, t("tunnels.no_ping"));
+    setAttr(c.headline, "title", "");
+  }
 
-  updateTunnelTraffic(c.chart, s, telemetry?.sample_seconds);
+  // Caption: concise total volume + live rate or uptime
+  const hasRxBytes = hasMeasurement(tun.status?.rx_bytes);
+  const hasTxBytes = hasMeasurement(tun.status?.tx_bytes);
+  const totalVol = hasRxBytes || hasTxBytes ? bytes((hasRxBytes ? tun.status.rx_bytes : 0) + (hasTxBytes ? tun.status.tx_bytes : 0)) : "";
   const [rv, ru] = measuredRate(s, "rx"), [tv, tu] = measuredRate(s, "tx");
-  setText(c.rxB, rv); setText(c.rxS, ru); setText(c.txB, tv); setText(c.txS, tu);
+  const hasLiveRate = ru !== "" || tu !== "";
+  const uptimeStr = formatShortUptime(active, tun.status?.uptime_sec);
+  const hcapParts = [];
+  if (totalVol) hcapParts.push(totalVol);
+  if (hasLiveRate) hcapParts.push("↓ " + rv + " " + ru + " · ↑ " + tv + " " + tu);
+  else if (uptimeStr !== "—") hcapParts.push(uptimeStr);
+  setText(c.hcap, hcapParts.length ? hcapParts.join(" · ") : "—");
+  setAttr(c.hcap, "dir", hasLiveRate || totalVol ? "ltr" : "auto");
 
-  const off = st.cls === "off";
-  setHidden(c.toggle, !!tun.pending_peer_identity);
-  setHidden(c.restart, !!tun.pending_peer_identity);
+  // Inline subtle quality metrics
+  const showJitter = connected && ping.jitter !== null;
+  const showLoss = connected && hasMeasurement(s?.loss_pct);
+  const showLanes = tun.lanes > 1;
+  const showUptime = active && Number.isInteger(tun.status?.uptime_sec) && tun.status.uptime_sec > 0;
+  setHidden(c.qJitter.wrap, !showJitter);
+  if (showJitter) setText(c.qJitter.b, formatMillis(ping.jitter));
+  setHidden(c.qLoss.wrap, !showLoss);
+  if (showLoss) {
+    setText(c.qLoss.b, formatLoss(s));
+    c.qLoss.wrap.classList.toggle("bad", s.loss_pct > 2);
+  }
+  setHidden(c.qLanes.wrap, !showLanes);
+  if (showLanes) setText(c.qLanes.b, String(tun.lanes));
+  setHidden(c.qUptime.wrap, !showUptime);
+  if (showUptime) setText(c.qUptime.b, uptimeStr);
+  setHidden(c.qSep1, !(showJitter && (showLoss || showLanes || showUptime)));
+  setHidden(c.qSep2, !(showLoss && (showLanes || showUptime)));
+  setHidden(c.qSep3, !(showLanes && showUptime));
+
+  // Endpoints wire line
+  const localLbl = tun.role === "kharej" ? t("tunnels.role_kharej") : t("tunnels.role_iran");
+  const remoteLbl = tun.role === "kharej" ? t("tunnels.role_iran") : t("tunnels.role_kharej");
+  setText(c.epLocalLbl, localLbl);
+  setText(c.epLocalIP, localAddr || "—");
+  setText(c.epRemoteLbl, remoteLbl);
+  c.copyPeerIP = concretePeer ? peerIP : "";
+  setText(c.epRemoteIP, concretePeer ? peerIP : t("tunnels.peer_any"));
+  setAttr(c.epRemoteIP, "title", concretePeer ? peerIP : "");
+  c.epRemoteIP.disabled = !concretePeer;
+  const rawMethod = String(method || "").replace(/^(?:rev|frp)\+/, "");
+  const portText = /^(x|ip6)?gre(-ip)?$/i.test(rawMethod) ? "GRE" : (t("tunnels.port_lc") + " " + (peerPort || "—"));
+  setText(c.pt, portText);
+
+  // Sparkline & footer readings
+  const series = tunnelSeries(tun, s);
+  c.syncViewBtns();
+  updateCardSpark(c, series);
+  const st = seriesStats(series);
+  setHidden(c.mstats, !st);
+  if (st) {
+    setText(c.peakB, sampleRate(st.peak));
+    setText(c.lowB, sampleRate(st.low));
+    setText(c.avgB, sampleRate(st.avg));
+  }
+
+  // Opaque band 1 start side: compact quota progress trigger OR concise status note
+  const hasQuota = !!(q.active && q.quota_gb > 0);
+  setHidden(c.qmTrig, !hasQuota);
+  if (hasQuota) {
+    const pct = Math.min(100, Math.max(0, q.percent || 0));
+    setHidden(c.mnote, true);
+    setText(c.qmText, bytes(q.used_bytes || 0) + " / " + trafficNumber.format(q.quota_gb) + " GB");
+    setText(c.qmPct, trafficNumber.format(q.percent || 0) + "%");
+    setAttr(c.qmTrig, "class", "tun-qm-trig" + (q.stopped || pct >= 90 ? " bad" : pct >= 70 ? " warn" : ""));
+    setAttr(c.qmTrig, "title", t("tunnels.quota_edit"));
+    const scaleX = "scaleX(" + (pct / 100).toFixed(4) + ")";
+    if (c.qmFill.style.transform !== scaleX) c.qmFill.style.transform = scaleX;
+  } else {
+    let note = "", noteCls = "tun-mnote";
+    if (tun.pending_peer_identity) { note = t("tunnels.state_waiting_link"); noteCls += " is-warn"; }
+    else if (onBackup) { note = t("tunnels.on_backup").replace(/^\s*·\s*/, ""); noteCls += " is-warn"; }
+    else if (tun.stream_pin) note = t("tunnels.tls_pinned");
+    else if (tun.stream_tls) note = t("tunnels.tls_on");
+    setHidden(c.mnote, !note);
+    if (note) { setText(c.mnote, note); setAttr(c.mnote, "class", noteCls); }
+  }
+
+  // Opaque band 2 totals
+  setText(c.rxTotVal, hasRxBytes ? bytes(tun.status.rx_bytes) : "—");
+  setText(c.txTotVal, hasTxBytes ? bytes(tun.status.tx_bytes) : "—");
+
+  // Overflow menu visibility
+  const stopped = tun.state === "inactive" || tun.state === "deactivating" || !!q.stopped;
+  const pending = !!tun.pending_peer_identity;
+  setHidden(c.startItem, pending || !stopped);
+  setText(c.startItem.querySelector(".lbl"), q.stopped ? t("tunnels.override_start") : t("common.start"));
+  setHidden(c.stopItem, pending || stopped);
+  setHidden(c.restartItem, pending);
   setHidden(c.copyLinkItem, !tun.setup_link);
-  c.toggle.classList.toggle("is-on", !off);
-  setAttr(c.toggle.querySelector("use"), "href", off ? "#i-play" : "#i-stop");
-  const toggleLbl = off ? (q.stopped ? t("tunnels.override_btn") : t("common.start")) : t("common.stop");
-  setAttr(c.toggle, "aria-label", toggleLbl);
-  setAttr(c.toggle, "title", off ? (q.stopped ? t("tunnels.override_title") : t("common.start")) : t("common.stop"));
+  setHidden(c.resetItem, !hasQuota);
+  const peerLbl = tun.role === "kharej" ? t("tunnels.iran_ip") : t("tunnels.kharej_ip");
+  setText(c.peerItem.querySelector(".lbl"), peerLbl);
 }
 let quotaAddTunnel = null;
 function openQuotaAdd(tun) {
@@ -4383,13 +4585,19 @@ function clearTunnelFilters() {
 function tunnelCardSkeleton() {
   const card = el("div", "tun tunnel-skeleton");
   card.setAttribute("aria-hidden", "true");
-  const face = el("div", "skel-face");
+  const inner = el("div", "tun-inner");
   const hd = el("div", "skel-hd");
+  const id = el("div", "skel-id");
+  id.append(el("span", "skel skel-line w40"), el("span", "skel skel-line w65"));
+  hd.append(el("span", "skel skel-fl"), id);
+  const chips = el("div", "skel-chips");
+  chips.append(el("span", "skel skel-chip"), el("span", "skel skel-chip"), el("span", "skel skel-chip"));
+  inner.append(hd, chips, el("span", "skel skel-big"), el("span", "skel skel-line skel-ep"));
+  const foot = el("div", "skel-foot");
   const acts = el("div", "skel-acts");
-  for (let i = 0; i < 3; i++) acts.appendChild(el("span", "skel skel-act"));
-  hd.append(el("span", "skel skel-dot"), el("span", "skel skel-line w40"), acts);
-  face.append(hd, el("span", "skel skel-line skel-ep"), el("span", "skel skel-line skel-ft"));
-  card.appendChild(face);
+  for (let i = 0; i < 4; i++) acts.appendChild(el("span", "skel skel-act"));
+  foot.append(el("span", "skel skel-line w40"), acts);
+  card.append(inner, foot);
   return card;
 }
 function renderTunnelSkeletons() {
@@ -4413,7 +4621,7 @@ function renderTunnels() {
     if (!c) { c = tunnelCard(t); cards.set(t.name, c); }
     const next = box.children[position++];
     if (next !== c.card) box.insertBefore(c.card, next || null);
-    updateTunnel(c, t);
+    patchTunnelCard(c, t);
   }
   for (const [name, c] of cards) if (!seen.has(name)) {
     if (activeTunnelMenu === c) closeTunnelMenu(false);
@@ -4464,7 +4672,7 @@ function showGate() {
   $("ov-alerts").replaceChildren();
   allTunnels = [];
   cards.clear();
-  expandedTunnels.clear();
+  tunnelRateHistory.clear();
   $("tunnels").replaceChildren();
   $("tunnels").removeAttribute("aria-busy");
   resetProxySummary();

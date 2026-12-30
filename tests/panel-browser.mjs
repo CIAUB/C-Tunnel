@@ -340,23 +340,16 @@ if (preview) {
 const { chromium } = require(process.env.PLAYWRIGHT_PATH || 'playwright');
 await mkdir('test-results', { recursive: true });
 const browser = await chromium.launch({ headless: true, executablePath: process.env.CHROMIUM_PATH || undefined, args: [`--proxy-server=http://127.0.0.1:${port}`] });
-async function ensureCardDetails(card) {
- const btn = card.locator('.tun-details-btn');
- if (await btn.getAttribute('aria-expanded') !== 'true') {
-  await btn.click();
- }
- await card.locator('.tun-drawer').waitFor({ state: 'visible' });
-}
 async function openCardMenuItem(card, name) {
  const more = card.locator('.tun-more-btn');
  if (await more.getAttribute('aria-expanded') !== 'true') {
   await more.click();
-  await card.locator('.tun-menu-wrap[data-open="true"] .tun-menu').waitFor({ state: 'visible' });
+  await card.locator('.tun-more.on').waitFor({ state: 'visible' });
  }
  await card.getByRole('menuitem', { name, exact: true }).click();
 }
 async function openTunnelEditor(page) {
- await openCardMenuItem(page.locator('#tunnels article.tun').first(), 'Edit');
+ await page.locator('#tunnels article.tun').first().locator('.tun-btn[data-act="edit"]').click();
  // The hash changes before its handler fills and opens the reused dialog.
  await page.locator('#dlg-new[open] #f-name:disabled').waitFor({ state: 'attached' });
 }
@@ -496,25 +489,19 @@ async function exerciseTunnelTelemetry() {
   assert.doesNotMatch(await overviewView.innerText(), /awaiting peer/i);
   await page.locator('#nav-tunnels').click();
   const card = page.getByRole('article', { name: first.name, exact: true });
-  // Collapsed card face hides drawer details and stays compact.
-  assert.equal(await card.locator('.tun-drawer').isHidden(), true);
-  assert.equal(await card.locator('.tun-dstats').isHidden(), true);
-  assert.equal(await card.locator('.tun-qm').isHidden(), true);
-  await ensureCardDetails(card);
-  assert.deepEqual(await card.locator('.tun-dstats .tun-dstat-v').allTextContents(), ['10 ms', '0 ms', '0%', '0s']);
-  assert.deepEqual(await card.locator('.tun-metrics-strip .rate-pill b').allTextContents(), ['0', '22']);
-  assert.equal(await card.locator('figcaption').textContent(), 'Peak 25.6 Mb/s');
-  const peerRow = card.locator('.kv > div').filter({ hasText: 'Peer · IPv6' });
-  assert.equal(await peerRow.locator('.k').textContent(), 'Peer · IPv6');
-  assert.equal(await peerRow.locator('.v').textContent(), '[2001:db8::8]:10000');
-  assert.match(await card.locator('svg.tunnel-traffic-chart').getAttribute('aria-label'), /213\.8 b\/s/);
+  // 2-up calm matte card face shows headline ping, live caption, inline quality, endpoints wire, and footer totals.
+  assert.equal(await card.locator('.tun-headline').textContent(), '10ms');
+  assert.match(await card.locator('.tun-hcap').textContent(), /↓ 0 .*↑ 22 /);
+  assert.match(await card.locator('.tun-qual').innerText(), /Jitter 0 ms.*Loss 0%/s);
+  assert.doesNotMatch(await card.locator('.tun-qual').innerText(), /Lanes|Uptime/);
+  assert.match(await card.locator('.tun-lines').textContent(), /2001:db8::8/);
+  assert.match(await card.locator('.tun-mstats').textContent(), /25\.6 Mb\/s peak/);
   assert.equal(await page.getByRole('article', { name: waiting.name, exact: true }).locator('.state').textContent(), 'Awaiting peer');
   const secondCard = page.getByRole('article', { name: second.name, exact: true });
-  await ensureCardDetails(secondCard);
-  assert.deepEqual(await secondCard.locator('.tun-dstats .tun-dstat-v').allTextContents(), ['30 ms', '2 ms', '0%', '1h 1m']);
+  assert.equal(await secondCard.locator('.tun-headline').textContent(), '30ms');
+  assert.match(await secondCard.locator('.tun-qual').innerText(), /Jitter 2 ms.*Loss 0%.*Uptime 1h 1m/s);
   const thirdCard = page.getByRole('article', { name: third.name, exact: true });
-  await ensureCardDetails(thirdCard);
-  assert.deepEqual(await thirdCard.locator('.tun-dstats .tun-dstat-v').allTextContents(), ['—', '—', '—', '—']);
+  assert.equal(await thirdCard.locator('.tun-headline').textContent(), '—No ping');
   assert.equal(await thirdCard.locator('.state').textContent(), 'Quota stopped');
 
   const sort = page.locator('#t-sort');
@@ -537,9 +524,9 @@ async function exerciseTunnelTelemetry() {
   await page.reload();
   await page.locator('#app:not([aria-busy])').waitFor();
   await page.locator('#nav-tunnels').click();
-  await ensureCardDetails(card);
-  assert.deepEqual(await card.locator('.tun-metrics-strip .rate-pill b').allTextContents(), ['—', '—']);
-  assert.deepEqual(await card.locator('.tun-dstats .tun-dstat-v').allTextContents(), ['10 ms', '—', '66.7%', '0s']);
+  assert.equal(await card.locator('.tun-headline').textContent(), '10ms');
+  assert.match(await card.locator('.tun-qual').textContent(), /Loss 66\.7%/);
+  assert.doesNotMatch(await card.locator('.tun-hcap').textContent(), /↓/);
  } finally { await page.close(); }
 }
 
@@ -671,12 +658,15 @@ async function exerciseLoadingFeedback() {
   await busy('#btn-restart-all').waitFor({ state: 'hidden' });
 
   const stopping = await hold('**/api/tunnels/t1/stop');
-  await card.getByRole('button', { name: 'توقف', exact: true }).click();
+  await openCardMenuItem(card, 'توقف');
   await page.locator('#c-ok').click();
   const stop = await stopping.request;
   await card.locator('button[aria-busy="true"]').waitFor();
   await stop.continue();
-  await card.getByRole('button', { name: 'شروع', exact: true }).waitFor();
+  await card.locator('.state').filter({ hasText: 'متوقف' }).waitFor();
+  await card.locator('.tun-more-btn').click();
+  await card.getByRole('menuitem', { name: 'شروع', exact: true }).waitFor();
+  await page.keyboard.press('Escape');
 
   const listenerGet = await hold('**/api/linktest/server');
   await page.locator('#nav-test').click();
@@ -843,19 +833,13 @@ async function exerciseTunnelControls(locale, viewport) {
   await page.locator('[data-filter="all"]').click();
   assert.equal(await extra.inputValue(), '');
   assert.equal(await page.locator('#t-toolbar').evaluate(el => getComputedStyle(el).direction), fa ? 'rtl' : 'ltr');
-  await ensureCardDetails(first);
-  const comparison = first.locator('svg.tunnel-traffic-chart');
-  assert.equal(await comparison.isVisible(), true);
-  assert.ok(await comparison.getAttribute('aria-label'));
-  const curves = await comparison.locator('path.chart-line').evaluateAll(paths => paths.map(p => p.getAttribute('d')));
-  assert.equal(curves.length, 2);
-  for (const curve of curves) assert.match(curve, /^M.+C/);
-  assert.notEqual(curves[0], curves[1]);
-  assert.match(await first.locator('figcaption').textContent(), /Mb\/s/);
-  await ensureCardDetails(card('edge-waiting'));
-  const sparse = card('edge-waiting').locator('svg.tunnel-traffic-chart');
-  assert.equal(await sparse.locator('path.download').getAttribute('d'), '');
-  assert.match(await sparse.locator('path.upload').getAttribute('d'), /^M[^C]+$/);
+  const spark = first.locator('svg.tun-mchart');
+  assert.equal(await spark.isVisible(), true);
+  assert.equal(await spark.locator('path[stroke]').count(), 1, 'only the curve line carries a stroke attribute, not the filled area');
+  assert.match(await spark.locator('path[stroke]').getAttribute('d'), /^M.+L/);
+  assert.match(await first.locator('.tun-mstats').textContent(), /Mb\/s/);
+  const sparse = card('edge-waiting').locator('svg.tun-mchart');
+  assert.equal(await sparse.isVisible(), false, 'single-sample tunnel hides sparkline field cleanly');
   const search = page.locator('#t-search');
   await search.fill(fa ? 'gre ۸۴۴۳' : 'gre 8443');
   assert.deepEqual(await cards.locator('h3').allTextContents(), ['edge-gre']);
@@ -867,16 +851,13 @@ async function exerciseTunnelControls(locale, viewport) {
   assert.equal(await first.locator('.tun-more-btn').getAttribute('aria-expanded'), 'false');
   await first.locator('.tun-more-btn').focus();
   await page.keyboard.press('ArrowDown');
-  await first.locator('.tun-menu-wrap[data-open="true"] .tun-menu').waitFor({ state: 'visible' });
+  await first.locator('.tun-more.on').waitFor({ state: 'visible' });
   await page.keyboard.press('Escape');
   await first.locator('.tun-more-btn:focus').waitFor();
   assert.equal(await first.locator('.tun-more-btn').getAttribute('aria-expanded'), 'false');
-  await ensureCardDetails(first);
-  const single = first.getByRole('button', {name: (fa ? 'کپی قانون پورت ' : 'Copy port rule ') + '443', exact:true});
   const copied = fa ? 'کپی شد ✓' : 'Copied ✓';
-  await copyAndRead(page, single, '443', copied);
-  await copyAndRead(page, first.locator('.kv button.copy-value').filter({hasText:'203.0.113.8'}).first(), '203.0.113.8', copied);
-  const more = first.locator('.port-more');
+  await copyAndRead(page, first.locator('.tun-lines button.ip-btn'), '203.0.113.8', copied);
+  const more = first.locator('.tun-kind button.q');
   await more.focus();
   await page.keyboard.press('Space');
   const dialog = page.locator('#dlg-ports');
@@ -886,7 +867,7 @@ async function exerciseTunnelControls(locale, viewport) {
   await copyAndRead(page, dialog.getByRole('button', {name:(fa ? 'کپی قانون پورت ' : 'Copy port rule ') + '9090=81', exact:true}), '9090=81', copied);
   await copyAndRead(page, page.locator('#ports-copy-all'), rules.join(', '), copied);
   await page.keyboard.press('Escape');
-  await first.locator('.port-more:focus').waitFor();
+  await first.locator('.tun-kind button.q:focus').waitFor();
   await page.goto(origin + state.path + '/#/t/edge-gre/link');
   await page.locator('#dlg-link').waitFor();
   for (const id of ['d-copy','d-link']) await copyAndRead(page, page.locator('#' + id), 'ctunnel://fixture', copied);
@@ -1551,7 +1532,7 @@ try {
  assert.deepEqual(state.lastUpdate.remote_alternates, ['198.51.100.22', '198.51.100.23']);
  await page.locator('#dlg-link .dfoot [data-close]').click();
  // Live log: routed per tunnel, lines coloured by level, filterable.
- await openCardMenuItem(page.locator('#tunnels article.tun').first(), 'Logs');
+ await page.locator('#tunnels article.tun').first().locator('.tun-btn[data-act="logs"]').click();
  await page.locator('#log-list li.err').waitFor();
  assert.equal(await page.evaluate(() => location.hash), '#/t/t1/logs');
  await page.locator('#log-filter').fill('tunnel t1 up');
@@ -1559,11 +1540,11 @@ try {
  await page.locator('#dlg-logs .dfoot [data-close]').click();
  await page.waitForFunction(() => location.hash === '#/tunnels');
  // Stop asks first, then the card shows Stopped and offers Start.
- await page.getByRole('button', { name: 'Stop', exact: true }).click();
+ await openCardMenuItem(page.locator('#tunnels article.tun').first(), 'Stop');
  await page.locator('#c-ok').click();
  await page.locator('#tunnels .tun .state').filter({ hasText: 'Stopped' }).waitFor();
  assert.equal(state.stopCalls, 1);
- await page.getByRole('button', { name: 'Start', exact: true }).click();
+ await openCardMenuItem(page.locator('#tunnels article.tun').first(), 'Start');
  await page.locator('#tunnels .tun .state').filter({ hasText: 'Connected' }).waitFor();
  assert.equal(state.startCalls, 1);
  await page.locator('[data-filter="up"]').click();
@@ -1743,7 +1724,7 @@ try {
  await streamPage.locator('#dlg-link .dfoot [data-close]').click();
  await streamPage.locator('#tunnels .tun .state').filter({ hasText: 'Waiting for listener link' }).waitFor();
  await streamPage.locator('#tunnels .tun .tun-more-btn').first().click();
- await streamPage.locator('#tunnels .tun .tun-menu-wrap[data-open="true"] .tun-menu').waitFor({ state: 'visible' });
+ await streamPage.locator('#tunnels .tun .tun-more.on').waitFor({ state: 'visible' });
  assert.equal(await streamPage.getByRole('menuitem', { name: 'Restart', exact: true }).isVisible(), false);
  await streamPage.keyboard.press('Escape');
  assert.equal(await streamPage.locator('#tunnels .tun').evaluate(e => e.scrollWidth <= e.clientWidth), true);
@@ -1843,12 +1824,8 @@ try {
  assert.equal(state.lastCreate.stream_tls, true);
  assert.ok(['direct_l4', 'quic_congestion', 'quic_obfuscate', 'fec_mode', 'stream_padding'].every(key => !Object.hasOwn(state.lastCreate, key)));
  await streamPage.locator('#dlg-link .dfoot [data-close]').click();
- const atlasRuntime = streamPage.locator('.tun').filter({ has: streamPage.locator('.tun-protocol', { hasText: /^Atlas$/ }) });
- await ensureCardDetails(atlasRuntime);
- await atlasRuntime.locator('.atlas-resources').waitFor();
- assert.equal(await atlasRuntime.locator('.tun-protocol').textContent(), 'Atlas');
- assert.equal(await atlasRuntime.locator('.atlas-resources').textContent(),
-  'Atlas TCP buffer 2 MiB / 64 MiB · TCP peak 3 MiB · Backpressure 4 · UDP queued 512 KiB · Go memory target 512 MiB');
+ const atlasRuntime = streamPage.locator('.tun').filter({ has: streamPage.locator('.tun-protocol', { hasText: /^ATLAS$/ }) });
+ assert.equal(await atlasRuntime.locator('.tun-protocol').textContent(), 'ATLAS');
  assert.ok(await atlasRuntime.evaluate(card => card.scrollWidth <= card.clientWidth));
  await streamPage.close();
  reset();
@@ -1898,8 +1875,7 @@ try {
  await ui.locator('#view-test').waitFor();
  await ui.keyboard.press('ArrowRight');
  await ui.locator('#tunnels .state').filter({ hasText: 'Awaiting peer' }).waitFor();
- await ensureCardDetails(ui.locator('#tunnels article.tun').first());
- assert.match(await ui.locator('#tunnels .tun-totals').first().textContent(), /↓ 2 MiB/, 'opening Tunnels must use the latest poll');
+ assert.match(await ui.locator('#tunnels .tun-tot').first().textContent(), /↓ 2 MiB/, 'opening Tunnels must use the latest poll');
  await ui.locator('#nav-tunnels').focus();
  await ui.keyboard.press('Home');
  await ui.locator('#view-overview').waitFor();
@@ -1985,14 +1961,11 @@ try {
  await ui.keyboard.press('Escape');
  await ui.locator('#nav-tunnels').click();
  const card = ui.locator('#tunnels .tun').first();
- await ensureCardDetails(card);
- assert.equal(await card.locator('.tun-ports button.port-pill:not(.port-more)').count(), 2);
- const more = card.getByRole('button', {name:'Show 2 more forwarded ports', exact:true});
- assert.equal(await more.textContent(), '+2');
- assert.equal(await more.getAttribute('aria-controls'), 'dlg-ports');
- assert.match(await card.locator('.tun-metrics-strip .rate-pill.dn').textContent(), /↓/);
- assert.match(await card.locator('.tun-totals').textContent(), /↑/);
- await more.focus();
+ const portsBtn = card.locator('.tun-kind button.q');
+ assert.equal(await portsBtn.getAttribute('aria-controls'), 'dlg-ports');
+ assert.match(await card.locator('.tun-hcap').textContent(), /↓/);
+ assert.match(await card.locator('.tun-tot').textContent(), /↑/);
+ await portsBtn.focus();
  await ui.keyboard.press('Enter');
  await ui.locator('#dlg-ports').waitFor();
  assert.equal(await ui.locator('#ports-list button').count(), 4);
@@ -2001,8 +1974,8 @@ try {
  await ui.locator('#ports-list button').click();
  await ui.locator('#ports-copy-all').click();
  await ui.keyboard.press('Escape');
- await card.locator('.port-more:focus').waitFor();
- await card.locator('.tun-qm-btn').click();
+ await card.locator('.tun-kind button.q:focus').waitFor();
+ await card.locator('.tun-qm-trig').click();
  await ui.locator('#qa-gb').fill('0');
  await ui.locator('#qa-form [type=submit]').click();
  await ui.locator('#qa-error').waitFor();
@@ -2010,7 +1983,7 @@ try {
  await ui.locator('#qa-form [type=submit]').click();
  await ui.locator('#dlg-quota-add').waitFor({ state: 'hidden' });
  assert.equal(state.tunnels[0].quota_gb, 35);
- await ui.getByRole('button', { name: 'Reset Usage' }).click();
+ await openCardMenuItem(card, 'Reset Usage');
  await ui.locator('#c-ok').click();
  await ui.locator('#toast').filter({ hasText: 'Reset usage' }).waitFor();
  await openCardMenuItem(card, 'Delete t1');
@@ -2058,11 +2031,11 @@ try {
      assert.ok(await card.evaluate(el => el.scrollWidth <= el.clientWidth), `${locale} ${width}px tunnel card overflow`);
      assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth), `${locale} ${width}px page overflow on tunnels`);
      if (width === 1440) {
-      await ensureCardDetails(card);
-      const barsBtn = card.locator('.tun-vw button').nth(1);
+      const barsBtn = card.locator('.tun-vw button[data-view="bars"]');
       await barsBtn.click();
       assert.equal(await barsBtn.getAttribute('aria-pressed'), 'true');
-      assert.equal(await card.locator('.tun-bars').isHidden(), false);
+      assert.equal(await barsBtn.evaluate(b => b.classList.contains('on')), true);
+      assert.equal(await card.locator('.tun-mchart g').isHidden(), false);
       await page.evaluate(() => refresh({ force: true }));
       assert.equal(await barsBtn.getAttribute('aria-pressed'), 'true', 'Line/Bars choice must persist across refreshes');
      }
@@ -2164,28 +2137,28 @@ try {
       return { x: r.x, y: r.y, w: r.width, h: r.height };
      }));
      assert.ok(Math.abs(boxes[0].y - boxes[1].y) <= 1, `${tag} first row cards share top y: ${JSON.stringify(boxes)}`);
+     assert.ok(boxes[0].h >= 315, `${tag} card meets min-height 316px: ${JSON.stringify(boxes[0])}`);
      if (locale === 'fa-IR') assert.ok(boxes[0].x > boxes[1].x, `${tag} RTL puts first card on right`);
      else assert.ok(boxes[0].x < boxes[1].x, `${tag} LTR puts first card on left`);
-     assert.ok(Math.abs(boxes[0].h - boxes[1].h) <= 1, `${tag} collapsed sibling cards match height: ${JSON.stringify(boxes)}`);
+     assert.ok(Math.abs(boxes[0].h - boxes[1].h) <= 1, `${tag} sibling cards match height: ${JSON.stringify(boxes)}`);
      await page.screenshot({ path: `test-results/redesign-tunnels-${tag}.png`, fullPage: true });
-     // Expand first card and verify sibling height does NOT stretch
      const first = page.locator('#tunnels article.tun').first();
-     const second = page.locator('#tunnels article.tun').nth(1);
-     const siblingH = (await second.boundingBox()).height;
-     await ensureCardDetails(first);
-     assert.ok((await first.boundingBox()).height > siblingH + 80, `${tag} expanded drawer grows card`);
-     assert.equal(Math.abs((await second.boundingBox()).height - siblingH) <= 1, true, `${tag} sibling must not stretch`);
-     // Verify overflow menu fits viewport bounds
+     // Toggle curve <-> bars and verify persistence across refresh
+     const barsBtn = first.locator('.tun-vw button[data-view="bars"]');
+     await barsBtn.click();
+     assert.equal(await barsBtn.evaluate(b => b.classList.contains('on')), true);
+     assert.equal(await first.locator('.tun-mchart g').isHidden(), false);
+     // Verify overflow popover opens cleanly above .tun-foot without clipping and fits viewport bounds
      await first.locator('.tun-more-btn').click();
-     await first.locator('.tun-menu-wrap[data-open="true"] .tun-menu').waitFor({ state: 'visible' });
-     const menuFits = await first.locator('.tun-menu').evaluate(m => {
+     await first.locator('.tun-more.on').waitFor({ state: 'visible' });
+     const menuFits = await first.locator('.tun-more').evaluate(m => {
       const r = m.getBoundingClientRect();
-      return r.left >= 0 && r.right <= innerWidth && r.top >= 0 && r.bottom <= innerHeight;
+      const cr = m.closest('.tun').getBoundingClientRect();
+      return r.left >= 0 && r.right <= innerWidth && r.top >= 0 && r.bottom <= innerHeight && r.bottom <= cr.bottom;
      });
-     assert.equal(menuFits, true, `${tag} more menu fits viewport`);
-     await page.screenshot({ path: `test-results/redesign-tunnels-expanded-${tag}.png`, fullPage: true });
-     await page.keyboard.press('Escape');
-     // Verify zero DOM node churn on live refresh tick
+     assert.equal(menuFits, true, `${tag} .tun-more popover fits viewport and opens above footer`);
+     await page.screenshot({ path: `test-results/redesign-tunnels-menu-${tag}.png`, fullPage: true });
+     // Verify zero DOM node churn on live refresh tick while preserving open .tun-more & bars choice
      if (locale === 'en-US' && theme === 'dark') {
       const churn = await page.evaluate(async () => {
        const box = document.getElementById('tunnels');
@@ -2199,12 +2172,45 @@ try {
        return nodes;
       });
       assert.equal(churn, 0, 'routine refresh must cause 0 added/removed DOM nodes on tunnel cards');
+      assert.equal(await first.locator('.tun-more.on').isVisible(), true, 'live refresh preserves open .tun-more');
+      assert.equal(await barsBtn.evaluate(b => b.classList.contains('on')), true, 'live refresh preserves bars choice');
      }
+     await page.keyboard.press('Escape');
+     assert.equal(await first.locator('.tun-more.on').count(), 0);
+     // Click outside closes open .tun-more
+     await first.locator('.tun-more-btn').click();
+     await first.locator('.tun-more.on').waitFor({ state: 'visible' });
+     await page.locator('#t-count').click();
+     assert.equal(await first.locator('.tun-more.on').count(), 0);
+     await first.locator('.tun-vw button[data-view="curve"]').click();
     } else {
      const boxes = await page.locator('#tunnels article.tun').evaluateAll(els => els.map(e => ({ x: e.getBoundingClientRect().x, y: e.getBoundingClientRect().y })));
      assert.ok(boxes[1].y > boxes[0].y + 40, `${tag} mobile stacks cards in 1 column`);
+     for (const mw of [320, 360, 390]) {
+      await page.setViewportSize({ width: mw, height: 844 });
+      assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true, `${tag} overflow at ${mw}px`);
+     }
+     await page.setViewportSize({ width, height: 900 });
      await page.screenshot({ path: `test-results/redesign-tunnels-${tag}.png`, fullPage: true });
     }
+    // Snowfall engine performance & sprite checks (desktop + mobile)
+    const snowInfo = await page.evaluate(() => {
+     const c = document.getElementById('ct-snow');
+     const src = typeof snowFrame === 'function' ? snowFrame.toString() : '';
+     return {
+      w: c.width, h: c.height, iw: innerWidth, ih: innerHeight,
+      sprites: snowSprites.length, light: snowSpritesLight, flakes: snowFlakes.length,
+      hasDrawImage: /drawImage\(/.test(src),
+      hasHeavyOps: /\b(arc|beginPath|fill|stroke|shadowBlur|createRadialGradient|save|restore)\b/.test(src),
+     };
+    });
+    assert.equal(snowInfo.w, snowInfo.iw, `${tag} snow buffer locked to dpr=1 width`);
+    assert.equal(snowInfo.h, snowInfo.ih, `${tag} snow buffer locked to dpr=1 height`);
+    assert.equal(snowInfo.sprites, 4, `${tag} 4 pre-rendered offscreen snow sprites`);
+    assert.equal(snowInfo.light, theme === 'light', `${tag} snow sprites match theme`);
+    assert.equal(snowInfo.flakes, width >= 900 ? 28 : 16, `${tag} lean snow flake count`);
+    assert.equal(snowInfo.hasDrawImage, true, `${tag} snowFrame renders via drawImage`);
+    assert.equal(snowInfo.hasHeavyOps, false, `${tag} snowFrame has zero arc/beginPath/fill/stroke/shadowBlur/gradient/save/restore`);
     // Snowfall controls & pause verification (on first desktop context)
     if (locale === 'en-US' && theme === 'dark' && width === 1440) {
      await page.locator('#snow-btn').click();
