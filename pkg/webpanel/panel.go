@@ -27,6 +27,7 @@ import (
 	"time"
 
 	"ctunnel/pkg/catalog"
+	"ctunnel/pkg/fleetupdate"
 	"ctunnel/pkg/notify"
 	"ctunnel/pkg/sysinfo"
 	"ctunnel/pkg/tunnel"
@@ -74,6 +75,7 @@ type Server struct {
 	tgSessions     tgSessionStore
 	tgMiniAppMu    sync.Mutex
 	tgMiniAppCache tgMiniAppCacheEntry
+	fleet          *fleetupdate.Manager
 }
 
 type tgMiniAppCacheEntry struct {
@@ -102,6 +104,7 @@ func NewServer(storeDir, listenAddr string) *Server {
 	s.tests = make(map[string]*testDeployment)
 	s.jobs = make(map[string]*linkTestJob)
 	s.telemetry = newTelemetryState()
+	s.fleet = fleetupdate.NewManager(storeDir)
 	s.restoreTrafficHistory()
 	return s
 }
@@ -120,6 +123,11 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/version", s.auth(s.handleVersion))
 	mux.HandleFunc("GET /api/self-update", s.auth(s.handleSelfUpdate))
 	mux.HandleFunc("POST /api/self-update", s.auth(s.handleSelfUpdate))
+	mux.HandleFunc("GET /api/fleet-update/peers", s.auth(s.handleFleetUpdatePeers))
+	mux.HandleFunc("POST /api/fleet-update/policy", s.auth(s.handleFleetUpdatePolicy))
+	mux.HandleFunc("POST /api/fleet-update/start", s.auth(s.handleFleetUpdateStart))
+	mux.HandleFunc("GET /api/fleet-update/status", s.auth(s.handleFleetUpdateStatus))
+	mux.HandleFunc("POST /api/fleet-update/cancel", s.auth(s.handleFleetUpdateCancel))
 	mux.HandleFunc("POST /api/tunnels", s.auth(s.handleCreate))
 	mux.HandleFunc("PUT /api/tunnels/{name}", s.auth(s.handleUpdate))
 	mux.HandleFunc("POST /api/tunnels/{name}/peer", s.auth(s.handleSetPeer))
@@ -205,7 +213,13 @@ func (s *Server) Handler() http.Handler {
 					return
 				}
 			}
-			if strings.Split(r.Header.Get("Content-Type"), ";")[0] != "application/json" {
+			contentType := strings.ToLower(strings.TrimSpace(strings.Split(r.Header.Get("Content-Type"), ";")[0]))
+			if r.URL.Path == c.BasePath+"/api/fleet-update/start" && r.Method == http.MethodPost {
+				if contentType != "application/json" && contentType != "multipart/form-data" {
+					writeJSON(w, 415, map[string]string{"error": "application/json or multipart/form-data is required"})
+					return
+				}
+			} else if contentType != "application/json" {
 				writeJSON(w, 415, map[string]string{"error": "application/json is required"})
 				return
 			}
@@ -438,7 +452,11 @@ func (s *Server) auth(next http.HandlerFunc) http.HandlerFunc {
 			writeJSON(w, http.StatusForbidden, map[string]string{"error": "invalid CSRF token"})
 			return
 		}
-		r.Body = http.MaxBytesReader(w, r.Body, maxBody)
+		limit := int64(maxBody)
+		if r.Method == http.MethodPost && r.URL.Path == "/api/fleet-update/start" {
+			limit = maxFleetUploadBytes
+		}
+		r.Body = http.MaxBytesReader(w, r.Body, limit)
 		next(w, r)
 	}
 }

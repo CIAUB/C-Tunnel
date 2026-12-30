@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"ctunnel/pkg/catalog"
+	"ctunnel/pkg/fleetupdate"
 	"ctunnel/pkg/notify"
 	"ctunnel/pkg/speedtest"
 	"ctunnel/pkg/tgrelay"
@@ -211,6 +212,11 @@ func Run(ctx context.Context, storeDir string) {
 		}
 	}()
 	go tgrelay.ServeTunnels(ctx, func() []tgrelay.Tunnel { return relayTunnels(storeDir) })
+	go func() {
+		if err := fleetupdate.ServeAgent(ctx, storeDir); err != nil {
+			log.Printf("fleet update responder: %v", err)
+		}
+	}()
 
 	m := NewMonitor(storeDir)
 	defer m.paths.refresh(nil)

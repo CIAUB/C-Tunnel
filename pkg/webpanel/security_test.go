@@ -15,6 +15,8 @@ import (
 var protectedRoutes = [][2]string{
 	{"POST", "/api/logout"}, {"GET", "/api/overview"}, {"GET", "/api/sponsor"}, {"GET", "/api/sponsor/image"}, {"GET", "/api/sponsor/media"}, {"GET", "/api/version"},
 	{"GET", "/api/self-update"}, {"POST", "/api/self-update"},
+	{"GET", "/api/fleet-update/peers"}, {"POST", "/api/fleet-update/policy"},
+	{"POST", "/api/fleet-update/start"}, {"GET", "/api/fleet-update/status"}, {"POST", "/api/fleet-update/cancel"},
 	{"POST", "/api/tunnels"}, {"PUT", "/api/tunnels/x"}, {"POST", "/api/tunnels/x/peer"}, {"DELETE", "/api/tunnels/x"},
 	{"POST", "/api/tunnels/x/restart"}, {"POST", "/api/tunnels/x/start"}, {"POST", "/api/tunnels/x/stop"},
 	{"POST", "/api/tunnels/x/quota/reset"}, {"POST", "/api/tunnels/x/quota/add"},

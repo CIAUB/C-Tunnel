@@ -700,13 +700,14 @@ func MikroTikCommands(tc TunnelConfig, wgPeerPrivate, wgLocalPublic string) stri
 
 // Store is the persisted state in <dir>/state.json.
 type Store struct {
-	Dir        string         `json:"-"`
-	GitHubRepo string         `json:"github_repo,omitempty"`
-	PanelPort  int            `json:"panel_port,omitempty"`
-	PanelCode  string         `json:"panel_code,omitempty"`
-	ArchivedRx uint64         `json:"archived_rx,omitempty"`
-	ArchivedTx uint64         `json:"archived_tx,omitempty"`
-	Tunnels    []TunnelConfig `json:"tunnels"`
+	Dir                 string         `json:"-"`
+	GitHubRepo          string         `json:"github_repo,omitempty"`
+	PanelPort           int            `json:"panel_port,omitempty"`
+	PanelCode           string         `json:"panel_code,omitempty"`
+	FleetUpdateDisabled bool           `json:"fleet_update_disabled,omitempty"`
+	ArchivedRx          uint64         `json:"archived_rx,omitempty"`
+	ArchivedTx          uint64         `json:"archived_tx,omitempty"`
+	Tunnels             []TunnelConfig `json:"tunnels"`
 }
 
 const (

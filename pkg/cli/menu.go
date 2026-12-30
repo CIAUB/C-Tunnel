@@ -1475,10 +1475,7 @@ func updateMenu() {
 	if v := latestVersion(repo); v != "" {
 		KV("Latest on GitHub", v)
 	}
-	switch ChooseOpt("Update", []MenuOpt{
-		{"Update now", "install the latest GitHub release"},
-		{"Change repository", "use another GitHub repository"},
-	}) {
+	switch ChooseOpt("Update", updateMenuOpts(st.FleetUpdateDisabled)) {
 	case 1:
 		slug := strings.TrimPrefix(repo, "https://github.com/")
 		// The slug goes into a shell command: refuse anything but owner/name.
@@ -1507,6 +1504,10 @@ func updateMenu() {
 			return
 		}
 		Err("Must start with https://github.com/")
+	case 3:
+		fleetUpdateScreen()
+	case 4:
+		toggleFleetUpdatePolicy(st)
 	default:
 		return
 	}
