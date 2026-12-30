@@ -338,7 +338,7 @@ route_del_tunnel() {
                 cmd+=("${nh_args[@]}")
                 "${cmd[@]}" 2>/dev/null || true
             else
-                [[ -n "${r_dev}" ]] && is_tunnel_dev "${r_dev}" "${dev_base}" || continue
+                if [[ -z "${r_dev}" ]] || ! is_tunnel_dev "${r_dev}" "${dev_base}"; then continue; fi
                 cmd=(ip route del "${dst}/32" table main dev "${r_dev}" proto "${proto}")
                 [[ -n "${r_src}" ]] && cmd+=(src "${r_src}")
                 (( ${#encap_args[@]} > 0 )) && cmd+=("${encap_args[@]}")
@@ -436,6 +436,14 @@ xgre_ip_up() {
     addr4 "${DEV}"
 }
 
+_ct_up_cleanup() {
+    local rc=$?
+    if [[ "${_ct_up_ok:-0}" -eq 0 ]]; then
+        links_down >/dev/null 2>&1 || true
+    fi
+    exit "${rc}"
+}
+
 cmd_up() {
     load_env "$1"
     if is_l4; then
@@ -450,8 +458,8 @@ cmd_up() {
     fi
     links_down
     fw_clear
-    local _ct_up_ok=0
-    trap 'rc=$?; if [[ "${_ct_up_ok:-0}" -eq 0 ]]; then links_down >/dev/null 2>&1 || true; fi; exit "${rc}"' EXIT
+    _ct_up_ok=0
+    trap _ct_up_cleanup EXIT
     modload ip_gre ip6_gre ipip sit ip6_tunnel tun
     if [[ "${REVERSE}" == "1" || "${CARRIER}" == "1" ]]; then
         case "${KIND}" in
