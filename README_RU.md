@@ -4,7 +4,7 @@
 
 <p align="center">
   <a href="https://github.com/CIAUB/C-Tunnel/releases/latest"><img src="https://img.shields.io/github/v/release/CIAUB/C-Tunnel?color=b91c1c&amp;label=release" alt="Последний публичный релиз"></a>
-  <a href="https://tooomm.github.io/github-release-stats/?username=ciaub&amp;repository=C-Tunnel"><img src="https://img.shields.io/github/downloads/CIAUB/C-Tunnel/total?color=0d9488&amp;label=Downloads&amp;logo=github&amp;logoColor=white" alt="Живая статистика загрузок"></a>
+  <a href="https://tooomm.github.io/github-release-stats/?username=ciaub&amp;repository=C-Tunnel"><img src="https://img.shields.io/github/downloads/CIAUB/C-Tunnel/total.svg?color=0d9488&amp;label=Downloads&amp;logo=github&amp;logoColor=white" alt="Живая статистика загрузок"></a>
   <a href="https://github.com/CIAUB/C-Tunnel/actions/workflows/ci.yml"><img src="https://github.com/CIAUB/C-Tunnel/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
   <img src="https://img.shields.io/badge/Go-1.26.2%2B-00ADD8?logo=go&amp;logoColor=white" alt="Go 1.26.2+">
   <img src="https://img.shields.io/badge/Linux-amd64%20%7C%20arm64%20%7C%20armv7-333?logo=linux&amp;logoColor=white" alt="Linux amd64, arm64, armv7">
