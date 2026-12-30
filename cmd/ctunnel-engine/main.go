@@ -4,12 +4,14 @@
 package main
 
 import (
+	"context"
 	"flag"
 	"fmt"
 	"log"
 	"os"
 	"path/filepath"
 	"runtime"
+	"runtime/debug"
 	"strconv"
 	"time"
 
@@ -114,7 +116,15 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	log.Printf("ctunnel-engine %s: %s [%s] tunnel %s, role %s, peer %s", version.Version, cfg.kind, catalog.ProfileLabel(cfg.profile), cfg.dev, cfg.role, cfg.remoteIP)
+	restoreMemLimit := applyEngineMemoryLimit(cfg.kind)
+	defer restoreMemLimit()
+	diagCtx, diagCancel := context.WithCancel(context.Background())
+	stopDiag := startDiagSignalHandler(diagCtx, os.Stderr)
+	defer func() {
+		diagCancel()
+		stopDiag()
+	}()
+	log.Printf("ctunnel-engine %s: %s [%s] tunnel %s, role %s, peer %s, gomemlimit=%s", version.Version, cfg.kind, catalog.ProfileLabel(cfg.profile), cfg.dev, cfg.role, cfg.remoteIP, formatMemoryLimit(debug.SetMemoryLimit(-1)))
 
 	switch {
 	case catalog.IsL4(cfg.kind) || cfg.noInterface:

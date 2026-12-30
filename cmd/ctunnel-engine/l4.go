@@ -37,8 +37,6 @@ func applyAtlasMemoryLimit(kind string) func() {
 // With no interface to count on, it publishes its byte counters and local
 // control/probe sockets under tunnel.L4Dir/<dev>.
 func runL4(cfg config) error {
-	restore := applyAtlasMemoryLimit(cfg.kind)
-	defer restore()
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT)
 	defer stop()
 	return runL4Context(ctx, cfg)

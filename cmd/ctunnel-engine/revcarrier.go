@@ -18,6 +18,7 @@ import (
 	"net/http"
 	"strconv"
 	"sync"
+	"syscall"
 	"time"
 
 	"github.com/gorilla/websocket"
@@ -804,7 +805,8 @@ func (r *revCarrier) serveListener(ln net.Listener, limit int) error {
 			if errors.Is(err, net.ErrClosed) {
 				return err
 			}
-			if temporary, ok := err.(net.Error); ok && temporary.Temporary() {
+			var temporary net.Error
+			if (errors.As(err, &temporary) && temporary.Temporary()) || errors.Is(err, syscall.EMFILE) || errors.Is(err, syscall.ENFILE) {
 				if !waitRetry(r.ctx, attempt) {
 					return r.ctx.Err()
 				}

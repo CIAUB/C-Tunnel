@@ -452,16 +452,67 @@ func readDatagram(r io.Reader, buf []byte) ([]byte, error) {
 	return buf[:n], nil
 }
 
-const (
+var (
 	streamIdle    = 10 * time.Minute
 	halfCloseIdle = 30 * time.Second
-	copyChunk     = 64 << 10
 )
+
+const (
+	copyChunk     = 64 << 10
+	maxNoProgress = 64
+	demoteIdle    = 100 * time.Millisecond
+)
+
+func tuneAppTCP(c net.Conn) {
+	if tc, ok := c.(*net.TCPConn); ok {
+		_ = tc.SetKeepAlive(true)
+		_ = tc.SetKeepAlivePeriod(30 * time.Second)
+		_ = tc.SetNoDelay(true)
+	}
+}
+
+func idleTimeout(halfClosed *atomic.Bool) time.Duration {
+	if halfClosed != nil && halfClosed.Load() {
+		return halfCloseIdle
+	}
+	return streamIdle
+}
+
+func canShortReadTimeout(c net.Conn) bool {
+	// Speculative 100ms read deadlines are only safe on raw OS stream sockets.
+	// Calling them on crypto/tls (including streamtls) can permanently poison
+	// the TLS reader if a timeout fires mid-record on a slow WAN link.
+	switch c.(type) {
+	case *net.TCPConn, *net.UnixConn:
+		return true
+	default:
+		return false
+	}
+}
+
+func isTimeoutErr(err error) bool {
+	var ne net.Error
+	return errors.As(err, &ne) && ne.Timeout()
+}
+
+func putCopyBuf(bp *[]byte) {
+	if bp == nil {
+		return
+	}
+	if cap(*bp) == copyChunk {
+		*bp = (*bp)[:copyChunk]
+		copyBufs.Put(bp)
+	} else if cap(*bp) == smallCopySize {
+		*bp = (*bp)[:smallCopySize]
+		smallCopyBufs.Put(bp)
+	}
+}
 
 const smallCopySize = 8 << 10
 
 var smallCopyBufs = sync.Pool{New: func() any { b := make([]byte, smallCopySize); return &b }}
 var copyBufs = sync.Pool{New: func() any { b := make([]byte, 64<<10); return &b }}
+var activeLargeCopyBufs atomic.Int64
 
 func pipe(ctx context.Context, a, b net.Conn, ab, ba *atomic.Int64, limAB, limBA *rateLimiter, protected bool) {
 	stop := context.AfterFunc(ctx, func() {
@@ -470,8 +521,9 @@ func pipe(ctx context.Context, a, b net.Conn, ab, ba *atomic.Int64, limAB, limBA
 	})
 	defer stop()
 	var abort sync.Once
+	var halfClosed atomic.Bool
 	transfer := func(dst, src net.Conn, count *atomic.Int64, limit *rateLimiter) {
-		err := copyCounted(dst, src, count, limit, protected)
+		err := copyCountedHalfClose(dst, src, count, limit, protected, &halfClosed)
 		if err == nil || !protected {
 			err = closeWrite(dst)
 		}
@@ -490,6 +542,7 @@ func pipe(ctx context.Context, a, b net.Conn, ab, ba *atomic.Int64, limAB, limBA
 			})
 			return
 		}
+		halfClosed.Store(true)
 		_ = dst.SetReadDeadline(time.Now().Add(halfCloseIdle))
 	}
 
@@ -508,10 +561,11 @@ func pipe(ctx context.Context, a, b net.Conn, ab, ba *atomic.Int64, limAB, limBA
 // Keep one stream timer instead of arming a fresh smux timer on every read.
 // The reverse pump can still shorten the read deadline on half-close.
 type muxTCPWriter struct {
-	dst      *net.TCPConn
-	count    *atomic.Int64
-	idle     *time.Timer
-	progress int
+	dst        *net.TCPConn
+	count      *atomic.Int64
+	idle       *time.Timer
+	halfClosed *atomic.Bool
+	progress   int
 }
 
 func (w *muxTCPWriter) Write(p []byte) (int, error) {
@@ -520,17 +574,21 @@ func (w *muxTCPWriter) Write(p []byte) (int, error) {
 	w.progress += n
 	if w.progress >= copyChunk {
 		w.progress = 0
-		w.idle.Reset(streamIdle)
+		w.idle.Reset(idleTimeout(w.halfClosed))
 	}
 	return n, err
 }
 
 func copyCounted(dst net.Conn, src net.Conn, n *atomic.Int64, lim *rateLimiter, protected bool) error {
+	return copyCountedHalfClose(dst, src, n, lim, protected, nil)
+}
+
+func copyCountedHalfClose(dst net.Conn, src net.Conn, n *atomic.Int64, lim *rateLimiter, protected bool, halfClosed *atomic.Bool) error {
 	if stream, ok := src.(muxStream); ok && !protected && lim == nil {
 		if tcp, ok := dst.(*net.TCPConn); ok {
-			idle := time.AfterFunc(streamIdle, func() { _ = stream.SetReadDeadline(time.Now()) })
+			idle := time.AfterFunc(idleTimeout(halfClosed), func() { _ = stream.SetReadDeadline(time.Now()) })
 			defer idle.Stop()
-			_, err := stream.s.WriteTo(&muxTCPWriter{dst: tcp, count: n, idle: idle})
+			_, err := stream.s.WriteTo(&muxTCPWriter{dst: tcp, count: n, idle: idle, halfClosed: halfClosed})
 			if err == io.EOF {
 				return nil
 			}
@@ -556,60 +614,143 @@ func copyCounted(dst net.Conn, src net.Conn, n *atomic.Int64, lim *rateLimiter, 
 			w = struct{ io.Writer }{dst}
 		}
 	}
-	// Keep short and idle flows small. Promote after a sustained chunk.
+	// Keep short and idle flows small. Promote on sustained bulk bursts and
+	// demote back to 8 KiB when idle or trickling so thousands of keepalive
+	// TLS connections do not pin hundreds of MiB of 64 KiB read buffers.
 	// Socket-to-socket transfers still use the kernel's ReaderFrom fast path.
-	var buf []byte
-	var bp *[]byte
-	if _, fast := w.(io.ReaderFrom); !fast {
-		bp = smallCopyBufs.Get().(*[]byte)
-		buf = *bp
-		defer func() {
-			if bp == nil {
-				return
+	if _, fast := w.(io.ReaderFrom); fast {
+		lr := &io.LimitedReader{R: src}
+		for {
+			_ = src.SetReadDeadline(time.Now().Add(idleTimeout(halfClosed)))
+			lr.N = copyChunk
+			m, err := io.CopyBuffer(w, lr, nil)
+			if m > 0 {
+				n.Add(m)
+				if err == nil || !protected {
+					lim.Wait(m)
+				}
 			}
-			if cap(*bp) == copyChunk {
-				*bp = (*bp)[:copyChunk]
-				copyBufs.Put(bp)
-			} else if cap(*bp) == smallCopySize {
-				*bp = (*bp)[:smallCopySize]
-				smallCopyBufs.Put(bp)
+			if err != nil || m < copyChunk {
+				return err
 			}
-		}()
+		}
 	}
+	bp := smallCopyBufs.Get().(*[]byte)
+	buf := *bp
+	promoted := false
+	defer func() {
+		if promoted {
+			activeLargeCopyBufs.Add(-1)
+		}
+		putCopyBuf(bp)
+	}()
+
 	// A TLS-framed smux stream must still validate each record and FIN.
 	// Only change its timer: smux allocates a timer on every blocked Read
 	// when a nonzero deadline is set. Keep the half-close deadline intact.
 	var idle *time.Timer
 	if _, mux := carrierSocket(src).(muxStream); mux {
-		idle = time.AfterFunc(streamIdle, func() { _ = src.SetReadDeadline(time.Now()) })
+		idle = time.AfterFunc(idleTimeout(halfClosed), func() { _ = src.SetReadDeadline(time.Now()) })
 		defer idle.Stop()
 	}
-	lr := &io.LimitedReader{R: src}
+	allowShortTimeout := idle == nil && canShortReadTimeout(src)
+	// Only promote buffers on readers that can safely demote via short read
+	// timeout; TLS/framed carriers (e.g. streamtls, 16 KiB max frame) stay on
+	// 8 KiB buffers so idle connections never pin 64 KiB and mid-record reads
+	// are never interrupted by a speculative deadline.
+	canPromote := allowShortTimeout
+	lastActive := time.Now()
+	var burstBytes int64
+	var idleProgress int64
+	var emptyReads int
 	for {
+		shortTimeout := false
 		if idle == nil {
-			_ = src.SetReadDeadline(time.Now().Add(streamIdle))
+			realLimit := idleTimeout(halfClosed)
+			deadline := lastActive.Add(realLimit)
+			if allowShortTimeout && promoted {
+				if shortDL := time.Now().Add(demoteIdle); shortDL.Before(deadline) {
+					deadline = shortDL
+					shortTimeout = true
+				}
+			}
+			_ = src.SetReadDeadline(deadline)
 		}
-		lr.N = copyChunk
-		m, err := io.CopyBuffer(w, lr, buf)
-		if directMux && err != nil {
-			bp = nil
+		readStart := time.Now()
+		nr, rerr := src.Read(buf)
+		readDur := time.Since(readStart)
+		if nr == 0 && rerr == nil {
+			emptyReads++
+			if emptyReads >= maxNoProgress {
+				return io.ErrNoProgress
+			}
+			continue
 		}
-		if m > 0 {
-			n.Add(m)
-			if err == nil || !protected {
-				lim.Wait(m)
+		emptyReads = 0
+		if nr > 0 {
+			nw, werr := w.Write(buf[:nr])
+			if werr == nil && nw != nr {
+				werr = io.ErrShortWrite
+			}
+			if nw > 0 {
+				n.Add(int64(nw))
+				lastActive = time.Now()
+			}
+			if werr != nil {
+				if directMux {
+					bp = nil
+				}
+				return werr
+			}
+			if rerr == nil || !protected {
+				lim.Wait(int64(nw))
+			}
+			if idle != nil {
+				idleProgress += int64(nw)
+				if idleProgress >= copyChunk {
+					idleProgress = 0
+					idle.Reset(idleTimeout(halfClosed))
+				}
 			}
 		}
-		if err != nil || m < copyChunk {
-			return err
+		if rerr != nil {
+			if rerr == io.EOF {
+				return nil
+			}
+			if shortTimeout && isTimeoutErr(rerr) {
+				if time.Since(lastActive) >= idleTimeout(halfClosed) {
+					return rerr
+				}
+				putCopyBuf(bp)
+				bp = smallCopyBufs.Get().(*[]byte)
+				buf = *bp
+				promoted = false
+				activeLargeCopyBufs.Add(-1)
+				burstBytes = 0
+				continue
+			}
+			return rerr
 		}
-		if idle != nil {
-			idle.Reset(streamIdle)
-		}
-		if bp != nil && len(buf) < copyChunk {
-			smallCopyBufs.Put(bp)
-			bp = copyBufs.Get().(*[]byte)
+		if !promoted {
+			if canPromote && nr >= smallCopySize && readDur <= demoteIdle {
+				burstBytes += int64(nr)
+				if burstBytes >= copyChunk {
+					putCopyBuf(bp)
+					bp = copyBufs.Get().(*[]byte)
+					buf = *bp
+					promoted = true
+					activeLargeCopyBufs.Add(1)
+				}
+			} else {
+				burstBytes = 0
+			}
+		} else if nr < smallCopySize || readDur > demoteIdle {
+			putCopyBuf(bp)
+			bp = smallCopyBufs.Get().(*[]byte)
 			buf = *bp
+			promoted = false
+			activeLargeCopyBufs.Add(-1)
+			burstBytes = 0
 		}
 	}
 }

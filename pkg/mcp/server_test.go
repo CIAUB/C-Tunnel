@@ -835,4 +835,32 @@ func TestSystemBackendTempDirSafety(t *testing.T) {
 	}
 }
 
+func TestEffectiveGoMemLimit(t *testing.T) {
+	tests := []struct {
+		name     string
+		unit     string
+		method   string
+		envLine  string
+		atlasLim uint64
+		want     string
+	}{
+		{"engine-adaptive-default", "ctunnel-engine@ir-tcp.service", "tcp", "GOGC=80", 0, "adaptive"},
+		{"engine-atlas-adaptive-no-status", "ctunnel-engine@ir-atlas.service", "atlas", "GOGC=80", 0, "adaptive"},
+		{"engine-atlas-live-limit", "ctunnel-engine@ir-atlas.service", "atlas", "GOGC=80", 4096 << 20, "4096MiB"},
+		{"engine-explicit-override", "ctunnel-engine@ir-tcp.service", "tcp", "GOGC=80 GOMEMLIMIT=1GiB", 0, "1GiB"},
+		{"engine-explicit-off", "ctunnel-engine@ir-tcp.service", "tcp", "GOMEMLIMIT=off", 0, "off"},
+		{"panel-default", "ctunnel-panel.service", "", "", 0, "128MiB"},
+		{"agent-default", "ctunnel-agent.service", "", "", 0, "96MiB"},
+		{"proxy-default", "ctunnel-proxy.service", "", "", 0, "96MiB"},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := effectiveGoMemLimit(tc.unit, tc.method, tc.envLine, tc.atlasLim); got != tc.want {
+				t.Fatalf("effectiveGoMemLimit(%q, %q, %q, %d) = %q, want %q",
+					tc.unit, tc.method, tc.envLine, tc.atlasLim, got, tc.want)
+			}
+		})
+	}
+}
+
 func ptr[T any](v T) *T { return &v }

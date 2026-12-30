@@ -633,7 +633,7 @@ func effectiveGoMemLimit(unit, method, envLine string, atlasMemLimit uint64) str
 	}
 	switch {
 	case strings.HasPrefix(unit, "ctunnel-engine@"):
-		return "256MiB"
+		return "adaptive"
 	case unit == "ctunnel-panel.service":
 		return "128MiB"
 	case unit == "ctunnel-agent.service", unit == "ctunnel-proxy.service":

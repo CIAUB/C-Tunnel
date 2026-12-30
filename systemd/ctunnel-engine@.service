@@ -6,8 +6,9 @@ Wants=network-online.target
 StartLimitIntervalSec=0
 
 [Service]
-# Soft runtime targets per process. Override with a systemd drop-in.
-Environment=GOGC=80 GOMEMLIMIT=256MiB
+# Adaptive host-RAM GOMEMLIMIT is applied at startup in ctunnel-engine.
+# Override with a systemd drop-in setting Environment=GOMEMLIMIT=...
+Environment=GOGC=80
 Type=simple
 ExecStartPre=/usr/local/lib/ctunnel/ctunnel-kernel up %i
 ExecStart=/usr/local/bin/ctunnel-engine -config /etc/ctunnel/tunnels/%i.env

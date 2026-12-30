@@ -25,18 +25,21 @@ import (
 )
 
 const (
-	streamWait         = 5 * time.Second
-	headerWriteTimeout = 5 * time.Second
-	pingWriteTimeout   = 2 * time.Second
-	forwardRetryEvery  = 5 * time.Second
-	pingInterval       = 20 * time.Second
-	idleRead           = 60 * time.Second
-	udpIdle            = 2 * time.Minute
-	maxUDPFlows        = 4096
-	maxPool            = 1024
-	maxInFlightDials   = 64
-	maxPendingPerIP    = 64
-	maxPending         = 1024
+	streamWait           = 5 * time.Second
+	headerWriteTimeout   = 5 * time.Second
+	pingWriteTimeout     = 2 * time.Second
+	forwardRetryEvery    = 5 * time.Second
+	pingInterval         = 20 * time.Second
+	idleRead             = 60 * time.Second
+	udpIdle              = 2 * time.Minute
+	maxUDPFlows          = 4096
+	maxPool              = 1024
+	maxInFlightDials     = 64
+	maxPendingPerIP      = 64
+	maxPending           = 1024
+	maxActiveTCPForwards = 8192
+	minMaxMuxSessions    = 64
+	healthyResetWindow   = 10 * time.Second
 )
 
 type admission struct {
@@ -482,22 +485,15 @@ func (s *server) dialDirect(ctx context.Context) error {
 					continue
 				}
 				connectedAt := time.Now()
-				s.mu.Lock()
-				s.sessions = append(s.sessions, muxSession{sess: sess, runID: runID, auth: auth})
-				s.mu.Unlock()
+				if evicted := s.appendMuxSession(muxSession{sess: sess, runID: runID, auth: auth}); evicted != nil {
+					_ = evicted.Close()
+				}
 				s.st.Links.Add(1)
 				s.signal()
 				waitMuxClosed(ctx, sess)
-				s.mu.Lock()
-				for i, x := range s.sessions {
-					if x.sess == sess {
-						s.sessions = append(s.sessions[:i], s.sessions[i+1:]...)
-						break
-					}
-				}
-				s.mu.Unlock()
+				s.removeMuxSession(sess)
 				s.st.Links.Add(-1)
-				if time.Since(connectedAt) >= 10*time.Second {
+				if time.Since(connectedAt) >= healthyResetWindow {
 					attempt = 0
 				}
 				if !waitCtx(ctx, retryBackoff(attempt, reconnectBase, reconnectCap)) {
@@ -521,7 +517,7 @@ func (s *server) admit(ctx context.Context, c net.Conn, ip string) {
 			s.logErr("handshake from %s: %v", ip, err)
 		}
 		c.Close()
-		time.Sleep(time.Second)
+		waitCtx(ctx, time.Second)
 		s.pending.release(ip)
 		return
 	}
@@ -551,23 +547,48 @@ func (s *server) admit(ctx context.Context, c net.Conn, ip string) {
 		c.Close()
 		return
 	}
-	s.mu.Lock()
-	s.sessions = append(s.sessions, muxSession{sess: sess, runID: runID, auth: auth})
-	s.mu.Unlock()
+	if evicted := s.appendMuxSession(muxSession{sess: sess, runID: runID, auth: auth}); evicted != nil {
+		_ = evicted.Close()
+	}
 	s.st.Links.Add(1)
 	s.signal()
 	go func() {
 		waitMuxClosed(ctx, sess)
-		s.mu.Lock()
-		for i, x := range s.sessions {
-			if x.sess == sess {
-				s.sessions = append(s.sessions[:i], s.sessions[i+1:]...)
-				break
-			}
-		}
-		s.mu.Unlock()
+		s.removeMuxSession(sess)
 		s.st.Links.Add(-1)
 	}()
+}
+
+func (s *server) maxMuxSessions() int {
+	return max(minMaxMuxSessions, s.cfg.Conns*8)
+}
+
+func (s *server) appendMuxSession(m muxSession) carrierMux {
+	s.mu.Lock()
+	var evicted carrierMux
+	if len(s.sessions) >= s.maxMuxSessions() {
+		evicted = s.sessions[0].sess
+		copy(s.sessions, s.sessions[1:])
+		s.sessions[len(s.sessions)-1] = muxSession{}
+		s.sessions = s.sessions[:len(s.sessions)-1]
+	}
+	s.sessions = append(s.sessions, m)
+	s.mu.Unlock()
+	return evicted
+}
+
+func (s *server) removeMuxSession(sess carrierMux) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for i, x := range s.sessions {
+		if x.sess == sess {
+			copy(s.sessions[i:], s.sessions[i+1:])
+			s.sessions[len(s.sessions)-1] = muxSession{}
+			s.sessions = s.sessions[:len(s.sessions)-1]
+			return true
+		}
+	}
+	return false
 }
 
 // waitMuxClosed blocks until ctx is canceled or the peer closes the underlying
@@ -624,6 +645,7 @@ func (s *server) adopt(ctx context.Context, runID [runIDLen]byte) context.Contex
 			kept = append(kept, m)
 		}
 	}
+	clear(s.sessions[len(kept):])
 	s.sessions = kept
 	s.mu.Unlock()
 
@@ -872,6 +894,7 @@ func waitDirectSlot(ctx context.Context, refill <-chan struct{}) bool {
 }
 
 func (s *server) serveTCP(ctx context.Context, ln net.Listener, target int) {
+	sem := make(chan struct{}, maxActiveTCPForwards)
 	acceptAttempt := 0
 	for {
 		u, err := ln.Accept()
@@ -886,7 +909,15 @@ func (s *server) serveTCP(ctx context.Context, ln net.Listener, target int) {
 			continue
 		}
 		acceptAttempt = 0
+		tuneAppTCP(u)
+		select {
+		case sem <- struct{}{}:
+		default:
+			_ = u.Close()
+			continue
+		}
 		go func() {
+			defer func() { <-sem }()
 			route, err := s.cfg.forwardTarget(u, target)
 			if err != nil {
 				s.logErr("forward tcp port -> %d: %v", target, err)
@@ -1262,6 +1293,7 @@ func listenUnix(path string) (net.Listener, error) {
 }
 
 func (s *server) serveLocal(ctx context.Context, ln net.Listener) {
+	sem := make(chan struct{}, maxActiveTCPForwards)
 	acceptAttempt := 0
 	for {
 		u, err := ln.Accept()
@@ -1276,7 +1308,14 @@ func (s *server) serveLocal(ctx context.Context, ln net.Listener) {
 			continue
 		}
 		acceptAttempt = 0
+		select {
+		case sem <- struct{}{}:
+		default:
+			_ = u.Close()
+			continue
+		}
 		go func() {
+			defer func() { <-sem }()
 			_ = u.SetDeadline(time.Now().Add(5 * time.Second))
 			var hdr [2]byte
 			if _, err := io.ReadFull(u, hdr[:]); err != nil {

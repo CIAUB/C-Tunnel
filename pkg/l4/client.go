@@ -27,14 +27,15 @@ type client struct {
 	limDown *rateLimiter
 	limUp   *rateLimiter
 
-	logMu    sync.Mutex
-	lastErr  time.Time
-	pending  admission
-	idle     atomic.Int64
-	busy     atomic.Int64
-	workers  atomic.Int32
-	demand   chan struct{}
-	lastPeer atomic.Int64
+	logMu      sync.Mutex
+	lastErr    time.Time
+	pending    admission
+	idle       atomic.Int64
+	busy       atomic.Int64
+	workers    atomic.Int32
+	shortDrops atomic.Int64
+	demand     chan struct{}
+	lastPeer   atomic.Int64
 }
 
 func (c *client) run(ctx context.Context) error {
@@ -299,7 +300,7 @@ func (c *client) admitDirect(ctx context.Context, conn net.Conn, ip string) {
 			c.logErr("direct handshake from %s: %v", ip, err)
 		}
 		conn.Close()
-		time.Sleep(time.Second)
+		waitCtx(ctx, time.Second)
 		c.pending.release(ip)
 		return
 	}
@@ -337,12 +338,20 @@ func (c *client) admitDirect(ctx context.Context, conn net.Conn, ip string) {
 	}
 	c.st.Links.Add(1)
 	stop := context.AfterFunc(ctx, func() { sess.Close() })
+	sem := make(chan struct{}, maxActiveTCPForwards)
 	for {
 		stream, err := sess.AcceptStream()
 		if err != nil {
 			break
 		}
+		select {
+		case sem <- struct{}{}:
+		default:
+			_ = stream.Close()
+			continue
+		}
 		go func() {
+			defer func() { <-sem }()
 			_ = stream.SetReadDeadline(time.Now().Add(handshakeTimeout))
 			target, err := c.cfg.readTarget(stream, auth)
 			_ = stream.SetReadDeadline(time.Time{})
@@ -422,7 +431,6 @@ func (c *client) poolWorker(ctx context.Context, burst bool) {
 			_ = conn.SetReadDeadline(time.Time{})
 			stop()
 			handed = true
-			attempt = 0
 			c.idle.Add(-1)
 			c.busy.Add(1)
 			select {
@@ -430,7 +438,13 @@ func (c *client) poolWorker(ctx context.Context, burst bool) {
 			default:
 			}
 			go func() {
+				beforeBytes := c.st.Down.Load() + c.st.Up.Load()
 				c.serve(ctx, conn, target)
+				if c.st.Down.Load()+c.st.Up.Load() > beforeBytes {
+					c.shortDrops.Store(0)
+				} else if time.Since(connectedAt) < healthyResetWindow && ctx.Err() == nil {
+					c.shortDrops.Add(1)
+				}
 				c.busy.Add(-1)
 				c.st.Links.Add(-1)
 			}()
@@ -445,7 +459,7 @@ func (c *client) poolWorker(ctx context.Context, burst bool) {
 			}
 			// Back off when a peer accepts the handshake and drops immediately
 			// instead of spinning in a tight reconnect storm.
-			if time.Since(connectedAt) >= idleRead/2 {
+			if time.Since(connectedAt) >= healthyResetWindow {
 				attempt = 0
 			} else {
 				if !waitCtx(ctx, retryBackoff(attempt, reconnectBase, reconnectCap)) {
@@ -453,6 +467,13 @@ func (c *client) poolWorker(ctx context.Context, burst bool) {
 				}
 				attempt++
 			}
+		} else if time.Since(connectedAt) >= healthyResetWindow {
+			attempt = 0
+		} else if attempt > 0 || c.shortDrops.Load() >= 2 {
+			if !waitCtx(ctx, retryBackoff(attempt, reconnectBase, reconnectCap)) {
+				return
+			}
+			attempt++
 		}
 		if burst && c.idle.Load() >= int64(c.cfg.Pool) {
 			return
@@ -481,12 +502,20 @@ func (c *client) muxWorker(ctx context.Context) {
 		connectedAt := time.Now()
 		c.st.Links.Add(1)
 		stop := context.AfterFunc(ctx, func() { sess.Close() })
+		sem := make(chan struct{}, maxActiveTCPForwards)
 		for {
 			stream, err := sess.AcceptStream()
 			if err != nil {
 				break
 			}
+			select {
+			case sem <- struct{}{}:
+			default:
+				_ = stream.Close()
+				continue
+			}
 			go func() {
+				defer func() { <-sem }()
 				_ = stream.SetReadDeadline(time.Now().Add(handshakeTimeout))
 				target, err := c.cfg.readTarget(stream, auth)
 				_ = stream.SetReadDeadline(time.Time{})
@@ -500,7 +529,7 @@ func (c *client) muxWorker(ctx context.Context) {
 		stop()
 		sess.Close()
 		c.st.Links.Add(-1)
-		if time.Since(connectedAt) >= 10*time.Second {
+		if time.Since(connectedAt) >= healthyResetWindow {
 			attempt = 0
 		}
 		if !waitCtx(ctx, retryBackoff(attempt, reconnectBase, reconnectCap)) {
@@ -540,10 +569,11 @@ func (c *client) backendTargets(port int) []string {
 
 func (c *client) dialBackendTCP(ctx context.Context, port int) (net.Conn, error) {
 	var lastErr error
-	dialer := net.Dialer{Timeout: 2 * time.Second}
+	dialer := net.Dialer{Timeout: 2 * time.Second, KeepAlive: 30 * time.Second}
 	for _, addr := range c.backendTargets(port) {
 		conn, err := dialer.DialContext(ctx, "tcp", addr)
 		if err == nil {
+			tuneAppTCP(conn)
 			return conn, nil
 		}
 		lastErr = err
