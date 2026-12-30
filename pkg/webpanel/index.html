@@ -2690,8 +2690,8 @@ $("theme-btn").onclick = () => $("dlg-theme").showModal();
 /* ---------- seasonal offscreen-sprite snowfall ---------- */
 const SNOW_KEY = "ct-snow";
 const SNOW_MODES = ["auto", "on", "off"];
-const SNOW_FRAME_MS = 33.3;
-const SNOW_SPRITE_SIZES = [10, 14, 18, 22];
+const SNOW_FRAME_MS = 45;
+const SNOW_SPRITE_SIZES = [6, 8, 10, 12];
 const SNOW_SIN_N = 64;
 const SNOW_SIN = new Float32Array(SNOW_SIN_N);
 for (let i = 0; i < SNOW_SIN_N; i++) SNOW_SIN[i] = Math.sin((i / SNOW_SIN_N) * Math.PI * 2);
@@ -2706,8 +2706,8 @@ const snowLightMedia = matchMedia("(prefers-color-scheme: light)");
 const snowParam = new URLSearchParams(location.search).get("snow");
 let snowQueryOverride = snowParam === "1" ? "on" : snowParam === "0" ? "off" : null;
 let snowPref = SNOW_MODES.includes(stored(SNOW_KEY)) ? stored(SNOW_KEY) : "auto";
-let snowRaf = 0, snowLastDraw = 0, snowWidth = 0, snowHeight = 0;
-let snowWind = 8, snowWindPhase = Math.random() * SNOW_SIN_N;
+let snowRaf = 0, snowLastDraw = 0, snowWidth = 0, snowHeight = 0, snowFullClear = true;
+let snowWind = 6, snowWindPhase = Math.random() * SNOW_SIN_N;
 let snowSprites = [], snowSpritesLight = null;
 var snowReady = false;
 const snowFlakes = [];
@@ -2738,18 +2738,18 @@ function snowMakeSprite(layer, light) {
   const sheenCol = light ? "132,160,194" : "225,240,255";
   const armBase = light ? "rgba(96,122,156," : "rgba(255,255,255,";
   const sheenBase = light ? "rgba(132,160,194," : "rgba(225,240,255,";
-  const layerAlpha = light ? [0.36, 0.46, 0.56, 0.62][layer] : [0.42, 0.56, 0.72, 0.82][layer];
+  const layerAlpha = light ? [0.34, 0.44, 0.54, 0.62][layer] : [0.38, 0.52, 0.68, 0.80][layer];
 
   // Bake soft powdery/frosty halo and target depth opacity once into offscreen sprite
-  const haloR = layer === 0 ? c * 0.92 : layer === 1 ? c * 0.82 : layer === 2 ? c * 0.68 : c * 0.62;
+  const haloR = layer === 0 ? c * 0.92 : layer === 1 ? c * 0.84 : layer === 2 ? c * 0.72 : c * 0.66;
   const grad = g.createRadialGradient(c, c, 0, c, c, haloR);
   if (layer === 0) {
-    grad.addColorStop(0, "rgba(" + coreCol + "," + (layerAlpha * 0.95).toFixed(3) + ")");
-    grad.addColorStop(0.45, "rgba(" + sheenCol + "," + (layerAlpha * 0.45).toFixed(3) + ")");
+    grad.addColorStop(0, "rgba(" + coreCol + "," + (layerAlpha * 0.96).toFixed(3) + ")");
+    grad.addColorStop(0.5, "rgba(" + sheenCol + "," + (layerAlpha * 0.45).toFixed(3) + ")");
     grad.addColorStop(1, "rgba(" + sheenCol + ",0)");
   } else {
-    grad.addColorStop(0, "rgba(" + coreCol + "," + (layerAlpha * 0.65).toFixed(3) + ")");
-    grad.addColorStop(0.4, "rgba(" + sheenCol + "," + (layerAlpha * 0.24).toFixed(3) + ")");
+    grad.addColorStop(0, "rgba(" + coreCol + "," + (layerAlpha * 0.62).toFixed(3) + ")");
+    grad.addColorStop(0.45, "rgba(" + sheenCol + "," + (layerAlpha * 0.22).toFixed(3) + ")");
     grad.addColorStop(1, "rgba(" + sheenCol + ",0)");
   }
   g.fillStyle = grad;
@@ -2761,53 +2761,33 @@ function snowMakeSprite(layer, light) {
     g.translate(c, c);
     g.lineCap = "round";
     g.lineJoin = "round";
-    const armLen = layer === 1 ? c * 0.66 : layer === 2 ? c * 0.84 : c * 0.88;
-    const armW = layer === 1 ? 1.0 : layer === 2 ? 1.05 : 1.15;
+    const armLen = layer === 1 ? c * 0.70 : layer === 2 ? c * 0.84 : c * 0.88;
+    const armW = layer === 1 ? 0.72 : layer === 2 ? 0.78 : 0.84;
     for (let k = 0; k < 6; k++) {
       g.save();
       g.rotate((k * Math.PI) / 3);
-      // Primary crystalline ray
-      g.strokeStyle = armBase + (layerAlpha * (layer === 1 ? 0.88 : 0.96)).toFixed(3) + ")";
+      g.strokeStyle = armBase + (layerAlpha * (layer === 1 ? 0.86 : 0.95)).toFixed(3) + ")";
       g.lineWidth = armW;
       g.beginPath();
       g.moveTo(0, 0);
       g.lineTo(0, -armLen);
       g.stroke();
       if (layer >= 2) {
-        // Delicate V-shaped side dendrites
         const b1 = armLen * 0.56;
         const d1 = armLen * 0.28;
-        g.strokeStyle = sheenBase + (layerAlpha * 0.9).toFixed(3) + ")";
-        g.lineWidth = layer === 2 ? 0.8 : 0.9;
+        g.strokeStyle = sheenBase + (layerAlpha * 0.86).toFixed(3) + ")";
+        g.lineWidth = layer === 2 ? 0.6 : 0.68;
         g.beginPath();
-        g.moveTo(-d1, -(b1 + d1 * 0.68));
+        g.moveTo(-d1, -(b1 + d1 * 0.65));
         g.lineTo(0, -b1);
-        g.lineTo(d1, -(b1 + d1 * 0.68));
-        g.stroke();
-      }
-      if (layer === 3) {
-        // Refined outer secondary branches on foreground crystals
-        const b2 = armLen * 0.78;
-        const d2 = armLen * 0.17;
-        const b0 = armLen * 0.34;
-        const d0 = armLen * 0.19;
-        g.strokeStyle = armBase + (layerAlpha * 0.82).toFixed(3) + ")";
-        g.lineWidth = 0.75;
-        g.beginPath();
-        g.moveTo(-d2, -(b2 + d2 * 0.62));
-        g.lineTo(0, -b2);
-        g.lineTo(d2, -(b2 + d2 * 0.62));
-        g.moveTo(-d0, -(b0 + d0 * 0.72));
-        g.lineTo(0, -b0);
-        g.lineTo(d0, -(b0 + d0 * 0.72));
+        g.lineTo(d1, -(b1 + d1 * 0.65));
         g.stroke();
       }
       g.restore();
     }
-    // Crisp tiny center dot
     g.fillStyle = armBase + Math.min(1, layerAlpha + 0.08).toFixed(3) + ")";
     g.beginPath();
-    g.arc(0, 0, layer === 1 ? 0.9 : 1.15, 0, Math.PI * 2);
+    g.arc(0, 0, layer === 1 ? 0.65 : 0.8, 0, Math.PI * 2);
     g.fill();
   }
   return off;
@@ -2817,26 +2797,28 @@ function snowBuildSprites() {
   if (snowSprites.length === 4 && snowSpritesLight === light) return;
   snowSpritesLight = light;
   snowSprites = [0, 1, 2, 3].map(layer => snowMakeSprite(layer, light));
+  snowFullClear = true;
 }
 function snowMakeFlake(idx, total, randomY) {
   const ratio = total > 0 ? idx / total : 0;
   let layer = 0, vy = 0, breeze = 0, sway = 0;
   if (ratio < 0.35) {
-    layer = 0; vy = snowRand(16, 26); breeze = 0.45; sway = snowRand(5, 9);
+    layer = 0; vy = snowRand(14, 22); breeze = 0.42; sway = snowRand(4, 8);
   } else if (ratio < 0.65) {
-    layer = 1; vy = snowRand(24, 38); breeze = 0.72; sway = snowRand(8, 13);
-  } else if (ratio < 0.87) {
-    layer = 2; vy = snowRand(34, 48); breeze = 1.0; sway = snowRand(10, 17);
+    layer = 1; vy = snowRand(20, 31); breeze = 0.68; sway = snowRand(6, 11);
+  } else if (ratio < 0.86) {
+    layer = 2; vy = snowRand(28, 40); breeze = 0.95; sway = snowRand(9, 14);
   } else {
-    layer = 3; vy = snowRand(44, 62); breeze = 1.28; sway = snowRand(13, 22);
+    layer = 3; vy = snowRand(36, 48); breeze = 1.2; sway = snowRand(11, 18);
   }
   const s = SNOW_SPRITE_SIZES[layer];
   return {
     layer, s, vy, breeze, sway,
     x: snowRand(-s, Math.max(snowWidth, 320) + s),
-    y: randomY ? snowRand(-s, Math.max(snowHeight, 320) + s) : -snowRand(s, s + 24),
+    y: randomY ? snowRand(-s, Math.max(snowHeight, 320) + s) : -snowRand(s, s + 20),
+    px: -9999, py: -9999,
     phase: snowRand(0, SNOW_SIN_N),
-    freq: snowRand(6, 13)
+    freq: snowRand(5, 11)
   };
 }
 function snowResize() {
@@ -2849,11 +2831,13 @@ function snowResize() {
     snowCanvas.width = w;
     snowCanvas.height = h;
     snowCtx.setTransform(1, 0, 0, 1, 0, 0);
+    snowFullClear = true;
   }
-  const cap = w >= 900 ? 28 : 16;
+  const cap = w >= 900 ? 14 : 9;
   if (snowFlakes.length !== cap) {
     snowFlakes.length = 0;
     for (let i = 0; i < cap; i++) snowFlakes.push(snowMakeFlake(i, cap, true));
+    snowFullClear = true;
   }
 }
 function snowStop(clear = false) {
@@ -2863,6 +2847,8 @@ function snowStop(clear = false) {
     snowCanvas.dataset.snowRunning = "false";
     if (clear) {
       if (snowCtx) snowCtx.clearRect(0, 0, snowWidth, snowHeight);
+      for (let i = 0; i < snowFlakes.length; i++) { snowFlakes[i].px = -9999; snowFlakes[i].py = -9999; }
+      snowFullClear = true;
       snowCanvas.hidden = true;
       snowCanvas.style.display = "none";
     }
@@ -2877,15 +2863,23 @@ function snowFrame(ts) {
     snowRaf = requestAnimationFrame(snowFrame);
     return;
   }
-  const dt = snowLastDraw ? Math.min(0.08, Math.max(0.008, (ts - snowLastDraw) / 1000)) : 0.033;
+  const dt = snowLastDraw ? Math.min(0.1, Math.max(0.01, (ts - snowLastDraw) / 1000)) : 0.045;
   snowLastDraw = ts;
-  snowWindPhase += dt * 1.45;
+  snowWindPhase += dt * 1.35;
   const wIdx = snowWindPhase | 0;
-  snowWind = 9 + SNOW_SIN[wIdx & 63] * 14 + SNOW_SIN[(wIdx * 2 + 13) & 63] * 5;
+  snowWind = 7 + SNOW_SIN[wIdx & 63] * 11 + SNOW_SIN[(wIdx * 2 + 13) & 63] * 4;
 
-  const ctx = snowCtx, w = snowWidth, h = snowHeight, sprites = snowSprites;
-  ctx.clearRect(0, 0, w, h);
-  for (let i = 0; i < snowFlakes.length; i++) {
+  const ctx = snowCtx, w = snowWidth, h = snowHeight, sprites = snowSprites, n = snowFlakes.length;
+  if (snowFullClear) {
+    ctx.clearRect(0, 0, w, h);
+    snowFullClear = false;
+  } else {
+    for (let i = 0; i < n; i++) {
+      const f = snowFlakes[i];
+      if (f.px > -999) ctx.clearRect(f.px - 1, f.py - 1, f.s + 2, f.s + 2);
+    }
+  }
+  for (let i = 0; i < n; i++) {
     const f = snowFlakes[i];
     f.phase += f.freq * dt;
     const sway = SNOW_SIN[(f.phase | 0) & 63] * f.sway;
@@ -2900,7 +2894,10 @@ function snowFrame(ts) {
     } else if (f.x < -s) {
       f.x = w + s;
     }
-    ctx.drawImage(sprites[f.layer], f.x | 0, f.y | 0);
+    const dx = f.x | 0, dy = f.y | 0;
+    f.px = dx;
+    f.py = dy;
+    ctx.drawImage(sprites[f.layer], dx, dy);
   }
   snowRaf = requestAnimationFrame(snowFrame);
 }

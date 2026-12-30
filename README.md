@@ -14,7 +14,7 @@
 
 # C-Tunnel
 
-Forward ports from a server in Iran to one or more servers abroad (Kharej). Trusted across **108,316 downloads** — this guide describes the **v2.2.1 source revision** in this tree.
+Forward ports from a server in Iran to one or more servers abroad (Kharej). Trusted across **108,316 downloads** — this guide describes the **v2.2.2 source revision** in this tree.
 
 ## Project sponsor
 
@@ -41,7 +41,7 @@ Forward ports from a server in Iran to one or more servers abroad (Kharej). Trus
 5. [Open the web panel](#open-the-web-panel)
 6. [AI & MCP server](#ai--mcp-server)
 7. [Install offline](#install-offline)
-8. [What's new in v2.2.1](#whats-new-in-v221)
+8. [What's new in v2.2.2](#whats-new-in-v222)
 9. [License and changes](#license-and-changes)
 
 ## Install
@@ -56,7 +56,7 @@ The installer on public `main` downloads the [latest public stable release](http
 
 ## Choose a method
 
-This source tree offers **22 active methods**, with **11 in Direct** and **19 in Reverse**. All 22 support IPv4 and IPv6 peer addresses.
+This source tree offers **23 active methods**, with **11 in Direct** and **20 in Reverse**. All 23 support IPv4 and IPv6 peer addresses.
 
 | Available in | Methods |
 | --- | --- |
@@ -64,9 +64,9 @@ This source tree offers **22 active methods**, with **11 in Direct** and **19 in
 | Direct only | `wireguard`, `eoip`, `vxlan` |
 | Reverse only | `faketcp`, `tcp`, `tcpmux`, `ws`, `wsmux`, `wss`, `wssmux`, `udp`, `quic-datagram` |
 | **C-Tunnel Originals · Core Engines** (Reverse) | `atlas`, `helios` |
-| **C-Tunnel Originals · Gaming** (Direct and Reverse) | `game-udp`, `game-fec`, `game-dup` |
+| **C-Tunnel Originals · Gaming** (Direct and Reverse) | `game-udp`, `game-fec`, `game-dup`, `game-kcp` *(Reverse L4)* |
 
-Choose **C-Tunnel Originals** in the CLI or web panel. **Core Engines** groups Atlas and Helios for Reverse tunnels. Under **Gaming**, use `game-udp` for direct delivery, `game-fec` for loss recovery or `game-dup` for redundant delivery.
+Choose **C-Tunnel Originals** in the CLI or web panel. **Core Engines** groups Atlas and Helios for Reverse tunnels. Under **Gaming**, use `game-udp` for direct delivery, `game-fec` for loss recovery, `game-dup` for redundant delivery, or `game-kcp` for Reverse Layer 4 Fast-KCP port forwarding without a TUN interface.
 
 **Fake TCP** (`faketcp`) is a Reverse Layer 4 transport that carries encrypted TCP and UDP streams inside 20-byte TCP-like framed UDP packets with a 3-way handshake, AEAD encryption, keepalive, replay protection, optional RST guard, and zero raw-socket requirement.
 
@@ -87,7 +87,7 @@ Existing **Legacy Direct L4** tunnels keep their direction and remain manageable
 
 New setup links start with `ctunnel://v1_`. Update the receiving server before importing one. Older links still work. In the web panel, **Copy** copies the entire link, including the part outside the visible field.
 
-To compare transports, start **Connection Test** on Iran and paste its test link on Kharej. Choose **All Methods** or **Select Methods**. All 22 methods support IPv4 and IPv6 tests. Generate a fresh link for each address family and keep it private. Each tested protocol performs genuine end-to-end transport and protocol handshake verification plus bidirectional payload round-trip checks with stage-by-stage diagnostics (`control`, `dial`, `tls`, `handshake`, `auth`, `roundtrip`, `timeout`, `mismatch`, `ok`) — eliminating false positives across `atlas`, `helios`, `faketcp`, `ws`, `wsmux`, `wss`, `wssmux`, `quic-datagram`, gaming, and kernel carriers. Raw IP probes need raw socket privileges.
+To compare transports, start **Connection Test** on Iran and paste its test link on Kharej. Choose **All Methods** or **Select Methods**. All 23 methods support IPv4 and IPv6 tests. Generate a fresh link for each address family and keep it private. Each tested protocol performs genuine end-to-end transport and protocol handshake verification plus bidirectional payload round-trip checks with stage-by-stage diagnostics (`control`, `dial`, `tls`, `handshake`, `auth`, `roundtrip`, `timeout`, `mismatch`, `ok`) — eliminating false positives across `atlas`, `helios`, `faketcp`, `game-kcp`, `ws`, `wsmux`, `wss`, `wssmux`, `quic-datagram`, gaming, and kernel carriers. Raw IP probes need raw socket privileges.
 
 If the control UDP port does not answer, updated peers can coordinate Layer 4 tests and return the final report over the pinned TCP test listener. Keep the TCP test port and the transport’s own tunnel port reachable. A UDP transport still needs its UDP path.
 
@@ -114,7 +114,7 @@ If only Kharej enables the option, the destination receives a PROXY v2 LOCAL hea
 
 ## Open the web panel
 
-From `sudo ctunnel`, open **Web Panel → Start** and use the printed URL and login code (or open the passwordless link from the Telegram bot, which enforces a strict 30-minute server-side expiration and auto-updates `/start` status messages live). Use a trusted connection or set up HTTPS before sending the login code over a public network. The panel features a persistent **English (LTR) / فارسی (RTL)** language switcher, a lightweight Total Traffic overview, dark charcoal and milky light themes with 7 accent colors, and a responsive mobile layout with zero horizontal overflow.
+From `sudo ctunnel`, open **Web Panel → Start** and use the printed URL and login code (or open the passwordless link from the Telegram bot, which enforces a strict 30-minute server-side expiration and auto-updates `/start` status messages live). Use a trusted connection or set up HTTPS before sending the login code over a public network. The panel features a persistent **English (LTR) / فارسی (RTL)** language switcher, a mirrored bidirectional **Traffic now** overview with 100% full-width partial timeline scaling and halo hover markers, minimalist 2-up tunnel cards with zero-DOM-churn live updates, an interactive 24-hour Auto-Restart analog clock, ultra-light offscreen-sprite seasonal snowfall, dark charcoal and milky light themes with 7 accent colors, and a responsive mobile layout with zero horizontal overflow.
 
 ![Web panel overview showing host metrics and traffic](assets/panel-overview.png)
 
@@ -141,19 +141,19 @@ sudo bash ctunnel-offline/install.sh
 
 The bundled installer verifies checksums locally. If `unzip` is unavailable, use the corresponding `.tar.gz` from the release.
 
-## What's new in v2.2.1
+## What's new in v2.2.2
 
 - **108,316+ Downloads**: Production-hardened across diverse Iran–Kharej network paths and low-resource VPS deployments.
 - **Native C-Tunnel MCP Server (`ctunnel mcp`)**: Built-in MCP server with **19 tools**, **4 resources**, and **3 prompts** over `stdio` and authenticated local Streamable HTTP (`--http`, `--read-only`), with secret redaction and copy-paste configs for Claude Code, Codex, Cursor, and Antigravity in [`docs/MCP.md`](docs/MCP.md).
-- **New `Fake TCP` (`faketcp`) Protocol**: Reverse Layer 4 transport carrying encrypted TCP and UDP streams inside 20-byte TCP-like framed UDP packets with 3-way handshake, AEAD encryption, keepalive, replay protection, optional RST guard, and zero raw-socket requirement.
-- **Decluttered Minimalist Tunnel Cards & Full Persian (RTL) Web Panel**: Compact tunnel metrics, collapsible details drawer, and a `More` overflow menu alongside the persistent EN (LTR) / فارسی (RTL) switcher, lightweight Total Traffic overview, dark charcoal & milky light themes, and responsive mobile layout with zero horizontal overflow.
-- **Bilingual Telegram Bot (`en` / `fa`) & Clean CLI Labels**: Automatic Telegram `language_code` detection with a Management Menu language switcher, live auto-updating `/start` status messages, strict 30-minute server-side expiration for passwordless panel login links, and clean English-only CLI terminal gaming labels.
-- **Upgraded End-to-End Connection Test (Zero False Positives)**: Genuine end-to-end transport and protocol handshake plus bidirectional payload round-trip verification with stage-by-stage diagnostics (`control`, `dial`, `tls`, `handshake`, `auth`, `roundtrip`, `timeout`, `mismatch`, `ok`) across all protocols (`atlas`, `helios`, `faketcp`, `ws`, `wsmux`, `wss`, `wssmux`, `quic-datagram`, gaming).
+- **Restored `game-kcp` & `Fake TCP` (`faketcp`)**: Restored `game-kcp` (Gaming Fast-KCP L4, bringing active methods to **23**) alongside `faketcp`, both fully integrated across CLI, Web Panel, `ctunnel://v1_` links, `ctunnel mcp`, and end-to-end Connection Test.
+- **Minimalist 2-Up Tunnel Cards, Mirrored `Traffic now` & Interactive Clock**: Calm 2-cards-per-row tunnel layout with right-anchored sparklines and zero-DOM-churn live patching, mirrored split-axis download/upload traffic chart with 100% full-width partial timeline scaling and halo hover markers, interactive 24-hour Auto-Restart analog clock, ultra-light offscreen-sprite seasonal snowfall (`6–12px`, `dpr=1`, dirty-rect clearing), `gzip`/`ETag 304`, persistent EN (LTR) / فارسی (RTL) switcher, and zero horizontal overflow on mobile.
+- **Bilingual Telegram Bot (`en` / `fa`) & Clean CLI Labels**: Automatic Telegram `language_code` detection with a Management Menu language switcher, live auto-updating `/start` status messages, strict 30-minute server-side expiration for passwordless panel login links (with clean unauthenticated login and stale cookie cleanup), and clean English-only CLI terminal gaming labels.
+- **Upgraded End-to-End Connection Test (Zero False Positives)**: Genuine end-to-end transport and protocol handshake plus bidirectional payload round-trip verification with stage-by-stage diagnostics (`control`, `dial`, `tls`, `handshake`, `auth`, `roundtrip`, `timeout`, `mismatch`, `ok`) across all 23 methods.
 - **Stability, CPU/RAM Leak Fixes & `xgre` Routing**:
-  - Fixed `xgre` multipath **`proto static`** stability with strictly tunnel-scoped route cleanup.
+  - Fixed `xgre` / `xgre-ip` / `bareudp` multipath **`proto static`** stability with strictly tunnel-scoped route cleanup and automatic active `ctunnel@*.service` upgrade migration in `install.sh`.
   - Eliminated deep **CPU leaks and busy-loops** (reconnect/poll storms, idle KCP/`pathctl` wakeups, and redundant `systemctl` forks) alongside goroutine, HTTP transport, buffer pool, and map memory leak fixes (`GOGC=80` and tuned `GOMEMLIMIT` for 512 MB–1 GB VPS servers).
   - Fixed single-press `9` exit in the CLI right after a fresh installation.
 
 ## License and changes
 
-[AGPL-3.0](LICENSE) · [Third-party notices](NOTICE) · [v2.2.1 changelog](CHANGELOG.md#221)
+[AGPL-3.0](LICENSE) · [Third-party notices](NOTICE) · [v2.2.2 changelog](CHANGELOG.md#222)

@@ -1,5 +1,28 @@
 # Changelog
 
+## [2.2.2]
+
+_Released: 2026-12-30_
+
+### Added
+
+- **Native C-Tunnel MCP Server (`ctunnel mcp`).** Built-in Model Context Protocol server compiled directly into the Go binary with **19 tools**, **4 read-only resources**, and **3 guided operational prompts** across `stdio` (local/SSH) and authenticated localhost Streamable HTTP (`--http 127.0.0.1:<port>` with constant-time Bearer token auth and `--read-only` audit mode). Includes strict input validation, `dry_run` / `confirm` safeguards, automatic secret redaction, and ready-to-paste client guides in `docs/MCP.md`.
+- **Restored `game-kcp` (Gaming Fast-KCP L4).** Restored `game-kcp` across catalog (**23 active methods**: 11 Direct, 20 Reverse), Reverse L4 engine, zero-false-positive Connection Test (true-positive and true-negative verification), English-only CLI menus, `ctunnel mcp`, compact `ctunnel://v1_` setup links, and Web Panel wizard while preserving all Low-RAM and idle-CPU protections.
+- **Bilingual Telegram Bot (`en` / `fa`).** Added complete English and Persian coverage (`280` parity-tested keys) with automatic Telegram client `language_code` detection (`fa*` → Persian, all others → English), remembered user language for proactive background alerts, and a persistent Management Menu language selector (`English` / `فارسی` / `Auto`).
+- **Interactive 24-Hour Auto-Restart Clock & Seasonal Snowfall.** Added an interactive pointer/touch/keyboard 24-hour analog clock in Web Panel Manage → Auto-Restart (`#ar-dial`) and a seasonal (Dec 15 – Jan 7) offscreen-sprite Christmas snowfall overlay (`6–12px` pre-rendered sprites, `dpr=1`, dirty-rect clearing, `14` desktop / `9` mobile flakes, `~20–22 FPS`, `Auto`/`On`/`Off` controls, and hard `0`-rAF stop when hidden, disabled, or under `prefers-reduced-motion`).
+
+### Changed
+
+- **Web Panel Minimalist 2-Up Tunnel Cards & Mirrored `Traffic now` Overview.** Rebuilt the Tunnels grid into calm, matte **2-cards-per-row** cards (1 column on mobile) with right-anchored dotted sparklines, inline line/bars toggle, big live ping headline, endpoint wire indicator, and zero-DOM-churn live patching (`0` node add/remove churn per 4s tick). Upgraded Overview `Traffic now` with a mirrored split-axis download/upload curve, **100% full-width adaptive scaling** for young/partial timelines, multi-layer halo hover markers, compact notice/totals pills, and `gzip` + `ETag 304` HTTP serving.
+- **Clean English-Only Linux CLI Labels.** Removed Persian/Arabic text from Linux terminal CLI menus and gaming labels so SSH terminals stay clean and free of RTL shaping garbling (enforced by automated Unicode unit tests) while preserving full Persian RTL in the Web Panel and bilingual Telegram Bot.
+- **Mobile-Friendly Single-Column README Sponsor Card.** Replaced wide multi-column sponsor markup across `README.md`, `README_FA.md`, and `README_RU.md` with responsive single-column cards verified at `360px` mobile and `1280px` desktop widths.
+
+### Fixed
+
+- **`xgre` Multipath `proto 77` Route Drop & Automatic Upgrade Migration.** Migrated `xgre`, `xgre-ip`, and `bareudp` tunnel routes in `scripts/ctunnel-kernel.sh` from custom `proto 77` (which `systemd-networkd` purged ~4.85s after creation) to **`proto static`** with strictly tunnel-scoped route removal and legacy `proto 77` cleanup. Updated `install.sh` (online and offline) to automatically restart active `ctunnel@*.service` kernel units on upgrade without touching inactive services or tunnel configs.
+- **Deep CPU & RAM Leak Fixes.** Eliminated busy-loops, unthrottled reconnect/poll storms, and excessive idle wakeups across L4 engines (`kcp` `2 Hz` idle throttle with instant wake-up), `pkg/pathctl` (`40 Hz → 4 Hz` idle tick), `atlas`, `faketcp`, Telegram bot polling, and Web Panel telemetry while keeping goroutine leak soak deltas `<= 0` across all 23 methods and services.
+- **False "Telegram Login Link Expired" Banner.** Stopped plain unauthenticated visits and non-Telegram `401` responses from displaying the Telegram-expired banner, stripped one-shot `?tg_expired=1` flags via `history.replaceState`, and immediately cleared stale `tg.*` cookies via server-side `Set-Cookie` deletion while preserving strict 30-minute TTL enforcement.
+
 ## [2.2.1]
 
 ### Added

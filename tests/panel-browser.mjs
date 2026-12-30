@@ -2199,7 +2199,7 @@ try {
      const src = typeof snowFrame === 'function' ? snowFrame.toString() : '';
      return {
       w: c.width, h: c.height, iw: innerWidth, ih: innerHeight,
-      sprites: snowSprites.length, light: snowSpritesLight, flakes: snowFlakes.length,
+      sprites: snowSprites.length, maxSprite: Math.max(...snowSprites.map(s => s.width)), light: snowSpritesLight, flakes: snowFlakes.length,
       hasDrawImage: /drawImage\(/.test(src),
       hasHeavyOps: /\b(arc|beginPath|fill|stroke|shadowBlur|createRadialGradient|save|restore)\b/.test(src),
      };
@@ -2207,8 +2207,9 @@ try {
     assert.equal(snowInfo.w, snowInfo.iw, `${tag} snow buffer locked to dpr=1 width`);
     assert.equal(snowInfo.h, snowInfo.ih, `${tag} snow buffer locked to dpr=1 height`);
     assert.equal(snowInfo.sprites, 4, `${tag} 4 pre-rendered offscreen snow sprites`);
+    assert.ok(snowInfo.maxSprite <= 12, `${tag} fine snow sprites <= 12px`);
     assert.equal(snowInfo.light, theme === 'light', `${tag} snow sprites match theme`);
-    assert.equal(snowInfo.flakes, width >= 900 ? 28 : 16, `${tag} lean snow flake count`);
+    assert.equal(snowInfo.flakes, width >= 900 ? 14 : 9, `${tag} sparse snow flake count`);
     assert.equal(snowInfo.hasDrawImage, true, `${tag} snowFrame renders via drawImage`);
     assert.equal(snowInfo.hasHeavyOps, false, `${tag} snowFrame has zero arc/beginPath/fill/stroke/shadowBlur/gradient/save/restore`);
     // Snowfall controls & pause verification (on first desktop context)
